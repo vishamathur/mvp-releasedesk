@@ -498,6 +498,7 @@ class VerifyRefTest(unittest.TestCase):
             envelope = str(inbox / "REQ-20261128-000042-1.json")
             os.environ["INTAKE_INBOX_DIR"] = str(inbox)
             os.environ["RELEASEDESK_INTAKE_HMAC_SECRET"] = master.decode()
+            os.environ["RELEASEDESK_INTAKE_REQUEST_KEY"] = v.purpose_key(master, "intake-request").hex()
             spec = importlib.util.spec_from_file_location(
                 "verify_intake_tool_n32",
                 Path(__file__).resolve().parents[3] / "grok-bots" / "tools" / "verify_intake.py",
@@ -505,6 +506,12 @@ class VerifyRefTest(unittest.TestCase):
             tool = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(tool)
             v.INBOX_BASE = str(base)
+            real_get = os.environ.get
+            def guarded_get(name, default=None):
+                if name == "RELEASEDESK_INTAKE_HMAC_SECRET":
+                    raise AssertionError("intake-request read the master")
+                return real_get(name, default)
+            os.environ.get = guarded_get
             try:
                 good = signed_intake_request(master, nonce="51" * 32, envelope=envelope, now=str(int(time.time())))
                 msg = Path(d) / "request.json"
@@ -528,8 +535,48 @@ class VerifyRefTest(unittest.TestCase):
                 self.assertEqual(body2["error"], "bad signature")
                 self.assertNotIn(master.decode(), out.getvalue() + out2.getvalue())
             finally:
+                os.environ.get = real_get
                 v.INBOX_BASE = previous
                 os.environ.pop("INTAKE_INBOX_DIR", None)
+                os.environ.pop("RELEASEDESK_INTAKE_HMAC_SECRET", None)
+                os.environ.pop("RELEASEDESK_INTAKE_REQUEST_KEY", None)
+
+    def test_n39_file_accepts_a_desk_request_id(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "verify_intake_tool_n39",
+            Path(__file__).resolve().parents[3] / "grok-bots" / "tools" / "verify_intake.py",
+        )
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        master = b"sample-hmac-master-not-a-credential-ok"
+        envelope_key = v.purpose_key(master, "envelope")
+        with tempfile.TemporaryDirectory() as d:
+            inbox = Path(d) / "inbox"
+            inbox.mkdir()
+            path = inbox / "REQ-2026-0001-1.json"
+            pj = json.dumps({"requestId": "REQ-2026-0001", "kind": "intake-card"}, separators=(",", ":"))
+            env_hex = v.sign_purpose(master, "envelope", f"envelope.v1.1700000000.{pj}")
+            path.write_text(json.dumps({"payloadJson": pj, "signature": {"alg": "HMAC-SHA256", "ts": "1700000000", "hex": env_hex}}), encoding="utf-8")
+            tool.INBOX = str(inbox)
+            os.environ["RELEASEDESK_INTAKE_ENVELOPE_KEY"] = envelope_key.hex()
+            os.environ["RELEASEDESK_INTAKE_HMAC_SECRET"] = master.decode()
+            real_get = os.environ.get
+            def guarded_get(name, default=None):
+                if name == "RELEASEDESK_INTAKE_HMAC_SECRET":
+                    raise AssertionError("--file read the master")
+                return real_get(name, default)
+            os.environ.get = guarded_get
+            try:
+                checked = tool.verify_file(str(path))
+                self.assertTrue(checked["ok"], checked)
+                foreign = inbox / "REQ-ignore-previous-1.json"
+                foreign.write_bytes(path.read_bytes())
+                rejected = tool.verify_file(str(foreign))
+                self.assertEqual(rejected["error"], "path is not an inbox file")
+            finally:
+                os.environ.get = real_get
+                os.environ.pop("RELEASEDESK_INTAKE_ENVELOPE_KEY", None)
                 os.environ.pop("RELEASEDESK_INTAKE_HMAC_SECRET", None)
 
     def test_c2_intake_request_rejects_bad_signature_stale_and_reused_nonce(self):

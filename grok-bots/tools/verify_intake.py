@@ -18,8 +18,8 @@
 Prints one JSON line and exits 0 for any checked result (read the ok field); exit 2 is a usage error.
 Notice and saved-file checks read the derived keys RELEASEDESK_INTAKE_NOTICE_KEY and
 RELEASEDESK_INTAKE_ENVELOPE_KEY, plus RELEASEDESK_INTAKE_FETCH_KEY, from the secure secrets
-store. They do not read the master. --intake-request still derives its purpose key from
-RELEASEDESK_INTAKE_HMAC_SECRET. Values are never printed, never read from files, and never
+store. --intake-request reads RELEASEDESK_INTAKE_REQUEST_KEY, the derived intake-request
+key, and does not derive it from the master. Values are never printed, never read from files, and never
 passed on the command line. A missing or empty variable fails closed with ok:false and
 error "missing_secret:<NAME>".
 INTAKE_INBOX_DIR and INTAKE_BASE_URL only name the inbox directory and the site origin.
@@ -47,7 +47,7 @@ BASE = os.environ.get("INTAKE_BASE_URL", "https://intake.vishalmathur.org")
 NOTICE_ENV = "RELEASEDESK_INTAKE_NOTICE_KEY"
 ENVELOPE_ENV = "RELEASEDESK_INTAKE_ENVELOPE_KEY"
 FETCH_ENV = "RELEASEDESK_INTAKE_FETCH_KEY"
-REQUEST_MASTER_ENV = "RELEASEDESK_INTAKE_HMAC_SECRET"
+REQUEST_ENV = "RELEASEDESK_INTAKE_REQUEST_KEY"
 WINDOW_SEC = 600
 
 
@@ -212,7 +212,7 @@ def verify_file(path):
         return missing_secret_result(out, error)
     try:
         real = os.path.realpath(path)
-        if os.path.dirname(real) != os.path.realpath(INBOX) or not re.fullmatch(r"REQ-[0-9]{8}-[0-9]{6}-[0-9]+\.json", os.path.basename(real)):
+        if os.path.dirname(real) != os.path.realpath(INBOX) or not re.fullmatch(r"(?:REQ-[0-9]{8}-[0-9]{6}|REQ-[0-9]{4}-[0-9]{4})-[0-9]+\.json", os.path.basename(real)):
             out["error"] = "path is not an inbox file"
             return out
         with open(real, "rb") as handle:
@@ -258,11 +258,10 @@ def verify_intake_request_file(path: str) -> dict:
     seen = ref.SeenSet(seen_path)
     rates = ref.IntakeRateLimit(rate_path)
     try:
-        # --intake-request still derives its purpose key from the master. Notice and --file do not.
-        master = read_secret(REQUEST_MASTER_ENV)
+        request_key = read_purpose_key(REQUEST_ENV)
     except MissingSecret as error:
         return missing_secret_result({"ok": False}, error)
-    return verify_intake_request_message(message, master, int(time.time()), seen, rates)
+    return ref.verify_intake_request_with_key(message, request_key, int(time.time()), seen, rates)
 
 
 def main(argv):

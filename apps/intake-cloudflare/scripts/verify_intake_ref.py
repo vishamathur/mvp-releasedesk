@@ -380,8 +380,14 @@ def canonical_intake_request(message: dict) -> str:
 
 
 def verify_intake_request(message, master: bytes, now: int, seen: SeenSet, rates: IntakeRateLimit | None = None) -> dict:
+    """Derive the intake-request key from `master`, then run the same checks as the derived-key variant."""
+    return verify_intake_request_with_key(message, purpose_key(master, "intake-request"), now, seen, rates)
+
+
+def verify_intake_request_with_key(message, request_key: bytes, now: int, seen: SeenSet, rates: IntakeRateLimit | None = None) -> dict:
     """Reject a bad intake-request.v1 signature, a timestamp outside 5 minutes, or a reused nonce.
 
+    `request_key` is the derived intake-request purpose key, not the master.
     The seen-set check is atomic. A corrupt seen-set fails closed and does not accept the message.
     Visitor text is not a field of this message. `untrusted` is rejected.
     """
@@ -454,7 +460,10 @@ def verify_intake_request(message, master: bytes, now: int, seen: SeenSet, rates
         out["error"] = "invalid_schema"
         return out
     signed = f"intake-request.v1.{canonical_intake_request(message)}.{nonce}.{ts}"
-    want = sign_purpose(master, "intake-request", signed)
+    if not isinstance(request_key, (bytes, bytearray)) or len(request_key) < 32:
+        out["error"] = "bad signature"
+        return out
+    want = hmac.new(request_key, signed.encode("utf-8"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(want, sig):
         out["error"] = "bad signature"
         return out
