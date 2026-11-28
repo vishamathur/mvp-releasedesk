@@ -6,13 +6,18 @@
     "pid": "PID-ER | PID-NC",
     "pidVersion": "1.1.0",
     "requestId": "REQ-…",
-    "thread": { "channel": "lead-chat", "threadId": "thr_…" },
+    "thread": {
+      "channel": "lead-chat",
+      "threadId": "thr_…"
+    },
     "from": "lead | change-analyst | standards | security | builder",
     "to": "teammate id",
     "stage": "stage id from the PID",
     "action": "start | consult | return | remediate | block",
     "summary": "one paragraph a human can read",
-    "artifactRefs": ["memory:pid.artifacts.REQ-…"],
+    "artifactRefs": [
+      "memory:pid.artifacts.REQ-…"
+    ],
     "memoryKey": "pid.state.REQ-…",
     "humanGate": null
   },
@@ -28,6 +33,25 @@
     "stage-return and build-result come back to Lead. Lead appends a stage-transition record and then messages the next owner.",
     "A bot never decides a gate. The stage owner of a gate stage may send stage-return with humanGate.status approved|rejected only when copying a human reply: decidedBy is a human name, and note is '<ISO-8601 time> | verbatim: <reply>'. Lead rejects anything else.",
     "Every bot copies Release Desk Log (priority false) on each message sent or received, each REJECT, and each gate ask/decision; Lead also copies each stage transition. The Log never routes or approves.",
-    "build-result carries proposedBranch, prUrl, testsPassed, and testsSummary. Lead uses it for the test gate. Builder copies the release-intel result into testsSummary."
-  ]
+    "build-result carries proposedBranch, prUrl, testsPassed, and testsSummary. Lead uses it for the test gate. Builder copies the release-intel result into testsSummary.",
+    "Remediation fields are optional and additive; a message without them is still valid. A stage-handoff action remediate over the round cap (budget.maxRounds, default 3) or with remediationRound 0 is rejected (remediation_cap_reached). Lead then stops and escalates to the human. Reaching the cap is never a security pass; the human security-compliance-approval and release-gate stay required. See docs/security/remediation-controller.md."
+  ],
+  "optionalRemediationFields": {
+    "remediationRound": "integer >= 0; 0 = baseline assessment, 1..3 = autonomous remediation rounds (optional)",
+    "findingIds": [
+      "FND-<12 hex> persistent finding-ledger ids (optional)"
+    ],
+    "commitSha": "7-40 hex PR head SHA the message refers to (optional)",
+    "budget": {
+      "tokenBudget": "positive integer",
+      "tokensUsed": "integer or null (not reported)",
+      "maxRounds": "1..3"
+    },
+    "allowedOn": [
+      "stage-handoff",
+      "stage-return",
+      "build-result",
+      "consult"
+    ]
+  }
 }

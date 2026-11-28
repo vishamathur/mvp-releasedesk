@@ -36,6 +36,11 @@ export const AuditActionSchema = z.enum([
   "checkpoint.passed",
   "checkpoint.failed",
   "remediation.cycle_started",
+  /** Remediation Controller (remediation-policy.v1) */
+  "remediation.ledger_recorded",
+  "remediation.ledger_skipped",
+  "remediation.escalated",
+  "remediation.adjudication_requested",
   "pr.opened",
   "pr.tracked",
   "pr.status_polled",

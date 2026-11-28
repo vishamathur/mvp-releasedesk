@@ -206,6 +206,8 @@ export {
 
 export * from "./grok-bots/index.js";
 
+export * from "./remediation/index.js";
+
 export {
   SHARED_STAGE_IDS,
   NC_PREFIX_STAGE_IDS,
@@ -219,6 +221,8 @@ export {
   isSubAgentId,
   isHumanActor,
   validateHandoffMessage,
+  HandoffBudgetSchema,
+  MAX_REMEDIATION_ROUND,
   readLogDir,
   buildTrace,
   parseJsonl,

@@ -28,6 +28,21 @@ const STATE_WRITE_KEYS = ["pidState", "writesPidState", "statePatch"] as const;
 /** Public card reference copied onto an intake-request. */
 export const INTAKE_ARTIFACT = /^intake:[^@\s]+@\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
+/** Remediation Controller hard ceiling (remediation-policy.v1). */
+export const MAX_REMEDIATION_ROUND = 3;
+
+/**
+ * Optional remediation budget copied onto remediation handoffs. Lead fills it from
+ * the finding ledger; it is evidence, never an approval.
+ */
+export const HandoffBudgetSchema = z
+  .object({
+    tokenBudget: z.number().int().positive(),
+    tokensUsed: z.number().int().nonnegative().nullable(),
+    maxRounds: z.number().int().min(1).max(MAX_REMEDIATION_ROUND),
+  })
+  .strict();
+
 export const HumanGateSchema = z
   .object({
     gate: z.enum(HUMAN_GATE_IDS),
@@ -65,6 +80,14 @@ export const HandoffMessageSchema = z
     prUrl: z.string().min(1).optional(),
     testsPassed: z.boolean().optional(),
     testsSummary: z.string().min(1).optional(),
+    /** Remediation round this message belongs to (1-based; 0 = baseline assessment). Optional. */
+    remediationRound: z.number().int().nonnegative().optional(),
+    /** Persistent finding-ledger ids (FND-<12 hex>) this message is about. Optional. */
+    findingIds: z.array(z.string().regex(/^FND-[0-9a-f]{12}$/)).optional(),
+    /** Commit SHA the message refers to (PR head). Optional. */
+    commitSha: z.string().regex(/^[0-9a-f]{7,40}$/i).optional(),
+    /** Remediation budget snapshot from the ledger. Optional. */
+    budget: HandoffBudgetSchema.optional(),
   })
   .strict();
 
@@ -86,7 +109,8 @@ export type HandoffCode =
   | "not_waiting_for_human"
   | "decided_by_must_be_human"
   | "wrong_gate"
-  | "stalled";
+  | "stalled"
+  | "remediation_cap_reached";
 
 export type ValidationResult =
   | { ok: true; message: HandoffMessage }
@@ -279,6 +303,32 @@ export function validateHandoffMessage(
     message.testsSummary !== undefined
   ) {
     errors.push("proposedBranch, prUrl, testsPassed, and testsSummary belong on build-result only");
+  }
+
+  const remediationFields =
+    message.remediationRound !== undefined ||
+    message.findingIds !== undefined ||
+    message.commitSha !== undefined ||
+    message.budget !== undefined;
+  if (
+    remediationFields &&
+    !["stage-handoff", "stage-return", "build-result", "consult"].includes(message.kind)
+  ) {
+    errors.push("remediationRound, findingIds, commitSha and budget belong on stage-handoff, stage-return, build-result or consult");
+  }
+  if (
+    message.kind === "stage-handoff" &&
+    message.action === "remediate" &&
+    message.remediationRound !== undefined &&
+    message.remediationRound > (message.budget?.maxRounds ?? MAX_REMEDIATION_ROUND)
+  ) {
+    setCode("remediation_cap_reached");
+    errors.push(
+      `remediationRound ${message.remediationRound} is over the cap of ${message.budget?.maxRounds ?? MAX_REMEDIATION_ROUND}. Stop and escalate to the human; the cap is never a security pass.`,
+    );
+  }
+  if (message.kind === "stage-handoff" && message.action === "remediate" && message.remediationRound === 0) {
+    errors.push("A remediate handoff starts at remediationRound 1. Round 0 is the baseline assessment.");
   }
 
   if (message.kind === "stage-handoff" && process) {

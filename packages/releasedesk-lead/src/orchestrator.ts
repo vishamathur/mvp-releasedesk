@@ -14,7 +14,10 @@ import {
   type RunContext,
   type RunContextStore,
   type TaskRecord,
+  type RemediationDecision,
+  type RemediationPolicyConfig,
 } from "@releasedesk/core";
+import { applyRemediationRound } from "./remediation-controller.js";
 import {
   isSpecialistRole,
   type AgentRunner,
@@ -118,8 +121,13 @@ export type LeadOrchestratorOptions = {
   store: RunContextStore;
   /** Real specialist runners. A missing role throws when that role is dispatched. */
   runners?: AgentRunnerMap;
-  /** Max builder → reverify cycles after the analysis wave (default 2 for M6 loops). */
+  /**
+   * Max builder → reverify cycles after the analysis wave (default 2 for M6 loops).
+   * Clamped to the Remediation Controller ceiling of 3. Reaching it is never a pass.
+   */
   maxRemediationCycles?: number;
+  /** Remediation Controller policy overrides (token budget, must-fix rules, cap ≤ 3). */
+  remediationPolicy?: Partial<RemediationPolicyConfig>;
   /** Per-task retry budget (default 2 attempts total). */
   defaultMaxAttempts?: number;
   /** When false, never schedule builder even if findings recommend it (default true). */
@@ -161,6 +169,7 @@ export class LeadOrchestrator {
   private readonly store: RunContextStore;
   private readonly runners: Record<SpecialistRole, AgentRunner>;
   private readonly maxRemediationCycles: number;
+  private readonly remediationPolicy: Partial<RemediationPolicyConfig>;
   private readonly defaultMaxAttempts: number;
   private readonly enableRemediation: boolean;
   private readonly enablePrWorkflow: boolean;
@@ -170,7 +179,9 @@ export class LeadOrchestrator {
   constructor(options: LeadOrchestratorOptions) {
     this.store = options.store;
     this.runners = { ...(options.runners ?? {}) } as Record<SpecialistRole, AgentRunner>;
-    this.maxRemediationCycles = options.maxRemediationCycles ?? 2;
+    const policyCap = Math.min(3, options.remediationPolicy?.maxAutonomousRounds ?? 3);
+    this.maxRemediationCycles = Math.max(0, Math.min(options.maxRemediationCycles ?? 2, policyCap));
+    this.remediationPolicy = { ...(options.remediationPolicy ?? {}), maxAutonomousRounds: Math.max(1, policyCap) };
     this.defaultMaxAttempts = options.defaultMaxAttempts ?? 2;
     this.enableRemediation = options.enableRemediation ?? true;
     this.enablePrWorkflow = options.enablePrWorkflow ?? false;
@@ -325,6 +336,7 @@ export class LeadOrchestrator {
     await this.recordSecurityGate(run.runId);
 
     let cycle = 0;
+    let stoppedByController = false;
     while (cycle < this.maxRemediationCycles && this.enableRemediation) {
       const current = await this.requireRun(run.runId);
       const assessment = this.assessRunReadiness(current, { considerRemediation: true });
@@ -350,6 +362,15 @@ export class LeadOrchestrator {
           assessment.remediationRecommended ||
           checkpointNeedsRemediation(analysisCheckpoint);
         if (!needsRemediation) break;
+      }
+
+      // Remediation Controller: fold this round's Security result into the
+      // ledger and stop (escalate / adjudicate) before another build when the
+      // policy says so. It can only stop remediation, never pass Security.
+      const control = await this.applyRemediationController(run.runId, cycle);
+      if (control && (control.action === "escalate" || control.action === "adjudicate")) {
+        stoppedByController = true;
+        break;
       }
 
       cycle += 1;
@@ -423,6 +444,12 @@ export class LeadOrchestrator {
       await this.dispatchUntilIdle(run.runId, runners);
 
       analysisCheckpoint = await this.runCheckpoint(run.runId, "post_remediation", cycle);
+    }
+
+    // Record the last remediation round when the loop ran out of cycles, so the
+    // cap shows up as an escalation (never as a pass).
+    if (cycle > 0 && this.enableRemediation && !stoppedByController) {
+      await this.applyRemediationController(run.runId, cycle);
     }
 
     // Final PR status poll (interface for UI / gates).
@@ -1112,6 +1139,69 @@ export class LeadOrchestrator {
         details: { ...gate },
       });
     }
+  }
+
+  /**
+   * Remediation Controller step for round `round` (0 = baseline). Persists the
+   * finding ledger and the decision on the run and audits escalations.
+   */
+  private async applyRemediationController(
+    runId: string,
+    round: number,
+  ): Promise<RemediationDecision | undefined> {
+    const run = await this.requireRun(runId);
+    const result = applyRemediationRound({
+      run,
+      round,
+      ledger: run.metadata.remediationLedger,
+      config: this.remediationPolicy,
+    });
+    if (result.status === "skipped") {
+      await this.store.appendAudit({
+        runId,
+        action: "remediation.ledger_skipped",
+        message: result.reason,
+        actor: { kind: "agent", agentRole: "lead" },
+        details: { round },
+      });
+      return undefined;
+    }
+    const { ledger, decision } = result;
+    const fresh = await this.requireRun(runId);
+    await this.store.update(runId, {
+      metadata: { ...fresh.metadata, remediationLedger: ledger, remediationDecision: decision },
+    });
+    await this.store.appendAudit({
+      runId,
+      action: "remediation.ledger_recorded",
+      message: `Round ${round} @${ledger.rounds[ledger.rounds.length - 1]?.commitSha.slice(0, 7)}: ${decision.action}`,
+      actor: { kind: "agent", agentRole: "lead" },
+      details: {
+        round,
+        action: decision.action,
+        blockingScore: decision.blockingScore,
+        previousBlockingScore: decision.previousBlockingScore,
+        reasons: decision.reasons.map((r) => r.code),
+        tokens: decision.tokens,
+        autoPass: decision.autoPass,
+      },
+    });
+    if (decision.action === "escalate" || decision.action === "adjudicate") {
+      await this.store.appendAudit({
+        runId,
+        action: decision.action === "escalate" ? "remediation.escalated" : "remediation.adjudication_requested",
+        message: decision.escalation?.message ?? `Remediation ${decision.action}`,
+        actor: { kind: "agent", agentRole: "lead" },
+        details: {
+          round,
+          reasons: decision.reasons,
+          blockingFindingIds: decision.blockingFindingIds,
+          humanSecurityGateRequired: decision.humanSecurityGateRequired,
+          humanReleaseGateRequired: decision.humanReleaseGateRequired,
+        },
+      });
+    }
+    return decision;
   }
 
   private async runCheckpoint(

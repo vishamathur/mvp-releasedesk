@@ -110,3 +110,10 @@ export {
   type RealPrClientOptions,
   type ResolvePrClientOptions,
 } from "./pr/index.js";
+
+export {
+  applyRemediationRound,
+  buildSecurityObservation,
+  resolveRoundSha,
+  type RemediationRoundResult,
+} from "./remediation-controller.js";

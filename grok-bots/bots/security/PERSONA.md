@@ -13,7 +13,7 @@ Chat only. The request thread is Lead's chat (`lead-chat`). Gate cards are asked
 
 ## Skills
 - raise-human-gate
-- security-review
+- security-review (discovery, targeted verification, final assessment)
 - validate-handoff
 
 ## Routines

@@ -32,6 +32,8 @@ export {
   HANDOFF_ACTIONS,
   THREAD_CHANNELS,
   HumanGateSchema,
+  HandoffBudgetSchema,
+  MAX_REMEDIATION_ROUND,
   HandoffMessageSchema,
   validateHandoffMessage,
   teammateLabel,

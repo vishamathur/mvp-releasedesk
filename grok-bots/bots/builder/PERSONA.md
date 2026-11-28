@@ -14,6 +14,7 @@ Chat only. The request thread is Lead's chat (`lead-chat`). Gate cards are asked
 
 ## Skills
 - launch-cursor-build
+- scoped-remediation
 - raise-human-gate
 - validate-handoff
 
