@@ -54,6 +54,18 @@
         "release-gate"
       ],
       "output": "Release decision on the stage-return"
+    },
+    {
+      "name": "scoped-remediation",
+      "whenToUse": "A stage-handoff build action remediate",
+      "steps": [
+        "Fix only the handoff findingIds, by root cause",
+        "Add a regression test per root cause",
+        "Report anything else as out of scope, not touched",
+        "Copy remediationRound, findingIds and the new commitSha into build-result"
+      ],
+      "requiresApproval": [],
+      "output": "Scoped build-result"
     }
   ],
   "routines": [

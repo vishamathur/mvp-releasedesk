@@ -56,6 +56,18 @@
       ],
       "requiresApproval": [],
       "output": "Next stage handoff"
+    },
+    {
+      "name": "remediation-controller",
+      "whenToUse": "Test gate or any Security result that would send a request back to build",
+      "steps": [
+        "Fold the Security result into the finding ledger pid.ledger.{requestId}",
+        "Apply remediation-policy.v1 (cap 3, severity, classification, regression stop, budget, no-progress)",
+        "Remediate one root-cause batch, adjudicate a reviewer disagreement, or escalate to Vishal",
+        "Never treat a limit as a security pass"
+      ],
+      "requiresApproval": [],
+      "output": "remediate | adjudicate | escalate | await-human-gate"
     }
   ],
   "routines": [

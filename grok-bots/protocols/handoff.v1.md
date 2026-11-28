@@ -27,6 +27,21 @@ Bots talk to each other with teammate messages. The request thread is Lead's cha
 
 `build-result` adds `proposedBranch`, `prUrl`, `testsPassed`, and `testsSummary`. Lead uses that message for the test gate. Builder copies the release-intel result into `testsSummary`.
 
+### Optional remediation fields (additive)
+
+Lead's Remediation Controller (`docs/security/remediation-controller.md`) adds four optional fields. A message without them is still valid, so older bots keep working.
+
+```json
+{
+  "remediationRound": 2,
+  "findingIds": ["FND-0123456789ab"],
+  "commitSha": "8e69e40",
+  "budget": { "tokenBudget": 1000000, "tokensUsed": 238532, "maxRounds": 3 }
+}
+```
+
+They may appear on `stage-handoff`, `stage-return`, `build-result` and `consult`. `remediationRound` 0 is the baseline assessment; a `stage-handoff` with `action` `remediate` runs rounds 1 to 3. A remediate handoff over `budget.maxRounds` (default and ceiling 3) is rejected with `remediation_cap_reached`: Lead stops and escalates to Vishal. The cap is never a security pass.
+
 When the stage owner returns a human decision, `humanGate` is:
 
 ```json
