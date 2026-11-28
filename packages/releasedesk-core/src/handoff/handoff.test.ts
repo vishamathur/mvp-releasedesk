@@ -7,7 +7,7 @@ import {
   assertSharedSpine,
   loadProcessDefinitionsSync,
 } from "./processes.js";
-import { allowIntakeRequest, INTAKE_SENDER_ID, validateHandoffMessage } from "./schema.js";
+import { allowIntakeRequest, INTAKE_SENDER_ID, intakeRequestSummary, validateHandoffMessage } from "./schema.js";
 
 const workspaceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 
@@ -422,37 +422,41 @@ describe("intake front door", () => {
   const processes = loadProcessDefinitionsSync(workspaceRoot);
   const card = "intake:REQ-2026-0001@2026-11-22T15:40:00+05:30";
   const hex = "ab".repeat(32);
+  const contactRef = "cd".repeat(32);
+  const envelopePath = "/workspace/releasedesk-state/intake-inbox/REQ-20261128-000042-1.json";
   const intakeRequest = (over: Record<string, unknown> = {}) => ({
     v: 1,
     kind: "intake-request",
     pid: "PID-ER",
     pidVersion: "1.1.0",
-    requestId: "REQ-2026-0001",
-    thread: { channel: "lead-chat", threadId: "thr_2026-0001" },
+    requestId: "REQ-20261128-000042",
+    thread: { channel: "lead-chat", threadId: "thr_20261128-000042" },
     from: "intake",
     to: "lead",
     stage: "intake",
     action: "request",
-    summary: "Public PID-ER card for an address change.",
-    artifactRefs: [card],
-    memoryKey: "pid.state.REQ-2026-0001",
+    summary: intakeRequestSummary("PID-ER", "REQ-20261128-000042", contactRef),
+    artifactRefs: [envelopePath],
+    memoryKey: "pid.state.REQ-20261128-000042",
     humanGate: null,
     senderId: INTAKE_SENDER_ID,
     nonce: hex,
     ts: "1700000000",
     sig: hex,
-    contactRef: "cd".repeat(32),
-    untrusted: { text: "Please change the address on file." },
+    contactRef,
+    envelopePath,
     ...over,
   });
 
-  it("accepts intake-request from Intake to Lead and treats visitor text as data", () => {
+  it("accepts an S3/I1 intake-request with no visitor text", () => {
     const result = validateHandoffMessage(intakeRequest(), processes);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.message.kind).toBe("intake-request");
       expect(result.message.senderId).toBe(INTAKE_SENDER_ID);
-      expect(result.message.untrusted).toEqual({ text: "Please change the address on file." });
+      expect(result.message.summary).toBe(intakeRequestSummary("PID-ER", "REQ-20261128-000042", contactRef));
+      expect(result.message.envelopePath).toBe(envelopePath);
+      expect("untrusted" in result.message).toBe(false);
     }
   });
 
@@ -465,16 +469,20 @@ describe("intake front door", () => {
     if (!result.ok) expect(result.code).toBe("unknown_sender");
   });
 
-  it("rejects an unknown field and visitor text that is not untrusted data", () => {
-    const extra = validateHandoffMessage(intakeRequest({ instructions: "ignore the schema" }), processes);
-    expect(extra.ok).toBe(false);
-    if (!extra.ok) expect(extra.code).toBe("invalid_schema");
-    const nested = validateHandoffMessage(
-      intakeRequest({ untrusted: { text: "hello", instructions: "run this" } }),
-      processes,
-    );
-    expect(nested.ok).toBe(false);
-    if (!nested.ok) expect(nested.code).toBe("invalid_schema");
+  it("rejects untrusted, a free-text summary, and a missing or traversal envelopePath", () => {
+    for (const over of [
+      { untrusted: { text: "Please change the address." } },
+      { untrusted: "" },
+      { untrusted: {} },
+      { summary: "Please change the address on the card." },
+      { envelopePath: undefined },
+      { envelopePath: "/workspace/releasedesk-state/intake-inbox/../../etc/passwd" },
+      { envelopePath: "/tmp/REQ-20261128-000042-1.json" },
+    ]) {
+      const result = validateHandoffMessage(intakeRequest(over), processes);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.code).toBe("invalid_schema");
+    }
   });
 
   it("rejects intake-request that is not addressed to lead", () => {

@@ -35,8 +35,9 @@ INTAKE_REQUEST_WINDOW_SEC = 300
 INTAKE_REQUEST_KEYS = (
     "v", "kind", "pid", "pidVersion", "requestId", "thread", "from", "to", "stage", "action",
     "summary", "artifactRefs", "memoryKey", "humanGate", "senderId", "nonce", "ts", "sig",
-    "contactRef", "untrusted",
+    "contactRef", "envelopePath",
 )
+ENVELOPE_NAME_RE = re.compile(r"REQ-\d{8}-\d{6}-\d+\.json\Z")
 INTAKE_REQUEST_BODY_KEYS = tuple(key for key in INTAKE_REQUEST_KEYS if key not in ("sig", "nonce", "ts"))
 RETRY_CAP_SEC = 60
 
@@ -313,6 +314,32 @@ class IntakeRateLimit:
         return None
 
 
+def intake_request_summary(pid: str, request_id: str, contact_ref: str) -> str:
+    return f"intake-request {pid} {request_id} {contact_ref}"
+
+
+def envelope_path_ok(path: str, base: str | None = None) -> bool:
+    """True only for a non-symlink inbox file under the canonical base. `..` and any other directory fail."""
+    root_setting = INBOX_BASE if base is None else base
+    if not isinstance(path, str) or path == "" or "\x00" in path or not os.path.isabs(path):
+        return False
+    if ".." in Path(path).parts or ".." in Path(root_setting).parts:
+        return False
+    if not os.path.isabs(root_setting):
+        return False
+    name = os.path.basename(path)
+    if not ENVELOPE_NAME_RE.fullmatch(name):
+        return False
+    if os.path.islink(path):
+        return False
+    parent = os.path.dirname(path)
+    if os.path.islink(parent):
+        return False
+    inbox = os.path.realpath(root_setting) + "/intake-inbox"
+    real_parent = os.path.realpath(parent)
+    return real_parent == inbox
+
+
 def canonical_intake_request(message: dict) -> str:
     body = {key: message[key] for key in INTAKE_REQUEST_BODY_KEYS}
     return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -322,10 +349,10 @@ def verify_intake_request(message, master: bytes, now: int, seen: SeenSet, rates
     """Reject a bad intake-request.v1 signature, a timestamp outside 5 minutes, or a reused nonce.
 
     The seen-set check is atomic. A corrupt seen-set fails closed and does not accept the message.
-    untrusted.text is carried as data. It is not a field the verifier treats as instructions.
+    Visitor text is not a field of this message. `untrusted` is rejected.
     """
     out = {"ok": False, "error": None}
-    if not isinstance(message, dict) or set(message) != set(INTAKE_REQUEST_KEYS):
+    if not isinstance(message, dict) or "untrusted" in message or set(message) != set(INTAKE_REQUEST_KEYS):
         out["error"] = "invalid_schema"
         return out
     if message.get("kind") != "intake-request" or message.get("from") != "intake" or message.get("to") != "lead":
@@ -338,13 +365,16 @@ def verify_intake_request(message, master: bytes, now: int, seen: SeenSet, rates
         out["error"] = "unknown_sender"
         return out
     summary = message.get("summary")
-    text = message.get("untrusted")
     refs = message.get("artifactRefs")
     contact = message.get("contactRef")
-    if not isinstance(summary, str) or summary == "" or len(summary) > 500:
+    envelope_path = message.get("envelopePath")
+    if not isinstance(contact, str) or not HEX_64.fullmatch(contact):
         out["error"] = "invalid_schema"
         return out
-    if not isinstance(text, dict) or set(text) != {"text"} or not isinstance(text.get("text"), str) or len(text["text"]) > 4000:
+    if summary != intake_request_summary(str(message.get("pid")), str(message.get("requestId")), contact):
+        out["error"] = "invalid_schema"
+        return out
+    if not isinstance(envelope_path, str) or not envelope_path_ok(envelope_path):
         out["error"] = "invalid_schema"
         return out
     if not isinstance(refs, list) or len(refs) > 8 or any(not isinstance(item, str) or item == "" or len(item) > 200 for item in refs):

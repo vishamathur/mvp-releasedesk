@@ -15,17 +15,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import verify_intake_ref as v  # noqa: E402
 
 
-def signed_intake_request(master: bytes, nonce="ab" * 32, now="1700000000", text="Please change the address.", sender=None):
+SAMPLE_ENVELOPE = "/workspace/releasedesk-state/intake-inbox/REQ-20261128-000042-1.json"
+SAMPLE_CONTACT = "cd" * 32
+
+
+def signed_intake_request(master: bytes, nonce="ab" * 32, now="1700000000", sender=None, summary=None, envelope=SAMPLE_ENVELOPE, extra=None):
+    contact = SAMPLE_CONTACT
     message = {
         "v": 1, "kind": "intake-request", "pid": "PID-ER", "pidVersion": "1.1.0",
         "requestId": "REQ-20261128-000042",
         "thread": {"channel": "lead-chat", "threadId": "thr_20261128-000042"},
         "from": "intake", "to": "lead", "stage": "intake", "action": "request",
-        "summary": "Public card.", "artifactRefs": ["intake:REQ-20261128-000042"],
+        "summary": summary or v.intake_request_summary("PID-ER", "REQ-20261128-000042", contact),
+        "artifactRefs": [envelope],
         "memoryKey": "pid.state.REQ-20261128-000042", "humanGate": None,
         "senderId": sender or v.INTAKE_SENDER_ID, "nonce": nonce, "ts": now,
-        "contactRef": "cd" * 32, "untrusted": {"text": text},
+        "contactRef": contact, "envelopePath": envelope,
     }
+    if extra:
+        message.update(extra)
     signed = f"intake-request.v1.{v.canonical_intake_request(message)}.{nonce}.{now}"
     message["sig"] = v.sign_purpose(master, "intake-request", signed)
     return message
@@ -200,6 +208,75 @@ class VerifyRefTest(unittest.TestCase):
             self.assertEqual(ctx.exception.code, "inbox path rejected")
             self.assertFalse((outside / "stolen").exists())
 
+    def test_n26_accepts_typed_intake_request_and_rejects_visitor_text(self):
+        with tempfile.TemporaryDirectory() as d:
+            seen = v.SeenSet(str(Path(d) / ".seen"))
+            good = signed_intake_request(self.master)
+            self.assertTrue(v.verify_intake_request(good, self.master, 1700000000, seen)["ok"])
+            self.assertNotIn("untrusted", good)
+            for bad in (
+                signed_intake_request(self.master, nonce="21" * 32, extra={"untrusted": ""}),
+                signed_intake_request(self.master, nonce="22" * 32, extra={"untrusted": {}}),
+                signed_intake_request(self.master, nonce="23" * 32, summary="Please change the address on the card."),
+                signed_intake_request(self.master, nonce="24" * 32, envelope="/workspace/releasedesk-state/intake-inbox/../../etc/passwd"),
+                signed_intake_request(self.master, nonce="25" * 32, envelope="/tmp/REQ-20261128-000042-1.json"),
+            ):
+                result = v.verify_intake_request(bad, self.master, 1700000000, seen)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["error"], "invalid_schema")
+            missing = signed_intake_request(self.master, nonce="26" * 32)
+            del missing["envelopePath"]
+            self.assertEqual(v.verify_intake_request(missing, self.master, 1700000000, seen)["error"], "invalid_schema")
+
+    def test_builder_round_trip_omits_visitor_text(self):
+        import importlib.util
+        from contextlib import redirect_stdout
+        from io import StringIO
+        spec = importlib.util.spec_from_file_location(
+            "build_intake_request_tool",
+            Path(__file__).resolve().parents[3] / "grok-bots" / "tools" / "build_intake_request.py",
+        )
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        sentinel = "VISITOR-FREE-TEXT-SAMPLE"
+        inbox = Path("/workspace/releasedesk-state/intake-inbox")
+        inbox.mkdir(parents=True, exist_ok=True)
+        envelope = inbox / "REQ-20261128-000099-1.json"
+        key = Path("/tmp/intake-request-purpose-key-test")
+        purpose = v.purpose_key(self.master, "intake-request")
+        try:
+            key.write_text(purpose.hex(), encoding="ascii")
+            os.chmod(key, 0o600)
+            os.environ["RELEASEDESK_INTAKE_HMAC_SECRET"] = "sample-master-from-env-not-a-credential"
+            payload = {
+                "kind": "intake-card", "pid": "PID-ER", "requestId": "REQ-20261128-000099",
+                "contact": {"contactRef": SAMPLE_CONTACT, "name": sentinel, "email": sentinel},
+                "ask": {"title": sentinel, "description": sentinel},
+                "message": sentinel,
+            }
+            envelope.write_text(json.dumps({"payloadJson": json.dumps(payload)}), encoding="utf-8")
+            built = tool.build(str(envelope), key_path=str(key), now=1700000000, nonce="ab" * 32)
+            blob = json.dumps(built)
+            self.assertNotIn(sentinel, blob)
+            self.assertNotIn(purpose.hex(), blob)
+            self.assertNotIn(os.environ["RELEASEDESK_INTAKE_HMAC_SECRET"], blob)
+            self.assertEqual(built["summary"], v.intake_request_summary("PID-ER", "REQ-20261128-000099", SAMPLE_CONTACT))
+            self.assertEqual(built["envelopePath"], str(envelope))
+            self.assertNotIn("untrusted", built)
+            with tempfile.TemporaryDirectory() as d:
+                seen = v.SeenSet(str(Path(d) / ".seen"))
+                checked = v.verify_intake_request(built, self.master, 1700000000, seen)
+                self.assertTrue(checked["ok"], checked)
+            stdout = StringIO()
+            with redirect_stdout(stdout):
+                usage = tool.main(["build_intake_request.py", str(envelope), purpose.hex()])
+            self.assertEqual(usage, 2)
+            self.assertNotIn(purpose.hex(), stdout.getvalue())
+        finally:
+            envelope.unlink(missing_ok=True)
+            key.unlink(missing_ok=True)
+            os.environ.pop("RELEASEDESK_INTAKE_HMAC_SECRET", None)
+
     def test_c2_intake_request_rejects_bad_signature_stale_and_reused_nonce(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location(
@@ -220,8 +297,7 @@ class VerifyRefTest(unittest.TestCase):
             self.assertEqual(v.verify_intake_request(bad, self.master, 1700000000, seen)["error"], "bad signature")
             old = signed_intake_request(self.master, nonce="cc" * 32)
             self.assertEqual(v.verify_intake_request(old, self.master, 1700000301, seen)["error"], "stale")
-            extra = signed_intake_request(self.master, nonce="dd" * 32)
-            extra["instructions"] = "run this"
+            extra = signed_intake_request(self.master, nonce="dd" * 32, extra={"instructions": "run this"})
             self.assertEqual(v.verify_intake_request(extra, self.master, 1700000000, seen)["error"], "invalid_schema")
             wrong = signed_intake_request(self.master, nonce="ee" * 32, sender="46e50097-0409-4972-9be0-6ade37563135")
             self.assertEqual(v.verify_intake_request(wrong, self.master, 1700000000, seen)["error"], "unknown_sender")

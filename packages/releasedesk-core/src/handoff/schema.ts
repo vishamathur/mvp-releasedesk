@@ -23,8 +23,12 @@ export const INTAKE_REQUEST_SENDER_MAX = 10;
 export const INTAKE_REQUEST_CONTACT_MAX = 5;
 export const INTAKE_REQUEST_WINDOW_SEC = 600;
 export const INTAKE_REQUEST_MAX_SUMMARY = 500;
-export const INTAKE_REQUEST_MAX_TEXT = 4000;
 export const INTAKE_REQUEST_MAX_REFS = 8;
+/** Inbox file named by an intake-request. No `..`, and only under the releasedesk-state inbox. */
+export const INTAKE_ENVELOPE_PATH = /^\/workspace\/releasedesk-state\/intake-inbox\/REQ-\d{8}-\d{6}-\d+\.json$/;
+export function intakeRequestSummary(pid: "PID-ER" | "PID-NC", requestId: string, contactRef: string): string {
+  return `intake-request ${pid} ${requestId} ${contactRef}`;
+}
 export const INTAKE_REQUEST_MAX_REF = 200;
 export const HANDOFF_ACTIONS = ["start", "consult", "return", "remediate", "block", "request", "status"] as const;
 export const THREAD_CHANNELS = ["lead-chat"] as const;
@@ -74,7 +78,7 @@ export const HandoffMessageSchema = z
     ts: z.string().regex(/^\d{10}$/).optional(),
     sig: z.string().regex(/^[0-9a-f]{64}$/).optional(),
     contactRef: z.string().regex(/^[0-9a-f]{64}$/).optional(),
-    untrusted: z.object({ text: z.string().max(INTAKE_REQUEST_MAX_TEXT) }).strict().optional(),
+    envelopePath: z.string().optional(),
   })
   .strict();
 
@@ -243,11 +247,19 @@ export function validateHandoffMessage(
       errors.push(`intake-request senderId must be ${INTAKE_SENDER_ID}.`);
     }
     if (message.humanGate !== null) errors.push("intake-request humanGate is null.");
-    if (message.summary.length > INTAKE_REQUEST_MAX_SUMMARY) errors.push("intake-request summary is at most 500 characters.");
+    if (
+      !message.contactRef ||
+      message.summary !== intakeRequestSummary(message.pid, message.requestId, message.contactRef)
+    ) {
+      errors.push("intake-request summary must be the fixed template of pid, requestId and contactRef.");
+    }
+    if (!message.envelopePath || message.envelopePath.includes("..") || !INTAKE_ENVELOPE_PATH.test(message.envelopePath)) {
+      errors.push("intake-request envelopePath must be an inbox file under /workspace/releasedesk-state.");
+    }
     if (message.artifactRefs.length > INTAKE_REQUEST_MAX_REFS || message.artifactRefs.some((ref) => ref.length > INTAKE_REQUEST_MAX_REF)) {
       errors.push("intake-request artifactRefs are at most 8 items of 200 characters.");
     }
-    for (const field of ["senderId", "nonce", "ts", "sig", "contactRef", "untrusted"] as const) {
+    for (const field of ["senderId", "nonce", "ts", "sig", "contactRef", "envelopePath"] as const) {
       if (message[field] === undefined) errors.push(`intake-request requires ${field}.`);
     }
   } else if (
@@ -256,9 +268,9 @@ export function validateHandoffMessage(
     message.ts !== undefined ||
     message.sig !== undefined ||
     message.contactRef !== undefined ||
-    message.untrusted !== undefined
+    message.envelopePath !== undefined
   ) {
-    errors.push("senderId, nonce, ts, sig, contactRef, and untrusted belong on intake-request only.");
+    errors.push("senderId, nonce, ts, sig, contactRef, and envelopePath belong on intake-request only.");
   }
   if (message.kind === "public-status") {
     if (message.from !== "lead" || message.to !== "intake") {
