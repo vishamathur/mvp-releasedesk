@@ -26,10 +26,10 @@ Docs only. This repository change does not edit box files, profiles, or routines
 1. Any LLM turn that can see visitor text has no Shell. Lead's public-intake routine runs `verify_intake.py --intake-request` as a deterministic non-LLM step before the LLM turn. The Lead LLM turn gets only the verified text-free result and never reads the envelope body. If a step must run in a Lead LLM turn, that turn holds only the signed text-free intake-request, with no envelope contents. Those turns also have no merge, no deploy, and no Cloudflare connector.
 2. Install the Intake v2 profile from this repo (persona and public-intake-relay). `build_intake_request.py` runs as a non-LLM step outside the turn that saw the card. Intake sends only that message and does not put visitor text in it.
 3. Remove connectors from the Intake and Lead turns that handle public intake.
-4. Install the derived keys, then rotate the site master (`LEAD_HMAC_SECRET`). The owner derives the purpose keys from that master once, stores only the derived keys below, and does not give Intake or Lead `RELEASEDESK_INTAKE_HMAC_SECRET`.
+4. Rotate the site master (`LEAD_HMAC_SECRET`), redeploy the site, derive the purpose keys from that new master, install them, then run the PROBE. Do not rotate after the derived keys are installed. The master is not given to Intake or to Lead's verifier.
    - Intake: `RELEASEDESK_INTAKE_NOTICE_KEY`, `RELEASEDESK_INTAKE_ENVELOPE_KEY`, `RELEASEDESK_INTAKE_REQUEST_KEY`, and `RELEASEDESK_INTAKE_FETCH_KEY`. `verify_intake.py` and `build_intake_request.py` read those. They never take a key from argv or from a file.
-   - Lead: `RELEASEDESK_INTAKE_REQUEST_KEY` for `verify_intake.py --intake-request`. The lead-to-site key is a pending follow-up. Until Vishal approves that move, `finance-estimate` and `public-status-update` still read `RELEASEDESK_INTAKE_HMAC_SECRET`.
-   - The master stays on the site and in that one-off derivation, then gets rotated.
+   - Lead's verifier: `RELEASEDESK_INTAKE_REQUEST_KEY` for `verify_intake.py --intake-request`. The lead-to-site key is a pending follow-up. Until Vishal approves that move, `finance-estimate` and `public-status-update` still read `RELEASEDESK_INTAKE_HMAC_SECRET`.
+   - The master stays on the site. The owner's one-off derivation uses the new master only to produce these purpose keys.
 
 ## N25 — switch the box onto this path in one step
 
