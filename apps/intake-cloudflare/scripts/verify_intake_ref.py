@@ -24,6 +24,10 @@ import time
 from pathlib import Path
 
 REQUEST_ID_RE = re.compile(r"REQ-\d{8}-\d{6}\Z")
+# Site ids are REQ-YYYYMMDD-NNNNNN. Desk ids are REQ-YYYY-NNNN. No free words.
+INTAKE_ID_RE = re.compile(r"REQ-(?:\d{8}-\d{6}|\d{4}-\d{4})\Z")
+PID_VERSION_RE = re.compile(r"\d+\.\d+\.\d+\Z")
+THREAD_ID_MAX = 32
 DIGITS_10 = re.compile(r"\d{10}\Z")
 HEX_64 = re.compile(r"[0-9a-f]{64}\Z")
 KINDS = {"intake-card", "visitor-message"}
@@ -37,7 +41,7 @@ INTAKE_REQUEST_KEYS = (
     "summary", "artifactRefs", "memoryKey", "humanGate", "senderId", "nonce", "ts", "sig",
     "contactRef", "envelopePath",
 )
-ENVELOPE_NAME_RE = re.compile(r"REQ-\d{8}-\d{6}-\d+\.json\Z")
+ENVELOPE_NAME_RE = re.compile(r"(?:REQ-\d{8}-\d{6}|REQ-\d{4}-\d{4})-\d+\.json\Z")
 INTAKE_REQUEST_BODY_KEYS = tuple(key for key in INTAKE_REQUEST_KEYS if key not in ("sig", "nonce", "ts"))
 RETRY_CAP_SEC = 60
 
@@ -73,9 +77,9 @@ def sign_purpose(master: bytes, purpose: str, message: str) -> str:
     return hmac.new(purpose_key(master, purpose), message.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def envelope_v1_ok(document: dict, master: bytes) -> bool:
-    """True when signature.hex is the envelope.v1 HMAC over ts and payloadJson. Unsigned and forged envelopes are false."""
-    if not isinstance(document, dict):
+def envelope_v1_ok_key(document: dict, envelope_key: bytes) -> bool:
+    """True when signature.hex is HMAC(envelope_key, envelope.v1.ts.payloadJson). The key is already derived. This does not take the master."""
+    if not isinstance(document, dict) or not isinstance(envelope_key, (bytes, bytearray)) or len(envelope_key) < 32:
         return False
     pj = document.get("payloadJson")
     sg = document.get("signature")
@@ -85,8 +89,21 @@ def envelope_v1_ok(document: dict, master: bytes) -> bool:
     hexsig = str(sg.get("hex", "")).lower()
     if not DIGITS_10.fullmatch(ts) or not HEX_64.fullmatch(hexsig):
         return False
-    want = sign_purpose(master, "envelope", f"envelope.v1.{ts}.{pj}")
+    want = hmac.new(envelope_key, f"envelope.v1.{ts}.{pj}".encode("utf-8"), hashlib.sha256).hexdigest()
     return hmac.compare_digest(want, hexsig)
+
+
+def envelope_v1_ok(document: dict, master: bytes) -> bool:
+    """True when signature.hex is the envelope.v1 HMAC over ts and payloadJson. Unsigned and forged envelopes are false."""
+    return envelope_v1_ok_key(document, purpose_key(master, "envelope"))
+
+
+def envelope_request_id(path: str) -> str | None:
+    """The request id bound into an inbox filename, or None when the name is not that form."""
+    if not isinstance(path, str):
+        return None
+    match = re.fullmatch(r"(REQ-\d{8}-\d{6}|REQ-\d{4}-\d{4})-\d+\.json", os.path.basename(path))
+    return match.group(1) if match else None
 
 
 def clamp_retry_after(value, cap: int = RETRY_CAP_SEC) -> int:
@@ -388,18 +405,27 @@ def verify_intake_request(message, master: bytes, now: int, seen: SeenSet, rates
     rid = message.get("requestId")
     thread = message.get("thread")
     memory = message.get("memoryKey")
+    pid_version = message.get("pidVersion")
+    if message.get("v") != 1:
+        out["error"] = "invalid_schema"
+        return out
+    if not isinstance(pid_version, str) or PID_VERSION_RE.fullmatch(pid_version) is None:
+        out["error"] = "invalid_schema"
+        return out
     if pid not in ("PID-ER", "PID-NC"):
         out["error"] = "invalid_schema"
         return out
-    if not isinstance(rid, str) or re.fullmatch(r"REQ-[A-Za-z0-9-]+", rid) is None:
+    if not isinstance(rid, str) or INTAKE_ID_RE.fullmatch(rid) is None:
         out["error"] = "invalid_schema"
         return out
+    thread_id = thread.get("threadId") if isinstance(thread, dict) else None
     if (
         not isinstance(thread, dict)
         or set(thread) != {"channel", "threadId"}
         or thread.get("channel") != "lead-chat"
-        or not isinstance(thread.get("threadId"), str)
-        or re.fullmatch(r"thr_[A-Za-z0-9-]+", thread["threadId"]) is None
+        or not isinstance(thread_id, str)
+        or len(thread_id) > THREAD_ID_MAX
+        or thread_id != "thr_" + rid[4:]
     ):
         out["error"] = "invalid_schema"
         return out
@@ -412,7 +438,7 @@ def verify_intake_request(message, master: bytes, now: int, seen: SeenSet, rates
     if summary != intake_request_summary(pid, rid, contact):
         out["error"] = "invalid_schema"
         return out
-    if not isinstance(envelope_path, str) or not envelope_path_ok(envelope_path):
+    if not isinstance(envelope_path, str) or not envelope_path_ok(envelope_path) or envelope_request_id(envelope_path) != rid:
         out["error"] = "invalid_schema"
         return out
     if refs != [envelope_path]:

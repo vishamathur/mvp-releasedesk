@@ -25,7 +25,11 @@ export const INTAKE_REQUEST_WINDOW_SEC = 600;
 export const INTAKE_REQUEST_MAX_SUMMARY = 500;
 export const INTAKE_REQUEST_MAX_REFS = 8;
 /** Inbox file named by an intake-request. No `..`, and only under the releasedesk-state inbox. */
-export const INTAKE_ENVELOPE_PATH = /^\/workspace\/releasedesk-state\/intake-inbox\/REQ-\d{8}-\d{6}-\d+\.json$/;
+/** Site ids are REQ-YYYYMMDD-NNNNNN. Desk ids are REQ-YYYY-NNNN. Neither form allows free words. */
+export const INTAKE_REQUEST_ID = /^REQ-(?:\d{8}-\d{6}|\d{4}-\d{4})$/;
+export const INTAKE_PID_VERSION = /^\d+\.\d+\.\d+$/;
+export const INTAKE_THREAD_ID_MAX = 32;
+export const INTAKE_ENVELOPE_PATH = /^\/workspace\/releasedesk-state\/intake-inbox\/REQ-(?:\d{8}-\d{6}|\d{4}-\d{4})-\d+\.json$/;
 export function intakeRequestSummary(pid: "PID-ER" | "PID-NC", requestId: string, contactRef: string): string {
   return `intake-request ${pid} ${requestId} ${contactRef}`;
 }
@@ -253,14 +257,27 @@ export function validateHandoffMessage(
     ) {
       errors.push("intake-request summary must be the fixed template of pid, requestId and contactRef.");
     }
-    if (!message.envelopePath || message.envelopePath.includes("..") || !INTAKE_ENVELOPE_PATH.test(message.envelopePath)) {
-      errors.push("intake-request envelopePath must be an inbox file under /workspace/releasedesk-state.");
+    if (message.v !== 1) errors.push("intake-request v is 1.");
+    if (!INTAKE_PID_VERSION.test(message.pidVersion)) {
+      errors.push("intake-request pidVersion is a dotted triple, with no extra text.");
+    }
+    if (!INTAKE_REQUEST_ID.test(message.requestId)) {
+      errors.push("intake-request requestId is a fixed site or desk id.");
+    }
+    const boundId = message.envelopePath?.match(/\/(REQ-(?:\d{8}-\d{6}|\d{4}-\d{4}))-\d+\.json$/)?.[1];
+    if (!message.envelopePath || message.envelopePath.includes("..") || !INTAKE_ENVELOPE_PATH.test(message.envelopePath) || boundId !== message.requestId) {
+      errors.push("intake-request envelopePath must be an inbox file whose name is that requestId.");
     }
     if (message.artifactRefs.length !== 1 || message.artifactRefs[0] !== message.envelopePath) {
       errors.push("intake-request artifactRefs must be exactly [envelopePath].");
     }
-    if (!/^thr_[A-Za-z0-9-]+$/.test(message.thread.threadId) || message.thread.channel !== "lead-chat") {
-      errors.push("intake-request thread is lead-chat and a thr_ id, with no extra text.");
+    const threadId = message.thread.threadId;
+    if (
+      message.thread.channel !== "lead-chat" ||
+      threadId.length > INTAKE_THREAD_ID_MAX ||
+      threadId !== `thr_${message.requestId.slice(4)}`
+    ) {
+      errors.push("intake-request threadId is thr_ plus the request id tail, and it is at most 32 characters.");
     }
     for (const field of ["senderId", "nonce", "ts", "sig", "contactRef", "envelopePath"] as const) {
       if (message[field] === undefined) errors.push(`intake-request requires ${field}.`);
