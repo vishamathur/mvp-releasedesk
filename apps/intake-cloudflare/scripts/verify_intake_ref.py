@@ -73,6 +73,22 @@ def sign_purpose(master: bytes, purpose: str, message: str) -> str:
     return hmac.new(purpose_key(master, purpose), message.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+def envelope_v1_ok(document: dict, master: bytes) -> bool:
+    """True when signature.hex is the envelope.v1 HMAC over ts and payloadJson. Unsigned and forged envelopes are false."""
+    if not isinstance(document, dict):
+        return False
+    pj = document.get("payloadJson")
+    sg = document.get("signature")
+    if not isinstance(pj, str) or not isinstance(sg, dict):
+        return False
+    ts = str(sg.get("ts", ""))
+    hexsig = str(sg.get("hex", "")).lower()
+    if not DIGITS_10.fullmatch(ts) or not HEX_64.fullmatch(hexsig):
+        return False
+    want = sign_purpose(master, "envelope", f"envelope.v1.{ts}.{pj}")
+    return hmac.compare_digest(want, hexsig)
+
+
 def clamp_retry_after(value, cap: int = RETRY_CAP_SEC) -> int:
     """Seconds to sleep before the single retry. Never more than `cap` (60)."""
     try:
@@ -368,16 +384,38 @@ def verify_intake_request(message, master: bytes, now: int, seen: SeenSet, rates
     refs = message.get("artifactRefs")
     contact = message.get("contactRef")
     envelope_path = message.get("envelopePath")
+    pid = message.get("pid")
+    rid = message.get("requestId")
+    thread = message.get("thread")
+    memory = message.get("memoryKey")
+    if pid not in ("PID-ER", "PID-NC"):
+        out["error"] = "invalid_schema"
+        return out
+    if not isinstance(rid, str) or re.fullmatch(r"REQ-[A-Za-z0-9-]+", rid) is None:
+        out["error"] = "invalid_schema"
+        return out
+    if (
+        not isinstance(thread, dict)
+        or set(thread) != {"channel", "threadId"}
+        or thread.get("channel") != "lead-chat"
+        or not isinstance(thread.get("threadId"), str)
+        or re.fullmatch(r"thr_[A-Za-z0-9-]+", thread["threadId"]) is None
+    ):
+        out["error"] = "invalid_schema"
+        return out
+    if not isinstance(memory, str) or memory != f"pid.state.{rid}":
+        out["error"] = "invalid_schema"
+        return out
     if not isinstance(contact, str) or not HEX_64.fullmatch(contact):
         out["error"] = "invalid_schema"
         return out
-    if summary != intake_request_summary(str(message.get("pid")), str(message.get("requestId")), contact):
+    if summary != intake_request_summary(pid, rid, contact):
         out["error"] = "invalid_schema"
         return out
     if not isinstance(envelope_path, str) or not envelope_path_ok(envelope_path):
         out["error"] = "invalid_schema"
         return out
-    if not isinstance(refs, list) or len(refs) > 8 or any(not isinstance(item, str) or item == "" or len(item) > 200 for item in refs):
+    if refs != [envelope_path]:
         out["error"] = "invalid_schema"
         return out
     nonce, ts, sig = message.get("nonce"), message.get("ts"), str(message.get("sig", "")).lower()

@@ -81,7 +81,19 @@ def sign_with_purpose_key(purpose_key: bytes, message: dict) -> str:
     return hmac.new(purpose_key, signed.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def build(envelope_path: str, key_path: str = KEY_FILE, now: int | None = None, nonce: str | None = None) -> dict:
+def read_envelope_master(master: bytes | None) -> bytes:
+    """The site master, used only to check envelope.v1. Never printed. The intake-request signature uses the purpose-key file instead."""
+    if master is not None:
+        if len(master) < 32:
+            raise BuildError("missing_secret:RELEASEDESK_INTAKE_HMAC_SECRET")
+        return master
+    raw = os.environ.get("RELEASEDESK_INTAKE_HMAC_SECRET")
+    if raw is None or not raw.strip() or len(raw.strip()) < 32:
+        raise BuildError("missing_secret:RELEASEDESK_INTAKE_HMAC_SECRET")
+    return raw.strip().encode()
+
+
+def build(envelope_path: str, key_path: str = KEY_FILE, now: int | None = None, nonce: str | None = None, master: bytes | None = None) -> dict:
     if not ref.envelope_path_ok(envelope_path):
         raise BuildError("inbox path rejected")
     try:
@@ -89,8 +101,8 @@ def build(envelope_path: str, key_path: str = KEY_FILE, now: int | None = None, 
             document = json.load(handle)
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise BuildError("bad envelope") from error
-    if not isinstance(document, dict):
-        raise BuildError("bad envelope")
+    if not isinstance(document, dict) or not ref.envelope_v1_ok(document, read_envelope_master(master)):
+        raise BuildError("bad envelope signature")
     pid, rid, contact_ref = typed_fields(document)
     stamp = str(int(time.time()) if now is None else int(now))
     if ref.DIGITS_10.fullmatch(stamp) is None:

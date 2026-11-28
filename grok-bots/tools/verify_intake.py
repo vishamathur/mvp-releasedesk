@@ -237,7 +237,12 @@ def verify_intake_request_file(path: str) -> dict:
     os.makedirs(os.path.dirname(seen_path), mode=0o700, exist_ok=True)
     seen = ref.SeenSet(seen_path)
     rates = ref.IntakeRateLimit(rate_path)
-    return verify_intake_request_message(message, read_key(HMAC_FILE), int(time.time()), seen, rates)
+    try:
+        # #70 loads the master from the secure store. sign_purpose derives the intake-request key from it.
+        master = read_secret(HMAC_ENV)
+    except MissingSecret as error:
+        return missing_secret_result({"ok": False}, error)
+    return verify_intake_request_message(message, master, int(time.time()), seen, rates)
 
 
 def main(argv):

@@ -256,8 +256,11 @@ export function validateHandoffMessage(
     if (!message.envelopePath || message.envelopePath.includes("..") || !INTAKE_ENVELOPE_PATH.test(message.envelopePath)) {
       errors.push("intake-request envelopePath must be an inbox file under /workspace/releasedesk-state.");
     }
-    if (message.artifactRefs.length > INTAKE_REQUEST_MAX_REFS || message.artifactRefs.some((ref) => ref.length > INTAKE_REQUEST_MAX_REF)) {
-      errors.push("intake-request artifactRefs are at most 8 items of 200 characters.");
+    if (message.artifactRefs.length !== 1 || message.artifactRefs[0] !== message.envelopePath) {
+      errors.push("intake-request artifactRefs must be exactly [envelopePath].");
+    }
+    if (!/^thr_[A-Za-z0-9-]+$/.test(message.thread.threadId) || message.thread.channel !== "lead-chat") {
+      errors.push("intake-request thread is lead-chat and a thr_ id, with no extra text.");
     }
     for (const field of ["senderId", "nonce", "ts", "sig", "contactRef", "envelopePath"] as const) {
       if (message[field] === undefined) errors.push(`intake-request requires ${field}.`);
