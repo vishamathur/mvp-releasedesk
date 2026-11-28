@@ -239,43 +239,48 @@ class VerifyRefTest(unittest.TestCase):
         tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tool)
         sentinel = "VISITOR-FREE-TEXT-SAMPLE"
-        inbox = Path("/workspace/releasedesk-state/intake-inbox")
-        inbox.mkdir(parents=True, exist_ok=True)
-        envelope = inbox / "REQ-20261128-000099-1.json"
-        key = Path("/tmp/intake-request-purpose-key-test")
         purpose = v.purpose_key(self.master, "intake-request")
-        try:
-            key.write_text(purpose.hex(), encoding="ascii")
-            os.chmod(key, 0o600)
-            os.environ["RELEASEDESK_INTAKE_HMAC_SECRET"] = "sample-master-from-env-not-a-credential"
-            payload = {
-                "kind": "intake-card", "pid": "PID-ER", "requestId": "REQ-20261128-000099",
-                "contact": {"contactRef": SAMPLE_CONTACT, "name": sentinel, "email": sentinel},
-                "ask": {"title": sentinel, "description": sentinel},
-                "message": sentinel,
-            }
-            envelope.write_text(json.dumps({"payloadJson": json.dumps(payload)}), encoding="utf-8")
-            built = tool.build(str(envelope), key_path=str(key), now=1700000000, nonce="ab" * 32)
-            blob = json.dumps(built)
-            self.assertNotIn(sentinel, blob)
-            self.assertNotIn(purpose.hex(), blob)
-            self.assertNotIn(os.environ["RELEASEDESK_INTAKE_HMAC_SECRET"], blob)
-            self.assertEqual(built["summary"], v.intake_request_summary("PID-ER", "REQ-20261128-000099", SAMPLE_CONTACT))
-            self.assertEqual(built["envelopePath"], str(envelope))
-            self.assertNotIn("untrusted", built)
-            with tempfile.TemporaryDirectory() as d:
+        previous = v.INBOX_BASE
+        previous_tool = tool.ref.INBOX_BASE
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d) / "state"
+            inbox = base / "intake-inbox"
+            inbox.mkdir(parents=True)
+            envelope = inbox / "REQ-20261128-000099-1.json"
+            key = Path(d) / "purpose-key"
+            v.INBOX_BASE = str(base)
+            tool.ref.INBOX_BASE = str(base)
+            try:
+                key.write_text(purpose.hex(), encoding="ascii")
+                os.chmod(key, 0o600)
+                os.environ["RELEASEDESK_INTAKE_HMAC_SECRET"] = "sample-master-from-env-not-a-credential"
+                payload = {
+                    "kind": "intake-card", "pid": "PID-ER", "requestId": "REQ-20261128-000099",
+                    "contact": {"contactRef": SAMPLE_CONTACT, "name": sentinel, "email": sentinel},
+                    "ask": {"title": sentinel, "description": sentinel},
+                    "message": sentinel,
+                }
+                envelope.write_text(json.dumps({"payloadJson": json.dumps(payload)}), encoding="utf-8")
+                built = tool.build(str(envelope), key_path=str(key), now=1700000000, nonce="ab" * 32)
+                blob = json.dumps(built)
+                self.assertNotIn(sentinel, blob)
+                self.assertNotIn(purpose.hex(), blob)
+                self.assertNotIn(os.environ["RELEASEDESK_INTAKE_HMAC_SECRET"], blob)
+                self.assertEqual(built["summary"], v.intake_request_summary("PID-ER", "REQ-20261128-000099", SAMPLE_CONTACT))
+                self.assertEqual(built["envelopePath"], str(envelope))
+                self.assertNotIn("untrusted", built)
                 seen = v.SeenSet(str(Path(d) / ".seen"))
                 checked = v.verify_intake_request(built, self.master, 1700000000, seen)
                 self.assertTrue(checked["ok"], checked)
-            stdout = StringIO()
-            with redirect_stdout(stdout):
-                usage = tool.main(["build_intake_request.py", str(envelope), purpose.hex()])
-            self.assertEqual(usage, 2)
-            self.assertNotIn(purpose.hex(), stdout.getvalue())
-        finally:
-            envelope.unlink(missing_ok=True)
-            key.unlink(missing_ok=True)
-            os.environ.pop("RELEASEDESK_INTAKE_HMAC_SECRET", None)
+                stdout = StringIO()
+                with redirect_stdout(stdout):
+                    usage = tool.main(["build_intake_request.py", str(envelope), purpose.hex()])
+                self.assertEqual(usage, 2)
+                self.assertNotIn(purpose.hex(), stdout.getvalue())
+            finally:
+                v.INBOX_BASE = previous
+                tool.ref.INBOX_BASE = previous_tool
+                os.environ.pop("RELEASEDESK_INTAKE_HMAC_SECRET", None)
 
     def test_c2_intake_request_rejects_bad_signature_stale_and_reused_nonce(self):
         import importlib.util
