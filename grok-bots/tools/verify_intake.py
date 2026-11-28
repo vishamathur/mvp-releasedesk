@@ -16,10 +16,12 @@
       The nonce seen-set fails closed. The same file is rate-limited per sender and per contactRef.
 
 Prints one JSON line and exits 0 for any checked result (read the ok field); exit 2 is a usage error.
-The HMAC value and the fetch key are read from the secure secrets store as environment variables
-RELEASEDESK_INTAKE_HMAC_SECRET and RELEASEDESK_INTAKE_FETCH_KEY. They are never printed, never
-read from files, and never passed on the command line. A missing or empty variable fails closed
-with ok:false and error "missing_secret:<NAME>".
+Notice and saved-file checks read the derived keys RELEASEDESK_INTAKE_NOTICE_KEY and
+RELEASEDESK_INTAKE_ENVELOPE_KEY, plus RELEASEDESK_INTAKE_FETCH_KEY, from the secure secrets
+store. They do not read the master. --intake-request still derives its purpose key from
+RELEASEDESK_INTAKE_HMAC_SECRET. Values are never printed, never read from files, and never
+passed on the command line. A missing or empty variable fails closed with ok:false and
+error "missing_secret:<NAME>".
 INTAKE_INBOX_DIR and INTAKE_BASE_URL only name the inbox directory and the site origin.
 """
 from __future__ import annotations
@@ -42,8 +44,10 @@ import verify_intake_ref as ref  # noqa: E402
 
 INBOX = os.environ.get("INTAKE_INBOX_DIR", "/workspace/releasedesk-state/intake-inbox")
 BASE = os.environ.get("INTAKE_BASE_URL", "https://intake.vishalmathur.org")
-HMAC_ENV = "RELEASEDESK_INTAKE_HMAC_SECRET"
+NOTICE_ENV = "RELEASEDESK_INTAKE_NOTICE_KEY"
+ENVELOPE_ENV = "RELEASEDESK_INTAKE_ENVELOPE_KEY"
 FETCH_ENV = "RELEASEDESK_INTAKE_FETCH_KEY"
+REQUEST_MASTER_ENV = "RELEASEDESK_INTAKE_HMAC_SECRET"
 WINDOW_SEC = 600
 
 
@@ -62,6 +66,21 @@ def read_secret(name: str) -> bytes:
     if len(value) < 32:
         raise ValueError(name + " is too short")
     return value.encode()
+
+
+def read_purpose_key(name: str) -> bytes:
+    """A derived purpose key. A 64-hex value is the raw key. This never reads the master."""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        raise MissingSecret(name)
+    text = raw.strip()
+    if len(text) == 64 and all(c in "0123456789abcdef" for c in text.lower()):
+        key = bytes.fromhex(text)
+    else:
+        key = text.encode()
+    if len(key) < 32:
+        raise MissingSecret(name)
+    return key
 
 
 def missing_secret_result(out: dict, error: MissingSecret) -> dict:
@@ -104,7 +123,7 @@ def fetch_envelope(url: str, fetch_key: bytes):
     return body, code
 
 
-def envelope_fields(body: bytes, key: bytes, rid: str, psha: str, kind):
+def envelope_fields(body: bytes, envelope_key: bytes, rid: str, psha: str, kind):
     out = {"envelopeSig": False, "shaMatch": False, "bound": False, "error": None}
     try:
         env = json.loads(body)
@@ -112,12 +131,12 @@ def envelope_fields(body: bytes, key: bytes, rid: str, psha: str, kind):
     except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
         out["error"] = "bad envelope"
         return out
-    if not isinstance(pj, str) or not isinstance(sg, dict) or not re.fullmatch(r"\d{10}", str(sg.get("ts", ""))):
+    if not isinstance(pj, str) or not isinstance(sg, dict) or not re.fullmatch(r"[0-9]{10}", str(sg.get("ts", ""))):
         out["error"] = "bad envelope ts"
         return out
     digest = hashlib.sha256(pj.encode()).hexdigest()
     out["shaMatch"] = hmac.compare_digest(digest, psha.lower())
-    exp = ref.sign_purpose(key, "envelope", f'envelope.v1.{sg["ts"]}.{pj}')
+    exp = hmac.new(envelope_key, f'envelope.v1.{sg["ts"]}.{pj}'.encode(), hashlib.sha256).hexdigest()
     out["envelopeSig"] = hmac.compare_digest(exp, str(sg.get("hex", "")).lower())
     try:
         payload = json.loads(pj)
@@ -134,7 +153,8 @@ def verify_notice(rid, ts, psha, sig, kind):
     out = {"requestId": rid, "kind": kind, "noticeSig": False, "fresh": False, "fetched": None,
            "envelopeSig": False, "shaMatch": False, "ok": False}
     try:
-        key = read_secret(HMAC_ENV)
+        notice_key = read_purpose_key(NOTICE_ENV)
+        envelope_key = read_purpose_key(ENVELOPE_ENV)
         fetch_key = read_secret(FETCH_ENV)
     except MissingSecret as error:
         return missing_secret_result(out, error)
@@ -147,7 +167,7 @@ def verify_notice(rid, ts, psha, sig, kind):
         out["error"] = "bad base url"
         return out
     try:
-        exp = ref.sign_purpose(key, "notice", f"notice.v1.{ts}.{rid}.{psha}")
+        exp = hmac.new(notice_key, f"notice.v1.{ts}.{rid}.{psha}".encode(), hashlib.sha256).hexdigest()
         out["noticeSig"] = hmac.compare_digest(exp, sig.lower())
         out["fresh"] = abs(time.time() - int(ts)) <= WINDOW_SEC
         if not (out["noticeSig"] and out["fresh"]):
@@ -158,7 +178,7 @@ def verify_notice(rid, ts, psha, sig, kind):
         out["fetched"] = code
         if body is None:
             return out
-        fields = envelope_fields(body, key, rid, psha, kind)
+        fields = envelope_fields(body, envelope_key, rid, psha, kind)
         out["envelopeSig"] = fields["envelopeSig"]
         out["shaMatch"] = fields["shaMatch"]
         if fields["error"] and not (fields["envelopeSig"] and fields["shaMatch"] and fields["bound"]):
@@ -187,12 +207,12 @@ def verify_notice(rid, ts, psha, sig, kind):
 def verify_file(path):
     out = {"file": path, "envelopeSig": False, "ok": False}
     try:
-        key = read_secret(HMAC_ENV)
+        envelope_key = read_purpose_key(ENVELOPE_ENV)
     except MissingSecret as error:
         return missing_secret_result(out, error)
     try:
         real = os.path.realpath(path)
-        if os.path.dirname(real) != os.path.realpath(INBOX) or not re.fullmatch(r"REQ-\d{8}-\d{6}-\d+\.json", os.path.basename(real)):
+        if os.path.dirname(real) != os.path.realpath(INBOX) or not re.fullmatch(r"REQ-[0-9]{8}-[0-9]{6}-[0-9]+\.json", os.path.basename(real)):
             out["error"] = "path is not an inbox file"
             return out
         with open(real, "rb") as handle:
@@ -200,10 +220,10 @@ def verify_file(path):
         env = json.loads(body)
         pj, sg = env["payloadJson"], env["signature"]
         ts = str(sg.get("ts", ""))
-        if not re.fullmatch(r"\d{10}", ts):
+        if not re.fullmatch(r"[0-9]{10}", ts):
             out["error"] = "bad envelope ts"
             return out
-        exp = ref.sign_purpose(key, "envelope", f"envelope.v1.{ts}.{pj}")
+        exp = hmac.new(envelope_key, f"envelope.v1.{ts}.{pj}".encode(), hashlib.sha256).hexdigest()
         out["envelopeSig"] = hmac.compare_digest(exp, str(sg.get("hex", "")).lower())
         out["ok"] = out["envelopeSig"]
     except MissingSecret as error:
@@ -238,8 +258,8 @@ def verify_intake_request_file(path: str) -> dict:
     seen = ref.SeenSet(seen_path)
     rates = ref.IntakeRateLimit(rate_path)
     try:
-        # #70 loads the master from the secure store. sign_purpose derives the intake-request key from it.
-        master = read_secret(HMAC_ENV)
+        # --intake-request still derives its purpose key from the master. Notice and --file do not.
+        master = read_secret(REQUEST_MASTER_ENV)
     except MissingSecret as error:
         return missing_secret_result({"ok": False}, error)
     return verify_intake_request_message(message, master, int(time.time()), seen, rates)

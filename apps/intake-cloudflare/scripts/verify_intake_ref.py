@@ -23,13 +23,14 @@ import tempfile
 import time
 from pathlib import Path
 
-REQUEST_ID_RE = re.compile(r"REQ-\d{8}-\d{6}\Z")
+REQUEST_ID_RE = re.compile(r"REQ-\d{8}-\d{6}\Z", re.ASCII)
 # Site ids are REQ-YYYYMMDD-NNNNNN. Desk ids are REQ-YYYY-NNNN. No free words.
-INTAKE_ID_RE = re.compile(r"REQ-(?:\d{8}-\d{6}|\d{4}-\d{4})\Z")
-PID_VERSION_RE = re.compile(r"\d+\.\d+\.\d+\Z")
+INTAKE_ID_RE = re.compile(r"REQ-(?:\d{8}-\d{6}|\d{4}-\d{4})\Z", re.ASCII)
+PID_VERSION_RE = re.compile(r"\d+\.\d+\.\d+\Z", re.ASCII)
+PID_VERSION = "1.1.0"
 THREAD_ID_MAX = 32
-DIGITS_10 = re.compile(r"\d{10}\Z")
-HEX_64 = re.compile(r"[0-9a-f]{64}\Z")
+DIGITS_10 = re.compile(r"\d{10}\Z", re.ASCII)
+HEX_64 = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 KINDS = {"intake-card", "visitor-message"}
 INBOX_BASE = "/workspace/releasedesk-state"
 INBOX_STATE_NAMES = (".intake-request-seen", ".intake-request-rate")
@@ -41,7 +42,7 @@ INTAKE_REQUEST_KEYS = (
     "summary", "artifactRefs", "memoryKey", "humanGate", "senderId", "nonce", "ts", "sig",
     "contactRef", "envelopePath",
 )
-ENVELOPE_NAME_RE = re.compile(r"(?:REQ-\d{8}-\d{6}|REQ-\d{4}-\d{4})-\d+\.json\Z")
+ENVELOPE_NAME_RE = re.compile(r"(?:REQ-\d{8}-\d{6}|REQ-\d{4}-\d{4})-\d+\.json\Z", re.ASCII)
 INTAKE_REQUEST_BODY_KEYS = tuple(key for key in INTAKE_REQUEST_KEYS if key not in ("sig", "nonce", "ts"))
 RETRY_CAP_SEC = 60
 
@@ -102,7 +103,7 @@ def envelope_request_id(path: str) -> str | None:
     """The request id bound into an inbox filename, or None when the name is not that form."""
     if not isinstance(path, str):
         return None
-    match = re.fullmatch(r"(REQ-\d{8}-\d{6}|REQ-\d{4}-\d{4})-\d+\.json", os.path.basename(path))
+    match = re.fullmatch(r"(REQ-\d{8}-\d{6}|REQ-\d{4}-\d{4})-\d+\.json", os.path.basename(path), flags=re.ASCII)
     return match.group(1) if match else None
 
 
@@ -406,10 +407,11 @@ def verify_intake_request(message, master: bytes, now: int, seen: SeenSet, rates
     thread = message.get("thread")
     memory = message.get("memoryKey")
     pid_version = message.get("pidVersion")
-    if message.get("v") != 1:
+    version = message.get("v")
+    if type(version) is not int or version != 1:
         out["error"] = "invalid_schema"
         return out
-    if not isinstance(pid_version, str) or PID_VERSION_RE.fullmatch(pid_version) is None:
+    if pid_version != PID_VERSION:
         out["error"] = "invalid_schema"
         return out
     if pid not in ("PID-ER", "PID-NC"):

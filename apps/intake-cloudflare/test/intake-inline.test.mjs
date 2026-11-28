@@ -9,7 +9,7 @@ import { mkdtempSync, writeFileSync, readdirSync, rmSync, existsSync, readFileSy
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import worker from "../src/worker.mjs";
 import { ORIGIN, testEnv, testCtx, ER, purposeSign } from "./helpers.mjs";
 
@@ -46,12 +46,15 @@ before(async () => {
 });
 after(() => { site.close(); sink?.close(); rmSync(dir, { recursive: true, force: true }); });
 
+const derivedHex = (purpose) => createHmac("sha256", env.LEAD_HMAC_SECRET).update(`releasedesk-intake/${purpose}/v1`).digest("hex");
 const childEnv = (extra = {}) => {
   const e = {
     PATH: process.env.PATH,
     INTAKE_INBOX_DIR: inbox,
     INTAKE_BASE_URL: siteUrl,
     RELEASEDESK_INTAKE_HMAC_SECRET: env.LEAD_HMAC_SECRET,
+    RELEASEDESK_INTAKE_NOTICE_KEY: derivedHex("notice"),
+    RELEASEDESK_INTAKE_ENVELOPE_KEY: derivedHex("envelope"),
     RELEASEDESK_INTAKE_FETCH_KEY: FETCH_KEY,
     ...extra,
   };
@@ -107,19 +110,19 @@ test("verify_intake: rejects a notice signed with a different secret (the INTAKE
 test("verify_intake: missing secrets fail closed with missing_secret and never print values", async () => {
   const rid = "REQ-20261128-000001";
   const dummy = [VERIFY, rid, "1".repeat(10), "a".repeat(64), "b".repeat(64), "intake-card"];
-  const unsetBoth = await py(dummy, { RELEASEDESK_INTAKE_HMAC_SECRET: undefined, RELEASEDESK_INTAKE_FETCH_KEY: undefined });
-  assert.equal(unsetBoth.json.ok, false);
-  assert.equal(unsetBoth.json.error, "missing_secret:RELEASEDESK_INTAKE_HMAC_SECRET");
-  assert.equal(unsetBoth.code, 0);
+  const unsetNotice = await py(dummy, { RELEASEDESK_INTAKE_NOTICE_KEY: undefined, RELEASEDESK_INTAKE_FETCH_KEY: undefined });
+  assert.equal(unsetNotice.json.ok, false);
+  assert.equal(unsetNotice.json.error, "missing_secret:RELEASEDESK_INTAKE_NOTICE_KEY");
+  assert.equal(unsetNotice.code, 0);
   const unsetFetch = await py(dummy, { RELEASEDESK_INTAKE_FETCH_KEY: undefined });
   assert.equal(unsetFetch.json.ok, false);
   assert.equal(unsetFetch.json.error, "missing_secret:RELEASEDESK_INTAKE_FETCH_KEY");
-  const emptyHmac = await py(dummy, { RELEASEDESK_INTAKE_HMAC_SECRET: "" });
-  assert.equal(emptyHmac.json.ok, false);
-  assert.equal(emptyHmac.json.error, "missing_secret:RELEASEDESK_INTAKE_HMAC_SECRET");
-  const missingFile = await py([VERIFY, "--file", join(inbox, "REQ-20261128-000001-1.json")], { RELEASEDESK_INTAKE_HMAC_SECRET: undefined });
+  const emptyNotice = await py(dummy, { RELEASEDESK_INTAKE_NOTICE_KEY: "" });
+  assert.equal(emptyNotice.json.ok, false);
+  assert.equal(emptyNotice.json.error, "missing_secret:RELEASEDESK_INTAKE_NOTICE_KEY");
+  const missingFile = await py([VERIFY, "--file", join(inbox, "REQ-20261128-000001-1.json")], { RELEASEDESK_INTAKE_ENVELOPE_KEY: undefined });
   assert.equal(missingFile.json.ok, false);
-  assert.equal(missingFile.json.error, "missing_secret:RELEASEDESK_INTAKE_HMAC_SECRET");
+  assert.equal(missingFile.json.error, "missing_secret:RELEASEDESK_INTAKE_ENVELOPE_KEY");
 });
 
 test("verify_intake: stale ts, wrong sha, bad ids, bad base url, wrong fetch key and tampered file all fail", async () => {
@@ -179,7 +182,7 @@ test("verify_intake: millisecond ts is rejected, a kind mismatch does not save, 
   const { args } = await noticeFor(rid);
   const first = await py([VERIFY, ...args]);
   assert.equal(first.json.ok, true, first.out);
-  const bound = await py(["-c", `import json, importlib.util\nspec = importlib.util.spec_from_file_location("verify_intake", ${JSON.stringify(VERIFY)})\nmod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)\nbody = open(${JSON.stringify(first.json.savedTo)}, "rb").read()\nfields = mod.envelope_fields(body, mod.read_secret("RELEASEDESK_INTAKE_HMAC_SECRET"), ${JSON.stringify(rid)}, ${JSON.stringify(args[2])}, "visitor-message")\nprint(json.dumps(fields))\n`]);
+  const bound = await py(["-c", `import json, importlib.util\nspec = importlib.util.spec_from_file_location("verify_intake", ${JSON.stringify(VERIFY)})\nmod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)\nbody = open(${JSON.stringify(first.json.savedTo)}, "rb").read()\nfields = mod.envelope_fields(body, mod.read_purpose_key("RELEASEDESK_INTAKE_ENVELOPE_KEY"), ${JSON.stringify(rid)}, ${JSON.stringify(args[2])}, "visitor-message")\nprint(json.dumps(fields))\n`]);
   assert.equal(bound.json.bound, false);
   assert.equal(bound.json.error, "payload binding");
   const jsons = () => readdirSync(inbox).filter((name) => name.endsWith(".json"));
@@ -191,7 +194,7 @@ test("verify_intake: millisecond ts is rejected, a kind mismatch does not save, 
 });
 
 test("e2e script: FAIL when Intake holds a different secret (nothing is saved), and --dry-run posts nothing", async () => {
-  sinkUrl = await startSink({ RELEASEDESK_INTAKE_HMAC_SECRET: randomBytes(32).toString("hex") });
+  sinkUrl = await startSink({ RELEASEDESK_INTAKE_NOTICE_KEY: randomBytes(32).toString("hex") });
   const before = readdirSync(inbox).length;
   const r = await py([E2E, "--wait", "4"], webhookEnv(sinkUrl));
   assert.equal(r.code, 1); assert.equal(r.json.result, "FAIL");
