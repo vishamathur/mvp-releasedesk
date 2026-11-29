@@ -973,14 +973,53 @@ export function intakeBuildCard(cfg, requestId, d, fin, submittedAt) {
   };
 }
 
-/** Mirror of grok-bots/skills/validate-handoff.skill.md (steps 1-12, sender = slug). Returns [] when valid. */
+/** Remediation Controller ceiling (packages/releasedesk-core/src/handoff/schema.ts MAX_REMEDIATION_ROUND). */
+export const HANDOFF_MAX_REMEDIATION_ROUND = 3;
+export const HANDOFF_REMEDIATION_FIELDS = ["remediationRound", "findingIds", "commitSha", "budget"];
+const FINDING_ID_RE = /^FND-[0-9a-f]{12}$/;
+const COMMIT_SHA_RE = /^[0-9a-f]{7,40}$/i;
+const isNonNegInt = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0;
+
+/**
+ * Optional remediation fields (validate-handoff step 15, core HandoffMessageSchema). Valid messages keep
+ * them unchanged (pass-through); absent fields are fine (backward compatible). Returns error strings.
+ */
+export function handoffRemediationErrors(msg) {
+  const err = [];
+  const present = HANDOFF_REMEDIATION_FIELDS.filter((k) => hasOwn(msg, k));
+  if (present.length === 0) return err;
+  if (!["stage-handoff", "stage-return", "build-result", "consult"].includes(msg.kind ?? "")) err.push("invalid_schema: remediation fields on " + String(msg.kind));
+  if (hasOwn(msg, "remediationRound") && !isNonNegInt(msg.remediationRound)) err.push("invalid_schema: remediationRound");
+  if (hasOwn(msg, "findingIds") && (!Array.isArray(msg.findingIds) || msg.findingIds.some((id) => typeof id !== "string" || !FINDING_ID_RE.test(id)))) err.push("invalid_schema: findingIds");
+  if (hasOwn(msg, "commitSha") && (typeof msg.commitSha !== "string" || !COMMIT_SHA_RE.test(msg.commitSha))) err.push("invalid_schema: commitSha");
+  let maxRounds = HANDOFF_MAX_REMEDIATION_ROUND;
+  if (hasOwn(msg, "budget")) {
+    const b = msg.budget;
+    const keys = isPlainObject(b) ? Object.keys(b) : [];
+    const ok = isPlainObject(b)
+      && keys.every((k) => ["tokenBudget", "tokensUsed", "maxRounds"].includes(k))
+      && ["tokenBudget", "tokensUsed", "maxRounds"].every((k) => hasOwn(b, k))
+      && isNonNegInt(b.tokenBudget) && b.tokenBudget > 0
+      && (b.tokensUsed === null || isNonNegInt(b.tokensUsed))
+      && Number.isInteger(b.maxRounds) && b.maxRounds >= 1 && b.maxRounds <= HANDOFF_MAX_REMEDIATION_ROUND;
+    if (!ok) err.push("invalid_schema: budget");
+    else maxRounds = b.maxRounds;
+  }
+  if ((msg.kind ?? "") === "stage-handoff" && (msg.action ?? "") === "remediate" && isNonNegInt(msg.remediationRound)) {
+    if (msg.remediationRound === 0) err.push("invalid_schema: remediate starts at remediationRound 1");
+    else if (msg.remediationRound > maxRounds) err.push("remediation_cap_reached");
+  }
+  return err;
+}
+
+/** Mirror of grok-bots/skills/validate-handoff.skill.md (steps 1-12 and 15, sender = slug). Returns [] when valid. */
 export function handoffV1Validate(msg, senderSlug) {
   if (!isPlainObject(msg) || Object.keys(msg).length === 0) return ["invalid_schema: not one JSON object"];
   for (const k of ["pidState", "writesPidState", "statePatch"]) if (hasOwn(msg, k)) return [senderSlug === "lead" ? "invalid_schema" : "only_lead_writes_pid_state"];
   if (!isset(HANDOFF_SLUGS, msg.from ?? "")) return ["unknown_sender"];
   if (!isset(HANDOFF_SLUGS, msg.to ?? "")) return ["unknown_recipient"];
   if (msg.from !== senderSlug) return ["unknown_sender: from != sender"];
-  const allowed = ["v", "kind", "pid", "pidVersion", "requestId", "thread", "from", "to", "stage", "action", "summary", "artifactRefs", "memoryKey", "humanGate", "proposedBranch", "prUrl", "testsPassed", "testsSummary"];
+  const allowed = ["v", "kind", "pid", "pidVersion", "requestId", "thread", "from", "to", "stage", "action", "summary", "artifactRefs", "memoryKey", "humanGate", "proposedBranch", "prUrl", "testsPassed", "testsSummary", ...HANDOFF_REMEDIATION_FIELDS];
   const err = [];
   const extra = Object.keys(msg).filter((k) => !allowed.includes(k));
   if (extra.length) err.push("invalid_schema: extra fields " + extra.join(","));
@@ -1020,6 +1059,7 @@ export function handoffV1Validate(msg, senderSlug) {
   if (kind === "build-result") {
     if (msg.from !== "builder" || (msg.action ?? "") !== "return" || (msg.stage ?? "") !== "build" || buildFields.length !== 4) err.push("invalid_schema: build-result");
   } else if (buildFields.length) err.push("invalid_schema: build fields on non build-result");
+  err.push(...handoffRemediationErrors(msg));
   return err;
 }
 

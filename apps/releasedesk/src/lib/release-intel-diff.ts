@@ -66,6 +66,10 @@ export type BudgetedDiff = {
   truncated: boolean;
   tokenBudget: number;
   tokensUsed: number;
+  /** Paths sent whole. */
+  readPaths: string[];
+  /** Path cut by the budget (sent in part). Counts as not read for the finding ledger. */
+  partialPaths: string[];
 };
 
 export type BlockerSeverity = "low" | "medium" | "high" | "critical";
@@ -166,6 +170,7 @@ function prefixWithinTokens(text: string, tokenBudget: number): string {
  */
 export function selectDiffWithinBudget(files: readonly PullDiffFile[], tokenBudget: number): BudgetedDiff {
   const sent: PullDiffFile[] = [];
+  const partialPaths: string[] = [];
   let tokensUsed = 0;
   let truncated = false;
   for (const file of files) {
@@ -181,6 +186,7 @@ export function selectDiffWithinBudget(files: readonly PullDiffFile[], tokenBudg
       const partial = prefixWithinTokens(body, remaining);
       if (partial.trim()) {
         sent.push({ path: file.path, status: file.status, patch: partial });
+        partialPaths.push(file.path);
         tokensUsed += estimateTokensFromText(partial);
       }
     }
@@ -195,6 +201,8 @@ export function selectDiffWithinBudget(files: readonly PullDiffFile[], tokenBudg
     truncated,
     tokenBudget,
     tokensUsed,
+    readPaths: sent.map((file) => file.path).filter((p) => !partialPaths.includes(p)),
+    partialPaths,
   };
 }
 

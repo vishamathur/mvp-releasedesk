@@ -3,6 +3,7 @@ import type { ProcessDefinition } from "./process-defs.js";
 
 export type { ProcessDefinition } from "./process-defs.js";
 import { validateHandoffMessage, type HandoffCode } from "./schema.js";
+import { RemediationLogEntrySchema, type RemediationLogEntry } from "../remediation/log-entry.js";
 
 export const LOG_EVENTS = [
   "sent",
@@ -13,6 +14,8 @@ export const LOG_EVENTS = [
   "transition",
   "note",
   "anomaly",
+  /** One remediation round from the finding ledger (remediation-policy.v1). */
+  "remediation",
 ] as const;
 
 export type LogEvent = (typeof LOG_EVENTS)[number];
@@ -42,8 +45,18 @@ export const LogLineSchema = z
     confirmations: z.array(z.string()).optional(),
     anomalies: z.array(z.string()).optional(),
     message: z.record(z.string(), z.unknown()).optional(),
+    /** Remediation round payload. Present on event "remediation" only. Optional: older lines have none. */
+    remediation: RemediationLogEntrySchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((line, ctx) => {
+    if (line.event === "remediation" && !line.remediation) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["remediation"], message: "event remediation carries a remediation payload" });
+    }
+    if (line.event !== "remediation" && line.remediation) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["remediation"], message: "remediation payload belongs on event remediation" });
+    }
+  });
 
 export type LogLine = z.infer<typeof LogLineSchema>;
 
@@ -75,6 +88,8 @@ export type HandoffTrace = {
   timeline: TraceLine[];
   currentStage: string | null;
   gateDecisions: GateDecisionView[];
+  /** Remediation rounds the Log recorded, oldest first (latest copy per batch and round). */
+  remediationRounds: RemediationLogEntry[];
   anomalies: string[];
 };
 
@@ -144,6 +159,13 @@ export function buildTrace(lines: readonly LogLine[], processes: readonly Proces
       verbatim: line.verbatim ?? null,
       gateOwner: line.gateOwner ?? null,
     }));
+  const byRound = new Map<string, RemediationLogEntry>();
+  for (const line of sorted) {
+    if (line.event === "remediation" && line.remediation) {
+      byRound.set(`${line.remediation.batchId}#${line.remediation.round}`, line.remediation);
+    }
+  }
+  const remediationRounds = [...byRound.values()].sort((a, b) => a.batchId.localeCompare(b.batchId) || a.round - b.round);
   const first = sorted[0];
   return {
     requestId: first?.requestId ?? "",
@@ -152,6 +174,7 @@ export function buildTrace(lines: readonly LogLine[], processes: readonly Proces
     timeline,
     currentStage: lastTransition?.stage ?? null,
     gateDecisions,
+    remediationRounds,
     anomalies,
   };
 }

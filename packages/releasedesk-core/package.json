@@ -17,6 +17,11 @@
       "types": "./dist/handoff/log.d.ts",
       "import": "./dist/handoff/log.js",
       "default": "./dist/handoff/log.js"
+    },
+    "./remediation": {
+      "types": "./dist/remediation/index.d.ts",
+      "import": "./dist/remediation/index.js",
+      "default": "./dist/remediation/index.js"
     }
   },
   "files": [

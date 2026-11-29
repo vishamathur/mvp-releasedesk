@@ -1,3 +1,4 @@
+import { ingestPrReviews } from "@releasedesk/core";
 import { describe, expect, it } from "vitest";
 import {
   matchReleaseIntelSha,
@@ -20,6 +21,8 @@ function report(over: Partial<ReleaseIntelPrReport> = {}, summarize = "Adds a KY
     filesTotal: 2,
     filesSent: 2,
     diffTruncated: false,
+    filesRead: ["apps/kyc/a.ts", "apps/kyc/b.ts"],
+    filesPartial: [],
     diffTokenBudget: 32_000,
     diffTokensUsed: 120,
     apiPageCapHit: false,
@@ -114,6 +117,27 @@ describe("renderReleaseIntelComment", () => {
     expect(parsed.report.schema).toBe("release-intel.v2");
     expect((intel.telemetry as Record<string, unknown>).promptTokens).toBe(1234);
     expect(toMachineReport(report())).not.toHaveProperty("changedPaths");
+  });
+
+  it("keeps filesRead and filesPartial in the machine block so the finding ledger can see coverage", () => {
+    const body = renderReleaseIntelComment(
+      report({ filesTotal: 3, filesSent: 2, diffTruncated: true, filesRead: ["apps/kyc/a.ts"], filesPartial: ["apps/kyc/x-->.ts"] }),
+    );
+    const parsed = parseReleaseIntelComment(body);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.report.filesRead).toEqual(["apps/kyc/a.ts"]);
+    expect(parsed.report.filesPartial).toEqual(["apps/kyc/x-->.ts"]);
+    const ingested = ingestPrReviews({
+      round: 1,
+      commitSha: SHA,
+      prFiles: ["apps/kyc/a.ts", "apps/kyc/x-->.ts", "apps/kyc/c.ts"],
+      releaseIntelCommentBody: body,
+    });
+    const coverage = ingested.observation.reviewers![0]!;
+    expect(coverage.readPaths).toEqual(["apps/kyc/a.ts"]);
+    expect(coverage.partialPaths).toEqual(["apps/kyc/x-->.ts"]);
+    expect(coverage.complete).toBe(false);
   });
 
   it("keeps a model-written --> or markup from closing the hidden block", () => {

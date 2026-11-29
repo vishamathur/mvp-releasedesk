@@ -54,8 +54,30 @@ Vishal can pause all automatic remediation in Lead's chat ("pause remediation di
 - PR 69 @8e69e40: OWASP review `auto-proceed` with only control X01 selected (docs-only diff), release-intel `high` with one grounded advisory blocker at `grok-bots/bots/lead/skills/finance-estimate.md:11` (a secret file path, not a secret value).
 - PR 67 @54cb6fd: OWASP 203,059 prompt tokens ($0.24 billed), release-intel 35,473 ($0.05 billed), release-intel sent 19 of 56 files (diff truncated at its 32,000-token budget).
 
-## Not in this change (follow-ups)
+## Ledger ingest from the PR reviews
 
-- Release Desk Log fields for findings closed / introduced / reopened / deferred per round (the ledger already carries them; the Log persona and `LOG_EVENTS` need a `remediation` event).
-- Desk UI: risk trend, rounds, cumulative tokens per request.
-- Feeding OWASP and release-intel reports into the ledger automatically from the PR comments (today Lead's skill does it by hand; the core accepts `owasp-review` and `release-intel` sources).
+`npm run ledger:ingest -- --request <REQ> --pr <n> --round <r>` (`scripts/ledger-ingest.ts`, `apps/releasedesk/src/lib/ledger-ingest.ts`, core `remediation/ingest.ts`) folds the two automated PR reviews into the ledger:
+
+- It reads the PR head, its file list, and the latest `## owasp-review v1` and `## release-intel v1` comments **written by `github-actions[bot]`** (anything else is ignored). A report for another SHA is skipped and named, never used.
+- OWASP `failures[]` become findings with `ruleId` = control id and root cause = control. Release-intel grounded blockers become findings with root cause = the file. Fingerprints dedup them across rounds into the same `FND-<12 hex>` id.
+- **Per-reviewer coverage** is recorded on the round (`coverage[]`): files sent, files read whole, files cut by the budget, and the rules checked. OWASP covers only its selected controls on each control's paths (`ruleReadPaths`). Release-intel now lists `filesRead` and `filesPartial` in its machine block; an older truncated report (PR 67: 19 of 56 files) has unknown coverage and reads nothing.
+- A finding closes only when **every reviewer that reported it** took part in the round, read its file whole, checked its rule, and no longer reports it. Another reviewer's silence never closes it, and a partially sent file is not read.
+- Round tokens are the sum of the reviewers' reported tokens; one unreported reviewer makes the round "not reported".
+- It needs `GH_TOKEN` or `GITHUB_TOKEN` and `RELEASEDESK_LEDGER_DIR`, writes `<REQ>.ledger.json` (mode 600, atomic rename), applies the policy, stores the decision on the round, and prints `{ decision, logEntry, gaps, skipped, ledgerPath }`. It refuses a round that already exists, a head that equals the last round's, a corrupt ledger, and a round with no usable review.
+
+## Release Desk Log: `remediation` entries
+
+`LOG_EVENTS` has a new `remediation` event. Its line carries a `remediation` object (`RemediationLogEntrySchema`, built by `remediationLogEntries(ledger)`): `batchId`, `round`, `commitSha`, `opened`, `closed`, `reopened`, `deferred` (FND ids), `blockingScore`, `previousBlockingScore`, `trend` (baseline, down, flat, up), `tokensUsed` (null = not reported), `tokensTotal`, `tokenBudget`, `tokenBudgetSource` (ledger or policy-default), `unreportedRounds`, `action`, `stopReasons`, and per-reviewer `coverage`. The field is optional and only allowed on that event, so every older line still parses. `buildTrace` returns `remediationRounds` (one per batch and round, duplicates merged).
+
+## Desk view
+
+`/remediation` (and `GET /api/remediation`) reads every `*.ledger.json` in `RELEASEDESK_LEDGER_DIR` and shows, per request, the blocking-risk line across rounds, a token bar against the budget (and which rounds did not report tokens), and a round table with opened, closed and reopened ids, the decision, stop reasons and reviewer coverage. A corrupt ledger is listed as an error, not hidden. Unset folder = a message naming the variable, no stand-in data.
+
+## Handoff fields in the intake worker
+
+`apps/intake-cloudflare/src/worker.mjs` `handoffV1Validate` accepts and checks the optional `remediationRound`, `findingIds`, `commitSha` and `budget` exactly like the core schema (including `remediation_cap_reached`) and leaves them unchanged on a valid message.
+
+## Still open
+
+- `apps/intake/private/lib/intake.php` (the older PHP intake) has its own handoff check and does not know the remediation fields. It only builds intake handoffs.
+- Ingest runs when Lead runs it (skill `remediation-controller` step 1b); there is no GitHub Action that writes the ledger, because the ledger lives on the shared computer, not in CI.

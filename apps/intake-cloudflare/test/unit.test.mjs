@@ -259,6 +259,29 @@ test("handoff validator: rejects bot approval, non-lead stage-handoff, extra fie
   assert.deepEqual(W.handoffV1Validate({ pidState: [], ...h }, "change-analyst"), ["only_lead_writes_pid_state"]);
 });
 
+test("handoff validator: optional remediation fields match the core schema and pass through", () => {
+  const h = { v: 1, kind: "stage-handoff", pid: "PID-ER", pidVersion: "1.1.0", requestId: "REQ-20261122-000123", thread: { channel: "lead-chat", threadId: "thr_20261122000123" },
+    from: "lead", to: "builder", stage: "build", action: "remediate", summary: "Fix root cause A01 only.", artifactRefs: [], memoryKey: "pid.state.REQ-20261122-000123", humanGate: null };
+  assert.deepEqual(W.handoffV1Validate(h, "lead"), [], "no remediation fields is still valid");
+  const full = { ...h, remediationRound: 2, findingIds: ["FND-0123456789ab"], commitSha: "8e69e40", budget: { tokenBudget: 1000000, tokensUsed: 238532, maxRounds: 3 } };
+  assert.deepEqual(W.handoffV1Validate(full, "lead"), []);
+  assert.deepEqual(full.findingIds, ["FND-0123456789ab"], "validation does not strip or change the fields");
+  assert.deepEqual(W.handoffV1Validate({ ...full, budget: { ...full.budget, tokensUsed: null } }, "lead"), [], "tokensUsed may be null (not reported)");
+  assert.deepEqual(W.handoffV1Validate({ ...h, remediationRound: 4 }, "lead"), ["remediation_cap_reached"]);
+  assert.deepEqual(W.handoffV1Validate({ ...h, remediationRound: 3, budget: { tokenBudget: 10, tokensUsed: 1, maxRounds: 2 } }, "lead"), ["remediation_cap_reached"]);
+  assert.ok(W.handoffV1Validate({ ...h, remediationRound: 0 }, "lead")[0].startsWith("invalid_schema"));
+  assert.deepEqual(W.handoffV1Validate({ ...h, remediationRound: 1.5 }, "lead"), ["invalid_schema: remediationRound"]);
+  assert.deepEqual(W.handoffV1Validate({ ...h, findingIds: ["N41"] }, "lead"), ["invalid_schema: findingIds"]);
+  assert.deepEqual(W.handoffV1Validate({ ...h, commitSha: "main" }, "lead"), ["invalid_schema: commitSha"]);
+  assert.deepEqual(W.handoffV1Validate({ ...h, budget: { tokenBudget: 10, tokensUsed: 0, maxRounds: 4 } }, "lead"), ["invalid_schema: budget"]);
+  assert.deepEqual(W.handoffV1Validate({ ...h, budget: { tokenBudget: 10, tokensUsed: 0, maxRounds: 3, extra: 1 } }, "lead"), ["invalid_schema: budget"]);
+  assert.deepEqual(W.handoffV1Validate({ ...h, budget: { tokenBudget: 0, tokensUsed: 0, maxRounds: 3 } }, "lead"), ["invalid_schema: budget"]);
+  // A build-result may echo the round, ids and the new head SHA.
+  const br = { ...h, kind: "build-result", from: "builder", to: "lead", action: "return", proposedBranch: "cursor/x", prUrl: "https://github.com/o/r/pull/1",
+    testsPassed: true, testsSummary: "CI green", remediationRound: 1, findingIds: ["FND-0123456789ab"], commitSha: "a".repeat(40) };
+  assert.deepEqual(W.handoffV1Validate(br, "builder"), []);
+});
+
 test("status: lifecycle transitions", () => {
   assert.ok(W.statusAllowedTransition("received", "estimating") && W.statusAllowedTransition("estimating", "finance-approval") && W.statusAllowedTransition("build", "security"));
   assert.ok(!W.statusAllowedTransition("finance-approval", "received") && !W.statusAllowedTransition("done", "build") && !W.statusAllowedTransition("rejected", "received"));

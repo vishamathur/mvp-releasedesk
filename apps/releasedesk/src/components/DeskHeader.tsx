@@ -28,6 +28,9 @@ export function DeskHeader({ tone = "light" }: { tone?: "light" | "dark" }) {
         <Link href="/handoff" className={navLink}>
           Handover
         </Link>
+        <Link href="/remediation" className={navLink}>
+          Remediation
+        </Link>
         <Link
           href="/desk"
           className={

@@ -25,6 +25,10 @@ export type ReleaseIntelPrReport = {
   filesSent: number;
   /** True when the token budget cut the diff, or GitHub's file-list page cap was hit. */
   diffTruncated: boolean;
+  /** Files sent to Grok whole. The finding ledger counts only these as read. */
+  filesRead: string[];
+  /** File cut by the token budget (sent in part, not read). */
+  filesPartial: string[];
   diffTokenBudget: number;
   diffTokensUsed: number;
   apiPageCapHit: boolean;
@@ -109,6 +113,8 @@ export async function releaseIntelForPullRequest(opts?: {
     filesTotal: diff.filesTotal,
     filesSent: diff.filesSent,
     diffTruncated: diff.truncated || apiPageCapHit,
+    filesRead: diff.readPaths,
+    filesPartial: diff.partialPaths,
     diffTokenBudget: diff.tokenBudget,
     diffTokensUsed: diff.tokensUsed,
     apiPageCapHit,

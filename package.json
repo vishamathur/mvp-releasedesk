@@ -31,7 +31,8 @@
     "seed": "npm run seed -w @northwind/kyc",
     "seed:customers": "npm run seed:customers -w @releasedesk/core",
     "dev:desk": "npm run desk",
-    "customer-repo": "tsx scripts/create-customer-repo.ts"
+    "customer-repo": "tsx scripts/create-customer-repo.ts",
+    "ledger:ingest": "tsx scripts/ledger-ingest.ts"
   },
   "engines": {
     "node": ">=20"

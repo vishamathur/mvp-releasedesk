@@ -46,6 +46,8 @@ describe("selectDiffWithinBudget", () => {
     expect(budget.filesTotal).toBe(2);
     expect(budget.filesSent).toBe(2);
     expect(budget.truncated).toBe(false);
+    expect(budget.readPaths).toEqual(["a.ts", "b.ts"]);
+    expect(budget.partialPaths).toEqual([]);
   });
 
   it("stops after the budget and reports filesSent, filesTotal, and truncation", () => {
@@ -56,6 +58,9 @@ describe("selectDiffWithinBudget", () => {
     expect(budget.filesSent).toBeGreaterThan(0);
     expect(budget.truncated).toBe(true);
     expect(budget.tokensUsed).toBeLessThanOrEqual(40);
+    // Whole files are "read"; a cut file is partial; omitted files are neither.
+    expect(budget.readPaths.length + budget.partialPaths.length).toBe(budget.filesSent);
+    for (const p of budget.partialPaths) expect(budget.readPaths).not.toContain(p);
   });
 });
 

@@ -27,8 +27,8 @@ export type FindingStatus = (typeof FINDING_STATUSES)[number];
 export const FINDING_CLASSIFICATIONS = ["baseline", "regression", "pre-existing", "out-of-scope"] as const;
 export type FindingClassification = (typeof FINDING_CLASSIFICATIONS)[number];
 
-export const FINDING_SOURCES = ["security-bot", "owasp-review", "release-intel", "static", "human"] as const;
-export type FindingSource = (typeof FINDING_SOURCES)[number];
+import { FINDING_SOURCES } from "./sources.js";
+export { FINDING_SOURCES, type FindingSource } from "./sources.js";
 
 const Sha = z.string().regex(/^[0-9a-f]{7,40}$/i, "commit SHA (7-40 hex)");
 export const FINDING_ID = /^FND-[0-9a-f]{12}$/;
@@ -65,6 +65,38 @@ export const LedgerFindingSchema = z
   .strict();
 export type LedgerFinding = z.infer<typeof LedgerFindingSchema>;
 
+/**
+ * What one reviewer actually read on one commit. readPaths are files sent whole;
+ * partialPaths were cut by a diff budget and count as not read. checkedRuleIds
+ * null = every rule; a list = only those rules (OWASP checks selected controls only).
+ */
+export const ReviewerCoverageSchema = z
+  .object({
+    source: z.enum(FINDING_SOURCES),
+    filesTotal: z.number().int().nonnegative(),
+    filesSent: z.number().int().nonnegative(),
+    readPaths: z.array(z.string()),
+    partialPaths: z.array(z.string()).default([]),
+    checkedRuleIds: z.array(z.string()).nullable().default(null),
+    /**
+     * Optional per-rule read paths (OWASP reviews each selected control on its own
+     * paths). When present, a finding with ruleId R is covered only on ruleReadPaths[R].
+     */
+    ruleReadPaths: z.record(z.string(), z.array(z.string())).optional(),
+    complete: z.boolean(),
+    tokensUsed: z.number().int().nonnegative().nullable().default(null),
+  })
+  .strict();
+export type ReviewerCoverage = z.infer<typeof ReviewerCoverageSchema>;
+
+export const RoundDecisionSchema = z
+  .object({
+    action: z.string().min(1),
+    stopReasons: z.array(z.string()),
+    reasons: z.array(z.string()),
+  })
+  .strict();
+
 export const LedgerRoundSchema = z
   .object({
     round: z.number().int().nonnegative(),
@@ -78,6 +110,10 @@ export const LedgerRoundSchema = z
     introduced: z.array(z.string()),
     reopened: z.array(z.string()),
     deferred: z.array(z.string()),
+    /** Per-reviewer coverage for this round. Optional: older ledgers have none. */
+    coverage: z.array(ReviewerCoverageSchema).optional(),
+    /** Policy decision taken after this round. Optional. */
+    decision: RoundDecisionSchema.optional(),
   })
   .strict();
 export type LedgerRound = z.infer<typeof LedgerRoundSchema>;
@@ -94,6 +130,8 @@ export const FindingLedgerSchema = z
         paths: z.array(z.string().min(1)),
       })
       .strict(),
+    /** Token budget for the request. Optional; the policy default applies when absent. */
+    tokenBudget: z.number().int().positive().optional(),
     rounds: z.array(LedgerRoundSchema),
     findings: z.array(LedgerFindingSchema),
   })
@@ -131,6 +169,12 @@ export const ReviewObservationSchema = z
     /** true only when every reviewer saw the whole diff. */
     coverageComplete: z.boolean().default(false),
     tokensUsed: z.number().int().nonnegative().nullable().default(null),
+    /**
+     * Per-reviewer coverage. When present, a finding closes only when every reviewer
+     * that reported it took part this round, read its file whole, checked its rule,
+     * and no longer reports it. coveredPaths/coverageComplete are then ignored.
+     */
+    reviewers: z.array(ReviewerCoverageSchema).optional(),
   })
   .strict();
 export type ReviewObservation = z.input<typeof ReviewObservationSchema>;
@@ -191,11 +235,13 @@ export function createLedger(input: {
   batchId: string;
   rootCauses?: string[];
   paths?: string[];
+  tokenBudget?: number;
 }): FindingLedger {
   return {
     schema: REMEDIATION_LEDGER_SCHEMA,
     requestId: input.requestId,
     batchId: input.batchId,
+    ...(input.tokenBudget !== undefined ? { tokenBudget: input.tokenBudget } : {}),
     scope: { rootCauses: [...(input.rootCauses ?? [])], paths: [...(input.paths ?? [])] },
     rounds: [],
     findings: [],
@@ -318,10 +364,36 @@ export function recordObservation(ledger: FindingLedger, raw: ReviewObservation)
     introduced.push(id);
   }
 
+  const reviewers = obs.reviewers?.map((r) => ({
+    ...r,
+    read: new Set(r.readPaths.map(normalisePath)),
+    partial: new Set(r.partialPaths.map(normalisePath)),
+  }));
+  type Reviewer = NonNullable<typeof reviewers>[number];
+  const oneCovers = (r: Reviewer, f: LedgerFinding): boolean => {
+    if (r.checkedRuleIds !== null && (f.ruleId === undefined || !r.checkedRuleIds.includes(f.ruleId))) return false;
+    if (f.path === undefined) return r.complete && r.ruleReadPaths === undefined;
+    if (r.partial.has(f.path)) return false;
+    if (r.ruleReadPaths !== undefined) {
+      const paths = f.ruleId === undefined ? undefined : r.ruleReadPaths[f.ruleId];
+      return paths !== undefined && paths.map(normalisePath).includes(f.path);
+    }
+    return r.complete || r.read.has(f.path);
+  };
+  const reviewerCovers = (f: LedgerFinding): boolean => {
+    if (!reviewers) return obs.coverageComplete || (f.path !== undefined && covered.has(f.path));
+    // Every reviewer that ever reported the finding must take part and have read it.
+    const sources = f.sources.filter((source) => source !== "human");
+    if (sources.length === 0) return false;
+    return sources.every((source) => {
+      const entries = reviewers.filter((r) => r.source === source);
+      return entries.length > 0 && entries.some((r) => oneCovers(r, f));
+    });
+  };
+
   for (const f of findings) {
     if (!isActive(f) || seenThisRound.has(f.fingerprint)) continue;
-    const pathCovered = obs.coverageComplete || (f.path !== undefined && covered.has(f.path));
-    if (!pathCovered) continue;
+    if (!reviewerCovers(f)) continue;
     f.status = "closed";
     f.closedAtSha = obs.commitSha;
     f.history.push({ round: obs.round, commitSha: obs.commitSha, event: "closed" });
@@ -337,17 +409,25 @@ export function recordObservation(ledger: FindingLedger, raw: ReviewObservation)
       {
         round: obs.round,
         commitSha: obs.commitSha,
-        tokensUsed: obs.tokensUsed,
+        tokensUsed: roundTokens(obs.tokensUsed, obs.reviewers),
         changedPaths: [...changed],
         blockingScore: blockingScore(findings),
         closed,
         introduced,
         reopened,
         deferred,
+        ...(obs.reviewers ? { coverage: obs.reviewers } : {}),
       },
     ],
   };
   return FindingLedgerSchema.parse(next);
+}
+
+function roundTokens(explicit: number | null, reviewers: readonly ReviewerCoverage[] | undefined): number | null {
+  if (explicit !== null) return explicit;
+  // Only a full report counts; one unreported reviewer makes the round unreported.
+  if (!reviewers || reviewers.length === 0 || reviewers.some((r) => r.tokensUsed === null)) return null;
+  return reviewers.reduce((sum, r) => sum + (r.tokensUsed ?? 0), 0);
 }
 
 /** Lead may defer a finding only on a human's word; the note carries it. */

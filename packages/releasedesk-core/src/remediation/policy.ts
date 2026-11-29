@@ -131,7 +131,11 @@ export function decideRemediation(input: {
   reviews?: ReviewerVerdict[];
 }): RemediationDecision {
   const ledger = FindingLedgerSchema.parse(input.ledger);
-  const config = RemediationPolicyConfigSchema.parse({ ...DEFAULT_REMEDIATION_POLICY, ...(input.config ?? {}) });
+  const config = RemediationPolicyConfigSchema.parse({
+    ...DEFAULT_REMEDIATION_POLICY,
+    ...(ledger.tokenBudget !== undefined ? { tokenBudget: ledger.tokenBudget } : {}),
+    ...(input.config ?? {}),
+  });
   const reviews = (input.reviews ?? []).map((r) => ReviewerVerdictSchema.parse(r));
 
   const latest = ledger.rounds[ledger.rounds.length - 1];
@@ -297,4 +301,26 @@ export function assertNotAutoPass(decision: RemediationDecision): void {
   if ((decision as { autoPass: boolean }).autoPass !== false) {
     throw new Error("A remediation decision can never pass Security. A human types security-compliance-approval.");
   }
+}
+
+/** Write the decision onto the ledger's latest round (for the Log and the Desk). Pure. */
+export function attachDecision(ledger: FindingLedger, decision: RemediationDecision): FindingLedger {
+  const parsed = FindingLedgerSchema.parse(ledger);
+  if (parsed.rounds.length === 0) throw new Error("No round to attach a decision to.");
+  if (decision.requestId !== parsed.requestId || decision.batchId !== parsed.batchId) {
+    throw new Error("Decision is for another ledger.");
+  }
+  const rounds = parsed.rounds.map((r, i) =>
+    i === parsed.rounds.length - 1
+      ? {
+          ...r,
+          decision: {
+            action: decision.action,
+            stopReasons: decision.reasons.filter((x) => STOP_REASON_CODES.includes(x.code) || x.code === "reviewer_disagreement").map((x) => x.code),
+            reasons: decision.reasons.map((x) => x.code),
+          },
+        }
+      : r,
+  );
+  return FindingLedgerSchema.parse({ ...parsed, rounds });
 }
