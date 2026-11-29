@@ -92,7 +92,7 @@ export async function runFunctionCallingLoop(input: {
   tools: readonly FunctionTool<any>[];
   safetySource: string;
   promptCacheKey?: string;
-  limits?: Partial<typeof RESPONSES_LIMITS>;
+  limits?: Partial<Record<keyof typeof RESPONSES_LIMITS, number>>;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }): Promise<FunctionLoopResult> {

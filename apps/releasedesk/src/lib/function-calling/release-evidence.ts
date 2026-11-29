@@ -241,6 +241,15 @@ export async function runLeadReleaseEvidence(
   };
 }
 
+/** A file directly inside `dir`. Rejects names that would escape it. */
+export function fileInside(dir: string, name: string): string {
+  if (!/^[A-Za-z0-9._-]+$/.test(name) || name.startsWith(".")) throw new Error("bad file name");
+  const root = path.resolve(dir);
+  const file = path.resolve(root, name);
+  if (path.dirname(file) !== root) throw new Error("path escapes the data folder");
+  return file;
+}
+
 export function ledgerPath(dataDir: string | null, requestId: string): string | null {
-  return dataDir ? path.join(dataDir, `ledger-${requestId}.json`) : null;
+  return dataDir ? fileInside(dataDir, `ledger-${requestId}.json`) : null;
 }

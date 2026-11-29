@@ -12,12 +12,12 @@
  * (delivery-usage.v1) for the delivery report.
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildTrace, loadProcessDefinitionsSync, readLogDir } from "../packages/releasedesk-core/src/index.ts";
 import { runChangeAnalystEstimate, type EstimateRun } from "../apps/releasedesk/src/lib/function-calling/change-analyst-estimate.ts";
 import {
   collectReleaseEvidence,
+  fileInside,
   ledgerPath,
   runLeadReleaseEvidence,
   type ReleaseEvidenceRun,
@@ -42,7 +42,7 @@ function readCache<T>(file: string | null): T | null {
 function persist(dataDir: string | null, cacheFile: string | null, requestId: string, run: { usage: Record<string, unknown>[] }) {
   if (!dataDir || !cacheFile) return;
   writeFileSync(cacheFile, `${JSON.stringify(run, null, 2)}\n`);
-  if (run.usage.length) appendFileSync(path.join(dataDir, `usage-${requestId}.jsonl`), run.usage.map((u) => JSON.stringify(u)).join("\n") + "\n");
+  if (run.usage.length) appendFileSync(fileInside(dataDir, `usage-${requestId}.jsonl`), run.usage.map((u) => JSON.stringify(u)).join("\n") + "\n");
 }
 
 export async function runCli(argv: readonly string[], env = process.env): Promise<unknown> {
@@ -61,7 +61,7 @@ export async function runCli(argv: readonly string[], env = process.env): Promis
     const budgetRaw = arg(argv, "--budget");
     const budget = budgetRaw === undefined ? null : Number(budgetRaw);
     if (budget !== null && (!Number.isInteger(budget) || budget < 0)) throw new Error("bad --budget");
-    const cacheFile = dataDir ? path.join(dataDir, `fc-estimate-${requestId}.json`) : null;
+    const cacheFile = dataDir ? fileInside(dataDir, `fc-estimate-${requestId}.json`) : null;
     const run = await runChangeAnalystEstimate(
       { requestId, pid, requirements: readFileSync(file, "utf8"), urgency, customerBudgetInr: budget, customer: arg(argv, "--customer") },
       { env, cached: readCache<EstimateRun>(cacheFile) },
@@ -79,7 +79,7 @@ export async function runCli(argv: readonly string[], env = process.env): Promis
     if (!lines) throw new Error(`No log lines for ${requestId}`);
     const trace = buildTrace(lines, loadProcessDefinitionsSync(process.cwd()));
     const evidence = await collectReleaseEvidence({ requestId, repo, commitSha: sha, trace, ledgerFile: ledgerPath(dataDir, requestId) });
-    const cacheFile = dataDir ? path.join(dataDir, `fc-release-${requestId}-${sha.slice(0, 12)}.json`) : null;
+    const cacheFile = dataDir ? fileInside(dataDir, `fc-release-${requestId}-${sha.slice(0, 12)}.json`) : null;
     const run = await runLeadReleaseEvidence(evidence, { env, cached: readCache<ReleaseEvidenceRun>(cacheFile) });
     if (run.status !== "cached" && run.status !== "disabled") persist(dataDir, cacheFile, requestId, run);
     return run;

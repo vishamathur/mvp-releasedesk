@@ -121,3 +121,12 @@ describe("Lead release evidence (use case B)", () => {
     expect(off).toMatchObject({ status: "disabled", model: null });
   });
 });
+
+describe("fileInside", () => {
+  it("keeps data files inside the data folder", async () => {
+    const { fileInside } = await import("./release-evidence");
+    expect(fileInside("/tmp/d", "ledger-REQ-1.json")).toBe("/tmp/d/ledger-REQ-1.json");
+    expect(() => fileInside("/tmp/d", "../etc/passwd")).toThrow();
+    expect(() => fileInside("/tmp/d", "..")).toThrow();
+  });
+});
