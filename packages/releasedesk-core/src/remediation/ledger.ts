@@ -78,6 +78,12 @@ export const LedgerRoundSchema = z
     introduced: z.array(z.string()),
     reopened: z.array(z.string()),
     deferred: z.array(z.string()),
+    /**
+     * review-scope.v1 mode for this round. "incremental" means the reviewers read only
+     * the new commits plus files with open findings, and this round closed nothing.
+     * Absent on older rounds means the round used the full-review closure rule.
+     */
+    scope: z.enum(["full", "incremental"]).optional(),
   })
   .strict();
 export type LedgerRound = z.infer<typeof LedgerRoundSchema>;
@@ -130,6 +136,12 @@ export const ReviewObservationSchema = z
     coveredPaths: z.array(z.string()).default([]),
     /** true only when every reviewer saw the whole diff. */
     coverageComplete: z.boolean().default(false),
+    /**
+     * review-scope.v1 mode. "incremental" closes nothing, including by absence,
+     * even when coverageComplete is true or coveredPaths lists the file.
+     * Absent means a full review (the closure rule below).
+     */
+    scope: z.enum(["full", "incremental"]).optional(),
     tokensUsed: z.number().int().nonnegative().nullable().default(null),
   })
   .strict();
@@ -230,6 +242,9 @@ function classifyNew(
  * - New fingerprint: introduced, classified against the batch scope.
  * - Active finding not reported on a covered path: closed at this SHA.
  * - Active finding on a path no reviewer covered: stays open (no silent close).
+ * - scope "incremental": record what was reported, and close nothing. Silence on a
+ *   file this run re-read is not evidence the finding is gone. A full review
+ *   (scope omitted or "full") still closes under the rule above.
  */
 export function recordObservation(ledger: FindingLedger, raw: ReviewObservation): FindingLedger {
   const obs = ReviewObservationSchema.parse(raw);
@@ -318,14 +333,17 @@ export function recordObservation(ledger: FindingLedger, raw: ReviewObservation)
     introduced.push(id);
   }
 
-  for (const f of findings) {
-    if (!isActive(f) || seenThisRound.has(f.fingerprint)) continue;
-    const pathCovered = obs.coverageComplete || (f.path !== undefined && covered.has(f.path));
-    if (!pathCovered) continue;
-    f.status = "closed";
-    f.closedAtSha = obs.commitSha;
-    f.history.push({ round: obs.round, commitSha: obs.commitSha, event: "closed" });
-    closed.push(f.id);
+  // An incremental review never closes by silence, even if the caller claims the path was read.
+  if (obs.scope !== "incremental") {
+    for (const f of findings) {
+      if (!isActive(f) || seenThisRound.has(f.fingerprint)) continue;
+      const pathCovered = obs.coverageComplete || (f.path !== undefined && covered.has(f.path));
+      if (!pathCovered) continue;
+      f.status = "closed";
+      f.closedAtSha = obs.commitSha;
+      f.history.push({ round: obs.round, commitSha: obs.commitSha, event: "closed" });
+      closed.push(f.id);
+    }
   }
 
   const next: FindingLedger = {
@@ -344,6 +362,7 @@ export function recordObservation(ledger: FindingLedger, raw: ReviewObservation)
         introduced,
         reopened,
         deferred,
+        ...(obs.scope ? { scope: obs.scope } : {}),
       },
     ],
   };

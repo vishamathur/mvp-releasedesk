@@ -542,3 +542,5 @@ export {
   type OwaspSuggestedFix,
   type OwaspVerdict,
 } from "./owasp-review/types.js";
+
+export * from "./review-scope.js";

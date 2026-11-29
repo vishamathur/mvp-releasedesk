@@ -23,7 +23,7 @@ One ledger per request and batch (bots keep it at `pid.ledger.<requestId>`; the 
 - **SHAs**: `introducedAtSha`, `closedAtSha`. Each round records its commit SHA, changed paths, tokens (or `null` when not reported), blocking score, and the ids closed, introduced, reopened and deferred in that round. Rounds are append-only.
 - **Root-cause group** `rootCause`: Builder fixes a group once instead of one finding at a time.
 - **Classification**: `baseline` (round 0, defines the batch scope), `regression` (first seen after a round, on a path that round changed), `pre-existing` (later, same root cause or paths as the batch), `out-of-scope` (later, outside the batch; deferred and never added to Builder's work).
-- **Coverage**: a finding is closed only when a reviewer that read its file stops reporting it. A truncated review (release-intel's diff budget, e.g. 19 of 56 files on PR 67 @54cb6fd) closes nothing it did not read.
+- **Coverage**: a finding is closed only when a reviewer that read its file stops reporting it. A truncated review (release-intel's diff budget, e.g. 19 of 56 files on PR 67 @54cb6fd) closes nothing it did not read. An incremental review (`scope: "incremental"`, new commits since the last reviewed head plus files that still have a finding) closes nothing at all, including by absence and including on a file it re-read. A full review still closes under the coverage rule. Lead adds the `review-full` label once per remediation round so that round's review can close a finding that was actually fixed. See `docs/security/owasp-review.md`.
 
 ## Policy
 
@@ -58,4 +58,4 @@ Vishal can pause all automatic remediation in Lead's chat ("pause remediation di
 
 - Release Desk Log fields for findings closed / introduced / reopened / deferred per round (the ledger already carries them; the Log persona and `LOG_EVENTS` need a `remediation` event).
 - Desk UI: risk trend, rounds, cumulative tokens per request.
-- Feeding OWASP and release-intel reports into the ledger automatically from the PR comments (today Lead's skill does it by hand; the core accepts `owasp-review` and `release-intel` sources).
+- Feeding OWASP and release-intel reports into the ledger automatically from the PR comments (today Lead's skill does it by hand; the core accepts `owasp-review` and `release-intel` sources). An incremental comment must not be hand-folded as a close: silence on that comment leaves the finding open.

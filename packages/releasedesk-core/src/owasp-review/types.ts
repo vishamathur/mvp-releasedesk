@@ -1,3 +1,4 @@
+import type { ReviewScope } from "../review-scope.js";
 import type { GrokTelemetry } from "../grok-telemetry.js";
 import type { OwaspControlGroup, OwaspControlId } from "./catalogue.js";
 
@@ -123,6 +124,8 @@ export type OwaspReviewReport = {
   telemetry: GrokTelemetry | null;
   /** Present when status is failed or skipped. No secret values. */
   error?: string;
+  /** Full or incremental (new commits plus files with open findings). Absent on older comments means full. */
+  reviewScope?: ReviewScope;
 };
 
 export type DiffFile = {
