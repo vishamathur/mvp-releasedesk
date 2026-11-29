@@ -1,6 +1,6 @@
 # FDE: the requirements baseline at intake
 
-FDE (forward-deployed engineer) is a Grok Bot app teammate. Lead consults it **once per request**, right after Intake's verification, and it returns one versioned, hashed requirements document (`fde-requirements.v1`). It owns no PID stage, no gate and no money decision, and it talks to Lead only.
+FDE (forward-deployed engineer) is a Grok Bot app teammate. Lead consults it at intake for the requirements baseline, and it returns one versioned, hashed requirements document (`fde-requirements.v1`). It owns no PID stage, no gate and no money decision, and it talks to Lead only.
 
 | | |
 | --- | --- |
@@ -27,7 +27,12 @@ FDE **replaces** that fishing; it does not stack on it:
 | --- | --- |
 | Writes the 7-area baseline once at intake; new revision only on a requestor answer or correction | Refines that baseline in PID-NC discovery and scope; never restarts it |
 | Never estimates, quotes, calls finance-estimate or recommends approve/reject | Owns estimation (from the frozen `requirementsRevision` + `scopeSha256`), finance-approval and the proposal, with their human gates |
-| Talks to Lead only | Unchanged teammate contacts |
+| Talks to Lead only. For financial work, the path is FDE → Lead → Change Analyst → Lead → FDE; FDE must not message Change Analyst directly | Invoked by Lead for finance (estimation); responds only to Lead |
+
+
+## Finance chain (via Lead)
+
+For any financial work the path is FDE → Lead → Change Analyst → Lead → FDE. Lead invokes Change Analyst for finance (function calling for estimation). Change Analyst responds only to Lead. Lead then carries the estimate back to FDE with the existing consult shape (`kind` `consult`, `action` `consult`). No new handoff kind is required, and no new field is required: the estimate travels in the consult `summary` and `artifactRefs`. FDE must not message Change Analyst directly; `fde_only_with_lead` already rejects a message between `fde` and `change-analyst`.
 
 ## The document: seven areas, honest about evidence
 
@@ -80,7 +85,7 @@ The boundary is capability, not filtering: the FDE has no tool the document coul
 
 ## Loops and tokens
 
-- One consult per request; a new revision only for a requestor answer or correction; at most 2 question rounds, then open questions become assumptions.
+- One requirements-baseline consult per request at intake, plus a later consult when Lead carries a Change Analyst estimate back to FDE; a new revision only for a requestor answer or correction; at most 2 question rounds, then open questions become assumptions.
 - At most two questions per turn, relayed by Lead through the existing visitor-message and public-status path.
 - Default zero specialist consults. FDE lists `specialistNeeds`; Lead sends at most one consult per named need and does not loop the answer back unless it changes scope.
 - Scoped reads with a hard cap instead of whole-repo dumps.

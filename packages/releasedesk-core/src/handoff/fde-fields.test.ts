@@ -111,11 +111,6 @@ describe("FDE handoff rules", () => {
     expect(wrongRev.ok).toBe(false);
     expect(validateHandoffMessage(msg({ ...REQ, requirementsSha256: "XYZ" }), processes).ok).toBe(false);
     expect(validateHandoffMessage(msg({ ...REQ, requirementsRevision: 0 }), processes).ok).toBe(false);
-    const onIntakeRequest = validateHandoffMessage(
-      msg({ kind: "public-status", from: "lead", to: "intake", action: "status", referenceId: "R1", ...REQ }),
-      processes,
-    );
-    expect(onIntakeRequest.ok).toBe(false);
   });
 
   it("makes the FDE the only intake consult and stops stacking discovery consults", () => {
@@ -141,5 +136,50 @@ describe("FDE handoff rules", () => {
     ]);
     expect(nc.stages.find((s) => s.id === "discovery")!.consulting).toEqual([]);
     expect(nc.stages.find((s) => s.id === "scope")!.consulting).toEqual([]);
+  });
+
+  it("routes financial work FDE to Lead to Change Analyst to Lead to FDE, and rejects a direct FDE-CA message", () => {
+    const fdeToLead = validateHandoffMessage(msg({ from: "fde", to: "lead", action: "return", ...REQ }), processes);
+    expect(fdeToLead.ok).toBe(true);
+    const leadToCa = validateHandoffMessage(
+      msg({
+        kind: "stage-handoff",
+        action: "start",
+        to: "change-analyst",
+        stage: "estimation",
+        ...REQ,
+      }),
+      processes,
+    );
+    expect(leadToCa.ok).toBe(true);
+    const caToLead = validateHandoffMessage(
+      msg({
+        kind: "stage-return",
+        from: "change-analyst",
+        to: "lead",
+        action: "return",
+        stage: "estimation",
+        summary: "Estimate: 3 engineer-days. Next gate is finance-approval.",
+        artifactRefs: ["memory:pid.artifacts.REQ-2026-0001"],
+        ...REQ,
+      }),
+      processes,
+    );
+    expect(caToLead.ok).toBe(true);
+    const leadToFde = validateHandoffMessage(
+      msg({
+        summary: "Change Analyst's estimate is 3 engineer-days. Carrying it back to FDE.",
+        artifactRefs: ["memory:pid.artifacts.REQ-2026-0001"],
+        ...REQ,
+      }),
+      processes,
+    );
+    expect(leadToFde.ok).toBe(true);
+    const fdeToCa = validateHandoffMessage(msg({ from: "fde", to: "change-analyst", action: "consult" }), processes);
+    expect(fdeToCa.ok).toBe(false);
+    if (!fdeToCa.ok) expect(fdeToCa.code).toBe("fde_only_with_lead");
+    const caToFde = validateHandoffMessage(msg({ from: "change-analyst", to: "fde" }), processes);
+    expect(caToFde.ok).toBe(false);
+    if (!caToFde.ok) expect(caToFde.code).toBe("fde_only_with_lead");
   });
 });

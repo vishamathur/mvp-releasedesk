@@ -418,50 +418,24 @@ describe("validateHandoffMessage", () => {
   });
 });
 
-describe("intake front door", () => {
+describe("Intake is not a handoff actor", () => {
   const processes = loadProcessDefinitionsSync(workspaceRoot);
   const card = "intake:REQ-2026-0001@2026-11-22T15:40:00+05:30";
 
-  it("accepts an intake-request from intake to lead", () => {
+  it("rejects intake as a handoff sender", () => {
     const result = validateHandoffMessage(
       {
         v: 1,
-        kind: "intake-request",
+        kind: "consult",
         pid: "PID-ER",
         pidVersion: "1.1.0",
         requestId: "REQ-2026-0001",
-        referenceId: "REQ-2026-0001",
         thread: { channel: "lead-chat", threadId: "thr_2026-0001" },
         from: "intake",
         to: "lead",
         stage: "intake",
-        action: "request",
-        summary: "Public PID-ER card for an address change.",
-        artifactRefs: [card],
-        memoryKey: "pid.state.REQ-2026-0001",
-        humanGate: null,
-        catalogueOptionId: "ER-KYC-LABELS",
-      },
-      processes,
-    );
-    expect(result.ok).toBe(true);
-  });
-
-  it("rejects an intake-request that is not addressed to lead", () => {
-    const result = validateHandoffMessage(
-      {
-        v: 1,
-        kind: "intake-request",
-        pid: "PID-NC",
-        pidVersion: "1.1.0",
-        requestId: "REQ-2026-0001",
-        referenceId: "REQ-2026-0001",
-        thread: { channel: "lead-chat", threadId: "thr_2026-0001" },
-        from: "intake",
-        to: "change-analyst",
-        stage: "intake",
-        action: "request",
-        summary: "Intake tried to skip Lead.",
+        action: "consult",
+        summary: "Intake is not a handoff sender.",
         artifactRefs: [card],
         memoryKey: "pid.state.REQ-2026-0001",
         humanGate: null,
@@ -469,10 +443,34 @@ describe("intake front door", () => {
       processes,
     );
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.code).toBe("intake_only_to_lead");
+    if (!result.ok) expect(result.code).toBe("unknown_sender");
   });
 
-  it("rejects pid.state writes from intake", () => {
+  it("rejects intake as a handoff recipient", () => {
+    const result = validateHandoffMessage(
+      {
+        v: 1,
+        kind: "consult",
+        pid: "PID-ER",
+        pidVersion: "1.1.0",
+        requestId: "REQ-2026-0001",
+        thread: { channel: "lead-chat", threadId: "thr_2026-0001" },
+        from: "lead",
+        to: "intake",
+        stage: "intake",
+        action: "consult",
+        summary: "Intake is not a handoff recipient.",
+        artifactRefs: [card],
+        memoryKey: "pid.state.REQ-2026-0001",
+        humanGate: null,
+      },
+      processes,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("unknown_recipient");
+  });
+
+  it("rejects intake-request as a handoff kind", () => {
     const result = validateHandoffMessage(
       {
         v: 1,
@@ -480,12 +478,59 @@ describe("intake front door", () => {
         pid: "PID-ER",
         pidVersion: "1.1.0",
         requestId: "REQ-2026-0001",
-        referenceId: "REQ-2026-0001",
+        thread: { channel: "lead-chat", threadId: "thr_2026-0001" },
+        from: "lead",
+        to: "change-analyst",
+        stage: "intake",
+        action: "consult",
+        summary: "intake-request is not a handoff.v1 kind.",
+        artifactRefs: [card],
+        memoryKey: "pid.state.REQ-2026-0001",
+        humanGate: null,
+      },
+      processes,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("invalid_schema");
+  });
+
+  it("rejects public-status to intake as an unknown recipient", () => {
+    const result = validateHandoffMessage(
+      {
+        v: 1,
+        kind: "public-status",
+        pid: "PID-ER",
+        pidVersion: "1.1.0",
+        requestId: "REQ-2026-0001",
+        thread: { channel: "lead-chat", threadId: "thr_2026-0001" },
+        from: "lead",
+        to: "intake",
+        stage: "estimation",
+        action: "status",
+        summary: "public-status to Intake is not a handoff path.",
+        artifactRefs: [card],
+        memoryKey: "pid.state.REQ-2026-0001",
+        humanGate: null,
+      },
+      processes,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("unknown_recipient");
+  });
+
+  it("still rejects pid.state writes from intake before the actor check", () => {
+    const result = validateHandoffMessage(
+      {
+        v: 1,
+        kind: "consult",
+        pid: "PID-ER",
+        pidVersion: "1.1.0",
+        requestId: "REQ-2026-0001",
         thread: { channel: "lead-chat", threadId: "thr_2026-0001" },
         from: "intake",
         to: "lead",
         stage: "intake",
-        action: "request",
+        action: "consult",
         summary: "Intake tried to write pid.state.",
         artifactRefs: [card],
         memoryKey: "pid.state.REQ-2026-0001",
@@ -498,57 +543,7 @@ describe("intake front door", () => {
     if (!result.ok) expect(result.code).toBe("only_lead_writes_pid_state");
   });
 
-  it("rejects any intake message to a specialist", () => {
-    for (const to of ["change-analyst", "standards", "security", "builder"] as const) {
-      const result = validateHandoffMessage(
-        {
-          v: 1,
-          kind: "consult",
-          pid: "PID-ER",
-          pidVersion: "1.1.0",
-          requestId: "REQ-2026-0001",
-          thread: { channel: "lead-chat", threadId: "thr_2026-0001" },
-          from: "intake",
-          to,
-          stage: "estimation",
-          action: "consult",
-          summary: `Intake tried to message ${to}.`,
-          artifactRefs: ["memory:pid.artifacts.REQ-2026-0001"],
-          memoryKey: "pid.state.REQ-2026-0001",
-          humanGate: null,
-        },
-        processes,
-      );
-      expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.code).toBe("intake_only_to_lead");
-    }
-  });
-
-  it("accepts public-status from lead to intake", () => {
-    const result = validateHandoffMessage(
-      {
-        v: 1,
-        kind: "public-status",
-        pid: "PID-ER",
-        pidVersion: "1.1.0",
-        requestId: "REQ-2026-0001",
-        referenceId: "REQ-2026-0001",
-        thread: { channel: "lead-chat", threadId: "thr_2026-0001" },
-        from: "lead",
-        to: "intake",
-        stage: "estimation",
-        action: "status",
-        summary: "Public status: estimating. Next gate is finance-approval, held by Change Analyst.",
-        artifactRefs: [card],
-        memoryKey: "pid.state.REQ-2026-0001",
-        humanGate: null,
-      },
-      processes,
-    );
-    expect(result.ok).toBe(true);
-  });
-
-  it("rejects catalogueOptionId on a message that is not an intake-request", () => {
+  it("rejects catalogueOptionId as an unknown handoff field", () => {
     const result = validateHandoffMessage(
       {
         v: 1,

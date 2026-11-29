@@ -34,8 +34,8 @@ export const TEAMMATE_IDS = [
 
 export type TeammateId = (typeof TEAMMATE_IDS)[number];
 
-/** Handoff senders and recipients. Intake owns no stage and talks only to Lead. */
-export const HANDOFF_ACTOR_IDS = [...TEAMMATE_IDS, "intake"] as const;
+/** Handoff senders and recipients. Same as the teammate list: V2 has no Intake bot actor. The Lead-owned process stage is still named intake. */
+export const HANDOFF_ACTOR_IDS = TEAMMATE_IDS;
 
 export type HandoffActorId = (typeof HANDOFF_ACTOR_IDS)[number];
 
