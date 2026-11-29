@@ -4,6 +4,9 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+- Collections search accepts `--query-file` so visitor or FDE text is never placed on a Shell command line. The live form path still must not `knowledge:search` the card's ask (F1).
+
 ### Changed
 - Lead's `npm run grok:release-evidence` sets `RELEASEDESK_RESPONSES_API=1` only in that child process, so the Responses path can run without putting the flag in `box-secrets.json` or the box environment. Deterministic release conditions stay authoritative. The flag is not set in the host store, and `GROK_MODEL` / `RELEASEDESK_RESPONSES_MODEL` are unchanged.
 
