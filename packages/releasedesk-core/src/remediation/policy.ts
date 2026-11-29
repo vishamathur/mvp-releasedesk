@@ -31,6 +31,13 @@ export const RemediationPolicyConfigSchema = z
     tokenBudget: z.number().int().positive().default(1_000_000),
     /** Rule ids that must be fixed even at low severity (e.g. hard-coded secrets). */
     alwaysFixRuleIds: z.array(z.string().min(1)).default(["X01"]),
+    /**
+     * Tokens reserved for one more round (review + re-review) before Builder is dispatched.
+     * PR 67 @54cb6fd: OWASP 203,059 + release-intel 35,473 prompt tokens for one review.
+     * A remediate is refused when used + this would pass the budget. An unreported
+     * baseline round is counted at this cost (never as zero).
+     */
+    expectedRoundCost: z.number().int().positive().default(250_000),
   })
   .strict();
 export type RemediationPolicyConfig = z.infer<typeof RemediationPolicyConfigSchema>;
@@ -65,6 +72,10 @@ export const REMEDIATION_REASON_CODES = [
   "low_to_backlog",
   "coverage_incomplete",
   "tokens_unreported",
+  "budget_reserve_insufficient",
+  "deferred_blocker_open",
+  "build_tokens_unreported",
+  "baseline_tokens_estimated",
   "no_blocking_findings",
 ] as const;
 export type RemediationReasonCode = (typeof REMEDIATION_REASON_CODES)[number];
@@ -76,6 +87,8 @@ export const STOP_REASON_CODES: readonly RemediationReasonCode[] = [
   "iteration_cap",
   "no_progress",
   "out_of_scope_blocker",
+  "tokens_unreported",
+  "budget_reserve_insufficient",
 ];
 
 export type RemediationReason = {
@@ -101,7 +114,18 @@ export type RemediationDecision = {
   nextRound: number;
   roundsCompleted: number;
   maxAutonomousRounds: number;
-  tokens: { used: number; budget: number; remaining: number; unreportedRounds: number[] };
+  tokens: {
+    used: number;
+    budget: number;
+    remaining: number;
+    unreportedRounds: number[];
+    /** Rounds whose Cursor build tokens Builder did not report (disclosed; not counted). */
+    buildUnreportedRounds: number[];
+    /** used + unreported baseline counted at expectedRoundCost: the number the budget rules use. */
+    conservativeUsed: number;
+    /** Tokens one more round is expected to need (trusted policy config). */
+    reserve: number;
+  };
   blockingScore: number;
   previousBlockingScore: number | null;
   /** Builder work, one entry per root cause. Builder must not touch anything else. */
@@ -111,6 +135,11 @@ export type RemediationDecision = {
   backlogFindingIds: string[];
   deferredFindingIds: string[];
   reasons: RemediationReason[];
+  /**
+   * What the human gate card must show, whatever the action: open and deferred blockers,
+   * medium risk decisions, backlog. Never empty-handed "no blockers" while one is deferred.
+   */
+  humanGateDisclosure: string;
   /** One line Lead sends Vishal when action is escalate or adjudicate. */
   escalation: { to: "human"; gate: "security-compliance-approval"; message: string } | null;
 };
@@ -137,9 +166,18 @@ export function decideRemediation(input: {
   const latest = ledger.rounds[ledger.rounds.length - 1];
   const previous = ledger.rounds.length >= 2 ? ledger.rounds[ledger.rounds.length - 2] : undefined;
   const roundsCompleted = ledger.rounds.filter((r) => r.round >= 1).length;
-  const active = ledger.findings.filter(isActive);
+  // A deferral counts only with a recorded human decision. A deferred in-scope must-fix finding
+  // without one is still open (it was never validly let go).
+  const unrecordedDeferral = ledger.findings.filter(
+    (f) => f.status === "deferred" && f.classification !== "out-of-scope" && mustFix(f, config) && f.deferral === undefined,
+  );
+  const active = [...ledger.findings.filter(isActive), ...unrecordedDeferral];
   const inScope = active.filter((f) => f.classification !== "out-of-scope");
   const blocking = inScope.filter((f) => mustFix(f, config));
+  // Deferred by a human: not Builder's work now, but still a blocker on every card.
+  const deferredBlocking = ledger.findings.filter(
+    (f) => f.status === "deferred" && f.classification !== "out-of-scope" && mustFix(f, config) && f.deferral !== undefined,
+  );
   const medium = inScope.filter((f) => !mustFix(f, config) && f.severity === "medium");
   const backlog = inScope.filter((f) => !mustFix(f, config) && (f.severity === "low" || f.severity === "info"));
   const deferred = ledger.findings.filter((f) => f.status === "deferred");
@@ -161,17 +199,33 @@ export function decideRemediation(input: {
     });
   }
 
-  // 2. Token budget per request.
-  if (tokenInfo.total >= config.tokenBudget) {
+  // 2. Token budget per request. Unreported baseline counts at the reserve, never as zero.
+  const unreportedRemediation = tokenInfo.unreportedRounds.filter((r) => r >= 1);
+  const unreportedBaseline = tokenInfo.unreportedRounds.filter((r) => r < 1);
+  const conservativeUsed = tokenInfo.total + unreportedBaseline.length * config.expectedRoundCost;
+  if (conservativeUsed >= config.tokenBudget) {
     reasons.push({
       code: "budget_exhausted",
-      detail: `${tokenInfo.total} tokens used of a ${config.tokenBudget} budget.`,
+      detail: `${conservativeUsed} tokens used (counting unreported baseline at ${config.expectedRoundCost}) of a ${config.tokenBudget} budget.`,
     });
   }
-  if (tokenInfo.unreportedRounds.length > 0) {
+  if (unreportedRemediation.length > 0) {
+    // A remediation round that did not report its review tokens: the budget can't be trusted. Stop.
     reasons.push({
       code: "tokens_unreported",
-      detail: `Token use not reported for round(s) ${tokenInfo.unreportedRounds.join(", ")}. The budget check covers reported rounds only.`,
+      detail: `Review token use not reported for remediation round(s) ${unreportedRemediation.join(", ")}. The budget can't be checked, so no further build is dispatched.`,
+    });
+  }
+  if (unreportedBaseline.length > 0) {
+    reasons.push({
+      code: "baseline_tokens_estimated",
+      detail: `Token use not reported for the baseline; counted at ${config.expectedRoundCost} each.`,
+    });
+  }
+  if (tokenInfo.buildUnreportedRounds.length > 0) {
+    reasons.push({
+      code: "build_tokens_unreported",
+      detail: `Cursor build tokens not reported for round(s) ${tokenInfo.buildUnreportedRounds.join(", ")}; the total covers reviews only for those rounds.`,
     });
   }
 
@@ -228,14 +282,30 @@ export function decideRemediation(input: {
 
   if (blocking.length > 0) {
     reasons.push({ code: "blocking_findings_open", detail: `${blocking.length} critical/high or must-fix finding(s) open.`, findingIds: ids(blocking) });
-  } else {
-    reasons.push({ code: "no_blocking_findings", detail: "No critical/high finding is open in this batch. This is not a security pass." });
+  }
+  if (deferredBlocking.length > 0) {
+    reasons.push({
+      code: "deferred_blocker_open",
+      detail: `${deferredBlocking.length} critical/high or must-fix finding(s) deferred by a human and still unfixed. They stay on the security-compliance card as open blockers.`,
+      findingIds: ids(deferredBlocking),
+    });
+  }
+  if (blocking.length === 0 && deferredBlocking.length === 0) {
+    reasons.push({ code: "no_blocking_findings", detail: "No critical/high finding is open or deferred in this batch. This is not a security pass." });
   }
   if (medium.length > 0) {
     reasons.push({ code: "medium_needs_risk_decision", detail: "Medium findings go to the human as a risk decision.", findingIds: ids(medium) });
   }
   if (backlog.length > 0) {
     reasons.push({ code: "low_to_backlog", detail: "Low and info findings go to the tracked backlog.", findingIds: ids(backlog) });
+  }
+
+  // Reserve before dispatch: one more round must fit in the budget.
+  if (blocking.length > 0 && conservativeUsed < config.tokenBudget && conservativeUsed + config.expectedRoundCost > config.tokenBudget) {
+    reasons.push({
+      code: "budget_reserve_insufficient",
+      detail: `${conservativeUsed} used + ${config.expectedRoundCost} reserved for the next round would pass the ${config.tokenBudget} budget. Not dispatched.`,
+    });
   }
 
   const stop = reasons.some((r) => STOP_REASON_CODES.includes(r.code));
@@ -247,12 +317,24 @@ export function decideRemediation(input: {
   else action = "await-human-gate";
 
   const stopCodes = reasons.filter((r) => STOP_REASON_CODES.includes(r.code) || r.code === "reviewer_disagreement").map((r) => r.code);
+  const allBlocking = [...blocking, ...deferredBlocking];
+  const humanGateDisclosure = [
+    `${ledger.requestId} ${ledger.batchId}`,
+    `open blockers: ${ids(blocking).join(", ") || "none"}`,
+    `deferred blockers (human-deferred, unfixed): ${
+      deferredBlocking.map((f) => `${f.id} by ${f.deferral!.decidedBy} at ${f.deferral!.at}`).join("; ") || "none"
+    }`,
+    `out-of-scope blockers: ${ids(oosBlocking).join(", ") || "none"}`,
+    `medium (risk decision): ${ids(medium).join(", ") || "none"}`,
+    `low/info (backlog): ${ids(backlog).join(", ") || "none"}`,
+    "Security is NOT passed by this policy.",
+  ].join(" | ");
   const escalation =
     action === "escalate" || action === "adjudicate"
       ? {
           to: "human" as const,
           gate: "security-compliance-approval" as const,
-          message: `${ledger.requestId} ${ledger.batchId}: autonomous remediation stopped (${stopCodes.join(", ")}) after ${roundsCompleted} round(s); ${blocking.length} blocking finding(s) open. Security is NOT passed. Decide: reassess design, new batch, accept risk, or reject.`,
+          message: `${ledger.requestId} ${ledger.batchId}: autonomous remediation stopped (${stopCodes.join(", ")}) after ${roundsCompleted} round(s); ${allBlocking.length} blocking finding(s) open or deferred. Security is NOT passed. Decide: reassess design, new batch, accept risk, or reject.`,
         }
       : null;
 
@@ -272,8 +354,11 @@ export function decideRemediation(input: {
     tokens: {
       used: tokenInfo.total,
       budget: config.tokenBudget,
-      remaining: Math.max(0, config.tokenBudget - tokenInfo.total),
+      remaining: Math.max(0, config.tokenBudget - conservativeUsed),
       unreportedRounds: tokenInfo.unreportedRounds,
+      buildUnreportedRounds: tokenInfo.buildUnreportedRounds,
+      conservativeUsed,
+      reserve: config.expectedRoundCost,
     },
     blockingScore: score,
     previousBlockingScore: previous ? previous.blockingScore : null,
@@ -283,11 +368,12 @@ export function decideRemediation(input: {
             .sort()
             .map((rootCause) => ({ rootCause, findingIds: [...groups[rootCause]!].sort() }))
         : [],
-    blockingFindingIds: ids(blocking),
+    blockingFindingIds: ids(allBlocking),
     riskDecisionFindingIds: ids(medium),
     backlogFindingIds: ids(backlog),
     deferredFindingIds: ids(deferred),
     reasons,
+    humanGateDisclosure,
     escalation,
   };
 }

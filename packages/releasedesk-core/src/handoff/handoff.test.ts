@@ -572,4 +572,55 @@ describe("intake front door", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.code).toBe("invalid_schema");
   });
+
+  it("puts buildTokensUsed on build-result only", () => {
+    const base = {
+      v: 1,
+      pid: "PID-ER",
+      pidVersion: "1.1.0",
+      requestId: "REQ-2026-0001",
+      thread: { channel: "lead-chat", threadId: "thr_2026-0001" },
+      stage: "build",
+      summary: "Build tokens belong on build-result.",
+      artifactRefs: ["memory:pid.artifacts.REQ-2026-0001"],
+      memoryKey: "pid.state.REQ-2026-0001",
+      humanGate: null,
+    };
+    const onStart = validateHandoffMessage(
+      { ...base, kind: "stage-handoff", from: "lead", to: "builder", action: "start", buildTokensUsed: 10 },
+      processes,
+    );
+    expect(onStart.ok).toBe(false);
+    const onResult = validateHandoffMessage(
+      {
+        ...base,
+        kind: "build-result",
+        from: "builder",
+        to: "lead",
+        action: "return",
+        proposedBranch: "cursor/req-2026-0001",
+        prUrl: "https://github.com/vishamathur/mvp-releasedesk/pull/1",
+        testsPassed: true,
+        testsSummary: "passed",
+        buildTokensUsed: 10,
+      },
+      processes,
+    );
+    expect(onResult.ok).toBe(true);
+    const missing = validateHandoffMessage(
+      {
+        ...base,
+        kind: "build-result",
+        from: "builder",
+        to: "lead",
+        action: "return",
+        proposedBranch: "cursor/req-2026-0001",
+        prUrl: "https://github.com/vishamathur/mvp-releasedesk/pull/1",
+        testsPassed: true,
+        testsSummary: "passed",
+      },
+      processes,
+    );
+    expect(missing.ok).toBe(true);
+  });
 });
