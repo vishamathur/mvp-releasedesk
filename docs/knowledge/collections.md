@@ -17,6 +17,8 @@ Query input: prefer `--query-file <path>` so visitor, FDE, or card free text is 
 
 Shared `XAI_API_KEY` / `GROK_API_KEY` are never read. Flag off, no key or no map = status `disabled`: the existing repo-based retrieval runs unchanged.
 
+`npm run knowledge:search` (`scripts/with-collections.sh`) sets `RELEASEDESK_COLLECTIONS_ENABLED=1` in the child process only. If `RELEASEDESK_COLLECTIONS_MAP_FILE` is already set, the child keeps it; otherwise, if `/workspace/releasedesk-state/collections-map.json` exists as a file, the child points the map at that path; if the map is missing, `MAP_FILE` stays unset and search stays disabled. These flags are not written to the host secrets store and are not exported in the parent environment.
+
 ## Scope (decided by code, never by a model)
 
 - One **org** collection plus one isolated collection **per customer**. A request searches only the org collection and its customer's collection. An unknown customer searches the org collection only. Any returned chunk from another collection is dropped and counted (`droppedOutOfScope`).
