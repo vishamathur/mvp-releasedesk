@@ -15,6 +15,10 @@
  *   and never changes the requirements document or its scopeSha256.
  * - A failed search is status "error" (never an empty success). Mandatory evidence with no
  *   match is status "unavailable"; nothing is substituted.
+ * - xAI documents/search returns 404 for the whole request if any listed collection is empty. When
+ *   the exclusive management key is set, the harness first lists collections: a mapped collection
+ *   with documents_count 0 is left out of the search (and reported), a mapped collection missing
+ *   from the list is an error (never treated as empty), and a failed list changes nothing.
  * - No extra Grok call summarises hits. Telemetry is recorded only from usage the API returns.
  *
  * API (https://docs.x.ai/developers/rest-api-reference/collections):
@@ -240,6 +244,33 @@ export async function searchKnowledge(input: KnowledgeSearchInput): Promise<Know
   const unknownNote = scope.customerKnown ? "" : "customer not in the collections map: org collection only; ";
 
   const fetchImpl = input.fetchImpl ?? fetch;
+
+  // Pre-check document counts (management key only; optional). Never inferred from a search 404.
+  const counts = await mappedCollectionCounts(env, fetchImpl);
+  let searchIds = scope.collectionIds;
+  let emptyNote = "";
+  if (counts) {
+    const missing = scope.collectionIds.filter((id) => !counts.has(id));
+    if (missing.length > 0) {
+      return seal({
+        ...scoped,
+        status: "error",
+        reason: `${unknownNote}mapped collection not found: ${missing.join(", ")} is not in the collections list for this team; not searched (this is not an empty collection)`,
+        telemetryNote: "no search made",
+      });
+    }
+    const empty = scope.collectionIds.filter((id) => counts.get(id) === 0);
+    searchIds = scope.collectionIds.filter((id) => counts.get(id) !== 0);
+    if (empty.length > 0) emptyNote = `empty collection(s) not searched (documents_count 0): ${empty.join(", ")}; `;
+  }
+  if (searchIds.length === 0) {
+    const status = input.mandatory ? "unavailable" : "ok";
+    const tail = input.mandatory
+      ? `mandatory ${categories.join("/")} evidence not found in collections; report it as unavailable, do not substitute`
+      : "no search made";
+    return seal({ ...scoped, status, reason: `${unknownNote}${emptyNote}${tail}`, telemetryNote: "no search made" });
+  }
+
   const now = input.now ?? Date.now;
   const started = now();
   let body: unknown;
@@ -247,22 +278,22 @@ export async function searchKnowledge(input: KnowledgeSearchInput): Promise<Know
     const res = await fetchImpl(COLLECTIONS_SEARCH_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ query, source: { collection_ids: scope.collectionIds }, filter, limit }),
+      body: JSON.stringify({ query, source: { collection_ids: searchIds }, filter, limit }),
     });
     const text = await res.text();
     if (!res.ok) {
-      return seal({ ...scoped, status: "error", reason: `${unknownNote}documents/search HTTP ${res.status}: ${redactSecrets(text.slice(0, 300)).text}`, telemetryNote: "search failed; nothing recorded" });
+      return seal({ ...scoped, status: "error", reason: `${unknownNote}${emptyNote}documents/search HTTP ${res.status}: ${redactSecrets(text.slice(0, 300)).text}`, telemetryNote: "search failed; nothing recorded" });
     }
     body = JSON.parse(text);
   } catch (err) {
-    return seal({ ...scoped, status: "error", reason: `${unknownNote}documents/search failed: ${(err as Error).message}`, telemetryNote: "search failed; nothing recorded" });
+    return seal({ ...scoped, status: "error", reason: `${unknownNote}${emptyNote}documents/search failed: ${(err as Error).message}`, telemetryNote: "search failed; nothing recorded" });
   }
   const rawMatches = (body as { matches?: unknown })?.matches;
   if (!Array.isArray(rawMatches)) {
-    return seal({ ...scoped, status: "error", reason: `${unknownNote}documents/search response has no matches array`, telemetryNote: "search failed; nothing recorded" });
+    return seal({ ...scoped, status: "error", reason: `${unknownNote}${emptyNote}documents/search response has no matches array`, telemetryNote: "search failed; nothing recorded" });
   }
 
-  const allowed = new Set(scope.collectionIds);
+  const allowed = new Set(searchIds);
   const matches: KnowledgeMatch[] = [];
   let dropped = 0;
   let total = 0;
@@ -293,11 +324,12 @@ export async function searchKnowledge(input: KnowledgeSearchInput): Promise<Know
   const usageReported = Object.values(usage).some((v) => v !== null);
   const telemetry = usageReported ? buildGrokTelemetry({ requestedModel: "documents-search", body, latencyMs: now() - started }) : null;
   const status = matches.length === 0 && input.mandatory ? "unavailable" : "ok";
+  const notes = `${unknownNote}${emptyNote}`;
   const reason =
     status === "unavailable"
-      ? `${unknownNote}mandatory ${categories.join("/")} evidence not found in collections; report it as unavailable, do not substitute`
-      : unknownNote
-        ? unknownNote.replace(/; $/, "")
+      ? `${notes}mandatory ${categories.join("/")} evidence not found in collections; report it as unavailable, do not substitute`
+      : notes
+        ? notes.replace(/; $/, "")
         : null;
   return seal({
     ...scoped,
@@ -365,13 +397,51 @@ export async function createCollection(
   return managementJson(res);
 }
 
-/** GET /v1/collections */
-export async function listCollections(opts: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {}): Promise<unknown> {
+/** GET /v1/collections (optionally one page: limit <= 100, pagination_token from the previous page). */
+export async function listCollections(
+  opts: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; limit?: number; paginationToken?: string } = {},
+): Promise<unknown> {
   const key = managementKey(opts.env ?? process.env);
-  const res = await (opts.fetchImpl ?? fetch)(`${COLLECTIONS_MANAGEMENT_BASE}/collections`, {
-    headers: { Authorization: `Bearer ${key}` },
-  });
+  const qs = new URLSearchParams();
+  if (opts.limit) qs.set("limit", String(Math.max(1, Math.min(100, Math.trunc(opts.limit)))));
+  if (opts.paginationToken) qs.set("pagination_token", opts.paginationToken);
+  const url = `${COLLECTIONS_MANAGEMENT_BASE}/collections${qs.size ? `?${qs}` : ""}`;
+  const res = await (opts.fetchImpl ?? fetch)(url, { headers: { Authorization: `Bearer ${key}` } });
   return managementJson(res);
+}
+
+export const MAX_LIST_PAGES = 10;
+
+/**
+ * collection_id -> documents_count for every collection the management key can list, or null when the
+ * check cannot be made (no exclusive management key, HTTP/network failure, malformed body, too many
+ * pages). Null means "omit nothing": the search runs on the full map scope exactly as before.
+ * A collection whose documents_count is absent or not a number maps to NaN (searched, never skipped).
+ */
+async function mappedCollectionCounts(env: NodeJS.ProcessEnv, fetchImpl: typeof fetch): Promise<Map<string, number> | null> {
+  if (!exclusive(env, COLLECTIONS_ENV.managementKey)) return null;
+  const counts = new Map<string, number>();
+  let token: string | undefined;
+  try {
+    for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
+      const body = (await listCollections({ env, fetchImpl, limit: 100, paginationToken: token })) as {
+        collections?: unknown;
+        pagination_token?: unknown;
+      };
+      if (!body || !Array.isArray(body.collections)) return null;
+      for (const c of body.collections as Array<Record<string, unknown>>) {
+        if (typeof c?.collection_id !== "string") return null;
+        const raw = c.documents_count;
+        const n = typeof raw === "number" ? raw : typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+        counts.set(c.collection_id, Number.isFinite(n) ? n : Number.NaN);
+      }
+      token = typeof body.pagination_token === "string" && body.pagination_token ? body.pagination_token : undefined;
+      if (!token) return counts;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /** POST /v1/collections/{collection_id}/documents (multipart: name, data, content_type, fields). */

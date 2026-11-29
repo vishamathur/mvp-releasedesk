@@ -9,6 +9,7 @@ import {
   MAX_TOTAL_CHARS,
   addDocument,
   createCollection,
+  COLLECTIONS_MANAGEMENT_BASE,
   parseCollectionsMap,
   renderKnowledgeAsData,
   resolveCollectionScope,
@@ -169,5 +170,156 @@ describe("collections knowledge", () => {
       "https://management-api.x.ai/v1/collections",
       `https://management-api.x.ai/v1/collections/${ACME}/documents`,
     ]);
+  });
+});
+
+describe("collections knowledge: empty-collection pre-check (management list before search)", () => {
+  const LIST_URL = `${COLLECTIONS_MANAGEMENT_BASE}/collections`;
+  const ON_MGMT = { ...ON, [COLLECTIONS_ENV.managementKey]: "test-mgmt" } as NodeJS.ProcessEnv;
+  type Route = { status: number; body: unknown };
+  /** Routes by URL: the management list vs documents/search. Any other URL fails the test. */
+  function router(list: Route, search: Route, calls: Call[] = []): typeof fetch {
+    return (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      calls.push({ url: u, init: init ?? {} });
+      const r = u.startsWith(LIST_URL) ? list : u === COLLECTIONS_SEARCH_URL ? search : null;
+      if (!r) throw new Error(`unexpected URL ${u}`);
+      return new Response(typeof r.body === "string" ? r.body : JSON.stringify(r.body), { status: r.status });
+    }) as typeof fetch;
+  }
+  const listed = (counts: Record<string, number>) => ({
+    status: 200,
+    body: { collections: Object.entries(counts).map(([collection_id, documents_count]) => ({ collection_id, collection_name: "x", documents_count })) },
+  });
+  const searchCalls = (calls: Call[]) => calls.filter((c) => c.url === COLLECTIONS_SEARCH_URL);
+  const listCalls = (calls: Call[]) => calls.filter((c) => c.url.startsWith(LIST_URL));
+
+  it("org empty, customer has docs: searches only the customer collection and says org was skipped", async () => {
+    const calls: Call[] = [];
+    const e = await searchKnowledge({
+      ...base, mandatory: false, bot: "fde", customerId: "acme", env: ON_MGMT,
+      fetchImpl: router(listed({ [ORG]: 0, [ACME]: 1, [GLOBEX]: 3 }), { status: 200, body: { matches: [match(ACME, "customer-context", "acme uses kyc v2")] } }, calls),
+    });
+    expect(listCalls(calls)).toHaveLength(1);
+    expect((listCalls(calls)[0]!.init.headers as Record<string, string>).Authorization).toBe("Bearer test-mgmt");
+    expect(searchCalls(calls)).toHaveLength(1);
+    expect(JSON.parse(String(searchCalls(calls)[0]!.init.body)).source.collection_ids).toEqual([ACME]);
+    expect(e.status).toBe("ok");
+    expect(e.matches.map((m) => m.text)).toEqual(["acme uses kyc v2"]);
+    expect(e.collectionIds).toEqual([ORG, ACME]);
+    expect(e.reason).toContain(`not searched (documents_count 0): ${ORG}`);
+  });
+
+  it("org and customer both empty, mandatory: no search HTTP, unavailable", async () => {
+    const calls: Call[] = [];
+    const e = await searchKnowledge({ ...base, mandatory: true, bot: "fde", customerId: "acme", env: ON_MGMT, fetchImpl: router(listed({ [ORG]: 0, [ACME]: 0 }), { status: 500, body: "must not be called" }, calls) });
+    expect(searchCalls(calls)).toHaveLength(0);
+    expect(e.status).toBe("unavailable");
+    expect(e.matches).toEqual([]);
+    expect(e.reason).toContain(ORG);
+    expect(e.reason).toContain(ACME);
+  });
+
+  it("org and customer both empty, optional: no search HTTP, ok with 0 matches", async () => {
+    const calls: Call[] = [];
+    const e = await searchKnowledge({ ...base, mandatory: false, bot: "fde", customerId: "acme", env: ON_MGMT, fetchImpl: router(listed({ [ORG]: 0, [ACME]: 0 }), { status: 500, body: "must not be called" }, calls) });
+    expect(searchCalls(calls)).toHaveLength(0);
+    expect(e.status).toBe("ok");
+    expect(e.matches).toEqual([]);
+    expect(e.reason).toContain("no search made");
+  });
+
+  it("unknown customer with an empty org: no search HTTP; ok when optional, unavailable when mandatory", async () => {
+    for (const mandatory of [false, true]) {
+      const calls: Call[] = [];
+      const e = await searchKnowledge({ ...base, mandatory, bot: "fde", customerId: "initech", env: ON_MGMT, fetchImpl: router(listed({ [ORG]: 0, [ACME]: 1 }), { status: 500, body: "must not be called" }, calls) });
+      expect(searchCalls(calls)).toHaveLength(0);
+      expect(e.collectionIds).toEqual([ORG]);
+      expect(e.reason).toContain("org collection only");
+      expect(e.status).toBe(mandatory ? "unavailable" : "ok");
+    }
+  });
+
+  it("mapped collection missing from the list: error, never treated as empty, nothing searched", async () => {
+    const calls: Call[] = [];
+    const e = await searchKnowledge({ ...base, mandatory: false, bot: "fde", customerId: "acme", env: ON_MGMT, fetchImpl: router(listed({ [ACME]: 1 }), { status: 200, body: { matches: [match(ACME, "customer-context", "x")] } }, calls) });
+    expect(searchCalls(calls)).toHaveLength(0);
+    expect(e.status).toBe("error");
+    expect(e.reason).toContain(`mapped collection not found: ${ORG}`);
+    expect(e.matches).toEqual([]);
+  });
+
+  it("list fails (401, 5xx, network, malformed): omits nothing and searches the original scope", async () => {
+    const mk = (list: Route) => (calls: Call[]) => router(list, { status: 200, body: { matches: [] } }, calls);
+    const cases = [mk({ status: 401, body: { code: 16, message: "Invalid bearer token" } }), mk({ status: 503, body: "down" }), mk({ status: 200, body: { nope: 1 } }), mk({ status: 200, body: "not json" })];
+    for (const make of cases) {
+      const calls: Call[] = [];
+      const e = await searchKnowledge({ ...base, mandatory: false, bot: "fde", customerId: "acme", env: ON_MGMT, fetchImpl: make(calls) });
+      expect(searchCalls(calls)).toHaveLength(1);
+      expect(JSON.parse(String(searchCalls(calls)[0]!.init.body)).source.collection_ids).toEqual([ORG, ACME]);
+      expect(e.status).toBe("ok");
+      expect(e.reason).toBeNull();
+    }
+    const netCalls: Call[] = [];
+    const net = (async (url: string | URL, init?: RequestInit) => {
+      netCalls.push({ url: String(url), init: init ?? {} });
+      if (String(url).startsWith(LIST_URL)) throw new Error("ECONNRESET");
+      return new Response(JSON.stringify({ matches: [] }), { status: 200 });
+    }) as typeof fetch;
+    const e = await searchKnowledge({ ...base, mandatory: false, bot: "fde", customerId: "acme", env: ON_MGMT, fetchImpl: net });
+    expect(JSON.parse(String(searchCalls(netCalls)[0]!.init.body)).source.collection_ids).toEqual([ORG, ACME]);
+    expect(e.status).toBe("ok");
+  });
+
+  it("listed counts > 0 and the search still 404s: error, not an empty success", async () => {
+    const e = await searchKnowledge({
+      ...base, mandatory: false, bot: "fde", customerId: "acme", env: ON_MGMT,
+      fetchImpl: router(listed({ [ORG]: 2, [ACME]: 1 }), { status: 404, body: { code: "not-found", error: "One of the collections could either not be found, or is not accessible to you." } }),
+    });
+    expect(e.status).toBe("error");
+    expect(e.reason).toContain("HTTP 404");
+  });
+
+  it("flag off: still no HTTP at all (no list, no search), status disabled", async () => {
+    const calls: Call[] = [];
+    const env = { [COLLECTIONS_ENV.searchKey]: "k", [COLLECTIONS_ENV.managementKey]: "m" } as NodeJS.ProcessEnv;
+    const e = await searchKnowledge({ ...base, bot: "fde", customerId: "acme", env, fetchImpl: router(listed({ [ORG]: 0 }), { status: 200, body: { matches: [] } }, calls) });
+    expect(calls).toHaveLength(0);
+    expect(e.status).toBe("disabled");
+  });
+
+  it("no management key: no list call, search runs on the full scope with the search key only", async () => {
+    const calls: Call[] = [];
+    const e = await searchKnowledge({ ...base, mandatory: false, bot: "fde", customerId: "acme", env: { ...ON, XAI_MANAGEMENT_API_KEY: "shared" } as NodeJS.ProcessEnv, fetchImpl: router(listed({ [ORG]: 0 }), { status: 200, body: { matches: [match(ACME, "customer-context", "a")] } }, calls) });
+    expect(listCalls(calls)).toHaveLength(0);
+    expect(JSON.parse(String(searchCalls(calls)[0]!.init.body)).source.collection_ids).toEqual([ORG, ACME]);
+    expect(e.status).toBe("ok");
+  });
+
+  it("follows pagination; a mapped id on page 2 is found, not reported missing", async () => {
+    const calls: Call[] = [];
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      calls.push({ url: u, init: init ?? {} });
+      if (u.startsWith(LIST_URL)) {
+        const second = u.includes("pagination_token=p2");
+        const body = second
+          ? { collections: [{ collection_id: ACME, documents_count: 4 }] }
+          : { collections: [{ collection_id: ORG, documents_count: "0" }], pagination_token: "p2" };
+        return new Response(JSON.stringify(body), { status: 200 });
+      }
+      return new Response(JSON.stringify({ matches: [] }), { status: 200 });
+    }) as typeof fetch;
+    const e = await searchKnowledge({ ...base, mandatory: false, bot: "fde", customerId: "acme", env: ON_MGMT, fetchImpl });
+    expect(listCalls(calls)).toHaveLength(2);
+    expect(JSON.parse(String(searchCalls(calls)[0]!.init.body)).source.collection_ids).toEqual([ACME]);
+    expect(e.status).toBe("ok");
+  });
+
+  it("a count that is missing or not a number is never treated as empty", async () => {
+    const calls: Call[] = [];
+    const list = { status: 200, body: { collections: [{ collection_id: ORG }, { collection_id: ACME, documents_count: "" }] } };
+    await searchKnowledge({ ...base, mandatory: false, bot: "fde", customerId: "acme", env: ON_MGMT, fetchImpl: router(list, { status: 200, body: { matches: [] } }, calls) });
+    expect(JSON.parse(String(searchCalls(calls)[0]!.init.body)).source.collection_ids).toEqual([ORG, ACME]);
   });
 });
