@@ -4,6 +4,9 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+- Lead's `npm run grok:release-evidence` sets `RELEASEDESK_RESPONSES_API=1` only in that child process, so the Responses path can run without putting the flag in `box-secrets.json` or the box environment. Deterministic release conditions stay authoritative. The flag is not set in the host store, and `GROK_MODEL` / `RELEASEDESK_RESPONSES_MODEL` are unchanged.
+
 ### Fixed
 - KYC and Release Desk dev servers render with Tailwind 4's PostCSS plugin, and the dev server accepts a browser on 127.0.0.1.
 

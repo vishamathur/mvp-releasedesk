@@ -1,14 +1,20 @@
 #!/usr/bin/env npx tsx
 /**
- * Release Desk V2 Responses API function calling (off unless RELEASEDESK_RESPONSES_API=1).
+ * Release Desk V2 Responses API function calling (library off unless RELEASEDESK_RESPONSES_API=1).
  *
  *   npm run grok:estimate -- --request REQ-… --pid PID-ER|PID-NC --requirements <approved FDE baseline file> \
  *       [--urgency standard|expedited|critical] [--budget <INR>] [--customer <name>]
  *   npm run grok:release-evidence -- --request REQ-… --repo owner/name --sha <commit>
  *
- * Change Analyst (estimate) and Lead (release-evidence) run these from their computer. Output is JSON evidence
- * for the existing human gates; it never approves. With RELEASEDESK_REPORT_DATA_DIR set, results are cached
- * there (unchanged input = no new Grok call) and every Responses call is appended to usage-<id>.jsonl
+ * `npm run grok:release-evidence` sets RELEASEDESK_RESPONSES_API=1 only in that child
+ * process (scripts/with-responses-api.sh). Do not put the flag in box-secrets.json or
+ * the box environment — the host injects secret names, not feature flags.
+ * `npm run grok:estimate` is unchanged and still requires the flag in its environment.
+ * Output is JSON evidence for the existing human gates; it never approves.
+ * For release-evidence, evaluation.conditions from the harness stay authoritative;
+ * Grok only explains. If the API fails, keep those conditions and invent nothing.
+ * With RELEASEDESK_REPORT_DATA_DIR set, results are cached there (unchanged input = no
+ * new Grok call) and every Responses call is appended to usage-<id>.jsonl
  * (delivery-usage.v1) for the delivery report.
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";

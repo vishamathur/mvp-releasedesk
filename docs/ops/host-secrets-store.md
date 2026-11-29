@@ -46,6 +46,12 @@ The following exclusive specialist keys and Cursor API keys are **not** in this 
 
 `AGENTS.md` documents those exclusive keys as being set in `apps/releasedesk/.env.local` or as Cursor Cloud Agent secrets. That is separate from this host store.
 
+## Feature flags are not injected
+
+Names such as `RELEASEDESK_RESPONSES_API`, `RELEASEDESK_RESPONSES_MODEL`, `GROK_MODEL`, `RELEASEDESK_DELIVERY_REPORT`, and `RELEASEDESK_XAI_USAGE_RECONCILE` are not in this store and must not be added to it. The host injects only the secret names listed above. Putting a feature flag in `box-secrets.json` would not make Lead see it, and would mix a non-secret with secrets.
+
+Lead's `npm run grok:release-evidence` sets `RELEASEDESK_RESPONSES_API=1` only in that child process (`scripts/with-responses-api.sh`). Leave the box environment and this store flag-off.
+
 ## How the Collections management key is read
 
 Code only reads the Collections management key by the environment variable name `RELEASEDESK_XAI_MANAGEMENT_API_KEY_COLLECTIONS`. That name is documented in `docs/knowledge/collections.md` and read in `packages/releasedesk-core/src/knowledge/collections.ts`. Nothing in the repository writes secret values.
