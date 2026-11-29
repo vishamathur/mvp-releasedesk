@@ -4,6 +4,9 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+- `npm run knowledge:search` sets `RELEASEDESK_COLLECTIONS_ENABLED=1` (and the collections map file when present) only in that child process, not in the host secrets store or the parent environment.
+
 ### Fixed
 - KYC and Release Desk dev servers render with Tailwind 4's PostCSS plugin, and the dev server accepts a browser on 127.0.0.1.
 
