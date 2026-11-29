@@ -17,6 +17,15 @@ export function deliveryReportEnabled(env: Record<string, string | undefined> = 
   return env[DELIVERY_REPORT_FLAG]?.trim() === "1";
 }
 
+/** A file directly inside `dir`. Rejects names that would escape it. */
+export function dataFile(dir: string, name: string): string {
+  if (!/^[A-Za-z0-9._-]+$/.test(name) || name.startsWith(".")) throw new Error("bad file name");
+  const root = path.resolve(dir);
+  const file = path.resolve(root, name);
+  if (path.dirname(file) !== root) throw new Error("path escapes the data folder");
+  return file;
+}
+
 function readJson(file: string): unknown | null {
   if (!existsSync(file)) return null;
   return JSON.parse(readFileSync(file, "utf8")) as unknown;
@@ -45,7 +54,8 @@ export async function loadDeliveryReport(input: {
   let usage: ReturnType<typeof parseUsageJsonl>["records"] = [];
   let meta: { customer?: string; application?: string } = {};
   if (input.dataDir) {
-    const at = (name: string) => path.join(input.dataDir!, `${name}-${input.requestId}`);
+    const dir = input.dataDir;
+    const at = (name: string) => dataFile(dir, `${name}-${input.requestId}`);
     try {
       const raw = readJson(`${at("ledger")}.json`);
       if (raw !== null) {
@@ -96,7 +106,8 @@ export async function loadDeliveryReport(input: {
 
 /** Write delivery-<id>.json and .md atomically next to the inputs. Returns the paths. */
 export function writeDeliveryReport(dataDir: string, report: DeliveryReport): { json: string; md: string } {
-  const base = path.join(dataDir, `delivery-${report.requestId}`);
+  if (!REQUEST_ID.test(report.requestId)) throw new Error("bad requestId");
+  const base = dataFile(dataDir, `delivery-${report.requestId}`);
   const json = `${base}.json`;
   const md = `${base}.md`;
   writeFileSync(`${json}.tmp`, `${JSON.stringify(report, null, 2)}\n`);

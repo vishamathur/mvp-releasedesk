@@ -197,3 +197,11 @@ describe("loadDeliveryReport", () => {
     expect(await loadDeliveryReport({ requestId: "../etc", logDir, dataDir, processes: [] })).toEqual({ ok: false, error: "bad requestId" });
   });
 });
+
+describe("dataFile", () => {
+  it("keeps report files inside the data folder", async () => {
+    const { dataFile } = await import("./load.js");
+    expect(dataFile("/tmp/d", "ledger-REQ-1.json")).toBe("/tmp/d/ledger-REQ-1.json");
+    expect(() => dataFile("/tmp/d", "../x")).toThrow();
+  });
+});
