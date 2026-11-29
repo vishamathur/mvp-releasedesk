@@ -123,6 +123,19 @@ export const OwaspReviewReportSchema = z.object({
   requestedModel: z.string().nullable(),
   telemetry: TelemetrySchema.nullable(),
   error: z.string().optional(),
+  reviewScope: z
+    .object({
+      schema: z.literal("review-scope.v1"),
+      mode: z.enum(["full", "incremental"]),
+      reason: z.string(),
+      priorReviewedSha: z.string().nullable(),
+      headSha: z.string().nullable(),
+      paths: z.array(z.string()),
+      newCommitPaths: z.array(z.string()),
+      carriedPaths: z.array(z.string()),
+      notReviewedThisRun: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 
 export function safeJsonForHtmlComment(value: unknown): string {
@@ -153,6 +166,14 @@ function outcomeLine(report: OwaspReviewReport): string {
     return "Outcome: skipped. Risk was not assessed. A skipped review is not a pass and is not auto-proceed.";
   }
   return "Outcome: needs-human. A person looks at the exceptions. This is not a pass and it does not auto-proceed.";
+}
+
+function scopeLine(report: OwaspReviewReport): string {
+  const scope = report.reviewScope;
+  if (!scope || scope.mode === "full") {
+    return `**Scope** full pull request diff${scope ? ` (${sanitizeInline(scope.reason, 120)})` : ""}.`;
+  }
+  return `**Scope** incremental since \`${scope.priorReviewedSha?.slice(0, 7) ?? "?"}\`: ${scope.newCommitPaths.length} file(s) changed by the new commits, ${scope.carriedPaths.length} file(s) re-read for open findings, ${scope.notReviewedThisRun} PR file(s) not re-read. A finding this run does not mention is NOT closed; earlier findings stay open in the ledger until a full review (label \`review-full\`) or a verified fix.`;
 }
 
 export function renderOwaspReviewComment(report: OwaspReviewReport): string {
@@ -186,6 +207,8 @@ export function renderOwaspReviewComment(report: OwaspReviewReport): string {
     `**Commit** ${commit} · **Status** ${report.status} · **Outcome** ${report.outcome} · **Risk** ${report.risk} · **Key** \`${key}\``,
     "",
     outcomeLine(report),
+    "",
+    scopeLine(report),
     "",
   ];
   if (mandatoryFailures.length) {

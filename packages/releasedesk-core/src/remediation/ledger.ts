@@ -32,6 +32,8 @@ export type FindingSource = (typeof FINDING_SOURCES)[number];
 
 const Sha = z.string().regex(/^[0-9a-f]{7,40}$/i, "commit SHA (7-40 hex)");
 export const FINDING_ID = /^FND-[0-9a-f]{12}$/;
+/** ISO-8601 time in the user's zone (Asia/Calcutta), as gate records use. */
+export const ISO_IST = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?\+05:30$/;
 
 export const LedgerEventSchema = z
   .object({
@@ -60,6 +62,18 @@ export const LedgerFindingSchema = z
     closedAtSha: Sha.nullable(),
     reopenCount: z.number().int().nonnegative(),
     deferredReason: z.string().min(1).optional(),
+    /**
+     * Who deferred it. Required for a deferral to count (Vishal's rule: a confirmed security
+     * blocker is never let go silently). A deferred critical/high without it is treated as open.
+     */
+    deferral: z
+      .object({
+        decidedBy: z.string().min(1),
+        at: z.string().regex(ISO_IST, "ISO time with +05:30"),
+        verbatim: z.string().min(1),
+      })
+      .strict()
+      .optional(),
     history: z.array(LedgerEventSchema).min(1),
   })
   .strict();
@@ -74,10 +88,18 @@ export const LedgerRoundSchema = z
     changedPaths: z.array(z.string()),
     /** Weighted open critical/high score after this round (see blockingScore). */
     blockingScore: z.number().nonnegative(),
+    /** Cursor/Builder tokens for this round's build, when Builder reports them. Absent/null = not reported. */
+    buildTokensUsed: z.number().int().nonnegative().nullable().optional(),
     closed: z.array(z.string()),
     introduced: z.array(z.string()),
     reopened: z.array(z.string()),
     deferred: z.array(z.string()),
+    /**
+     * review-scope.v1 mode for this round. "incremental" means the reviewers read only
+     * the new commits plus files with open findings, and this round closed nothing.
+     * Absent on older rounds means the round used the full-review closure rule.
+     */
+    scope: z.enum(["full", "incremental"]).optional(),
   })
   .strict();
 export type LedgerRound = z.infer<typeof LedgerRoundSchema>;
@@ -122,6 +144,8 @@ export const ReviewObservationSchema = z
     findings: z.array(ObservedFindingSchema),
     /** Paths the remediation round changed (empty on round 0). */
     changedPaths: z.array(z.string()).default([]),
+    /** Builder's reported Cursor build tokens for this round (build-result buildTokensUsed). */
+    buildTokensUsed: z.number().int().nonnegative().nullable().optional(),
     /**
      * Paths every reviewer in this observation actually read. A finding is closed
      * only when its path was covered and nobody reported it. A truncated diff
@@ -130,6 +154,12 @@ export const ReviewObservationSchema = z
     coveredPaths: z.array(z.string()).default([]),
     /** true only when every reviewer saw the whole diff. */
     coverageComplete: z.boolean().default(false),
+    /**
+     * review-scope.v1 mode. "incremental" closes nothing, including by absence,
+     * even when coverageComplete is true or coveredPaths lists the file.
+     * Absent means a full review (the closure rule below).
+     */
+    scope: z.enum(["full", "incremental"]).optional(),
     tokensUsed: z.number().int().nonnegative().nullable().default(null),
   })
   .strict();
@@ -230,6 +260,9 @@ function classifyNew(
  * - New fingerprint: introduced, classified against the batch scope.
  * - Active finding not reported on a covered path: closed at this SHA.
  * - Active finding on a path no reviewer covered: stays open (no silent close).
+ * - scope "incremental": record what was reported, and close nothing. Silence on a
+ *   file this run re-read is not evidence the finding is gone. A full review
+ *   (scope omitted or "full") still closes under the rule above.
  */
 export function recordObservation(ledger: FindingLedger, raw: ReviewObservation): FindingLedger {
   const obs = ReviewObservationSchema.parse(raw);
@@ -240,6 +273,10 @@ export function recordObservation(ledger: FindingLedger, raw: ReviewObservation)
   const lastRound = prior.rounds[prior.rounds.length - 1];
   if (lastRound && obs.round < lastRound.round) {
     throw new Error(`Round ${obs.round} is older than round ${lastRound.round}.`);
+  }
+  const expected = lastRound ? lastRound.round + 1 : 0;
+  if (obs.round !== expected) {
+    throw new Error(`Round ${obs.round} skips ahead: the next round is ${expected}. Rounds are monotonic (last + 1).`);
   }
 
   const changed = new Set(obs.changedPaths.map(normalisePath));
@@ -318,14 +355,17 @@ export function recordObservation(ledger: FindingLedger, raw: ReviewObservation)
     introduced.push(id);
   }
 
-  for (const f of findings) {
-    if (!isActive(f) || seenThisRound.has(f.fingerprint)) continue;
-    const pathCovered = obs.coverageComplete || (f.path !== undefined && covered.has(f.path));
-    if (!pathCovered) continue;
-    f.status = "closed";
-    f.closedAtSha = obs.commitSha;
-    f.history.push({ round: obs.round, commitSha: obs.commitSha, event: "closed" });
-    closed.push(f.id);
+  // An incremental review never closes by silence, even if the caller claims the path was read.
+  if (obs.scope !== "incremental") {
+    for (const f of findings) {
+      if (!isActive(f) || seenThisRound.has(f.fingerprint)) continue;
+      const pathCovered = obs.coverageComplete || (f.path !== undefined && covered.has(f.path));
+      if (!pathCovered) continue;
+      f.status = "closed";
+      f.closedAtSha = obs.commitSha;
+      f.history.push({ round: obs.round, commitSha: obs.commitSha, event: "closed" });
+      closed.push(f.id);
+    }
   }
 
   const next: FindingLedger = {
@@ -340,26 +380,61 @@ export function recordObservation(ledger: FindingLedger, raw: ReviewObservation)
         tokensUsed: obs.tokensUsed,
         changedPaths: [...changed],
         blockingScore: blockingScore(findings),
+        ...(obs.buildTokensUsed !== undefined ? { buildTokensUsed: obs.buildTokensUsed } : {}),
         closed,
         introduced,
         reopened,
         deferred,
+        ...(obs.scope ? { scope: obs.scope } : {}),
       },
     ],
   };
   return FindingLedgerSchema.parse(next);
 }
 
-/** Lead may defer a finding only on a human's word; the note carries it. */
+/** Names that are never a human decision-maker (teammate slugs, sub-agents, the Log). */
+const NOT_HUMAN = new Set([
+  "lead",
+  "change-analyst",
+  "standards",
+  "security",
+  "builder",
+  "intake",
+  "log",
+  "release-desk-log",
+  "coding",
+  "testing",
+  "review",
+  "grok",
+  "system",
+]);
+
+/** Lead may defer a finding only on a recorded human decision; the note carries it. */
 export function deferFinding(
   ledger: FindingLedger,
   findingId: string,
-  input: { round: number; commitSha: string; reason: string },
+  input: {
+    round: number;
+    commitSha: string;
+    reason: string;
+    /** The human who typed the deferral in the owning bot's chat (never a bot slug). */
+    decidedBy: string;
+    /** ISO time with +05:30. */
+    at: string;
+    /** The human's reply, verbatim. */
+    verbatim: string;
+  },
 ): FindingLedger {
   const prior = FindingLedgerSchema.parse(ledger);
   const target = prior.findings.find((f) => f.id === findingId);
   if (!target) throw new Error(`Unknown finding ${findingId}`);
   if (!input.reason.trim()) throw new Error("A deferral needs a reason.");
+  const by = (input.decidedBy ?? "").trim();
+  if (!by || NOT_HUMAN.has(by.toLowerCase())) {
+    throw new Error("A deferral needs the human who decided it (decidedBy). A bot, sub-agent or empty name can't defer a finding.");
+  }
+  if (!ISO_IST.test(input.at ?? "")) throw new Error("A deferral needs the decision time as ISO-8601 with +05:30.");
+  if (!(input.verbatim ?? "").trim()) throw new Error("A deferral needs the human's reply verbatim.");
   return FindingLedgerSchema.parse({
     ...prior,
     findings: prior.findings.map((f) =>
@@ -368,7 +443,11 @@ export function deferFinding(
             ...f,
             status: "deferred",
             deferredReason: input.reason,
-            history: [...f.history, { round: input.round, commitSha: input.commitSha, event: "deferred", note: input.reason }],
+            deferral: { decidedBy: by, at: input.at, verbatim: input.verbatim },
+            history: [
+              ...f.history,
+              { round: input.round, commitSha: input.commitSha, event: "deferred", note: `${input.at} | ${by} | verbatim: ${input.verbatim}` },
+            ],
           }
         : f,
     ),
@@ -383,12 +462,15 @@ export function groupByRootCause(findings: readonly LedgerFinding[]): Record<str
   return groups;
 }
 
-export function totalTokens(ledger: FindingLedger): { total: number; unreportedRounds: number[] } {
+export function totalTokens(ledger: FindingLedger): { total: number; unreportedRounds: number[]; buildUnreportedRounds: number[] } {
   let total = 0;
   const unreportedRounds: number[] = [];
+  const buildUnreportedRounds: number[] = [];
   for (const r of ledger.rounds) {
     if (r.tokensUsed === null) unreportedRounds.push(r.round);
     else total += r.tokensUsed;
+    if (typeof r.buildTokensUsed === "number") total += r.buildTokensUsed;
+    else if (r.round >= 1) buildUnreportedRounds.push(r.round);
   }
-  return { total, unreportedRounds };
+  return { total, unreportedRounds, buildUnreportedRounds };
 }

@@ -61,6 +61,12 @@ function formatDropped(blocker: DroppedBlocker): string {
  * Comment for a call that failed before a report existed.
  * It names the failure and does not invent a risk tier or blockers.
  */
+function scopeLine(report: ReleaseIntelPrReport): string {
+  const scope = report.reviewScope;
+  if (!scope || scope.mode === "full") return `**Scope** full pull request diff${scope ? ` (${sanitizeInline(scope.reason, 120)})` : ""}.`;
+  return `**Scope** incremental since \`${scope.priorReviewedSha?.slice(0, 7) ?? "?"}\`: ${scope.newCommitPaths.length} file(s) changed by the new commits, ${scope.carriedPaths.length} re-read for open findings, ${scope.notReviewedThisRun} PR file(s) not re-read. Silence here closes no finding; a full review (label \`review-full\`) or a verified fix does.`;
+}
+
 export function renderReleaseIntelFailure(reason: string): string {
   const safe = sanitizeInline(reason, 500) || "Grok request failed";
   return [
@@ -97,6 +103,8 @@ export function renderReleaseIntelComment(report: ReleaseIntelPrReport): string 
     `**Commit** ${commit} · **risk** ${intel.riskTier} · **score** ${intel.score.level} · **${intel.label}**`,
     "",
     `**Files** ${coverage}`,
+    "",
+    scopeLine(report),
     "",
     `**Prompt injection:** ${injection}`,
     "",

@@ -87,6 +87,27 @@ describe("Lead Remediation Controller", () => {
     expect(r.decision.humanSecurityGateRequired).toBe(true);
   });
 
+  it("does not close a finding when Security marks the round incremental, even if it claims the file was read", async () => {
+    const { store, runId } = await newRun(SHA0);
+    await addCompleted(store, runId, "security", 0, { findings: [high], headSha: SHA0 });
+    const baseline = applyRemediationRound({ run: (await store.get(runId))!, round: 0 });
+    expect(baseline.status).toBe("decided");
+    if (baseline.status !== "decided") return;
+    await addCompleted(store, runId, "security", 1, {
+      headSha: SHA1,
+      findings: [],
+      coverageComplete: true,
+      coveredPaths: ["apps/intake/submit.mjs"],
+      scope: "incremental",
+    });
+    const next = applyRemediationRound({ run: (await store.get(runId))!, round: 1, ledger: baseline.ledger });
+    expect(next.status).toBe("decided");
+    if (next.status !== "decided") return;
+    expect(next.ledger.findings[0]!.status).toBe("open");
+    expect(next.ledger.rounds[1]!.closed).toEqual([]);
+    expect(next.ledger.rounds[1]!.scope).toBe("incremental");
+  });
+
   it("refuses to start over a corrupt ledger", async () => {
     const { store, runId } = await newRun(SHA0);
     await addCompleted(store, runId, "security", 0, { findings: [high] });
