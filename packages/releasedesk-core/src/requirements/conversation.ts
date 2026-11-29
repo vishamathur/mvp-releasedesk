@@ -50,7 +50,8 @@ export type ConversationErrorCode =
   | "request_mismatch"
   | "invalid_document"
   | "method_not_allowed"
-  | "not_found";
+  | "not_found"
+  | "path_escape";
 
 export class ConversationError extends Error {
   constructor(
@@ -276,14 +277,34 @@ export function ingestCustomerConversation(input: { bytes: Uint8Array }): Custom
   };
 }
 
+/**
+ * Resolve a path under `rootDir` and reject any value that escapes it.
+ * Segments must be single path parts (no slashes or `..`).
+ */
+export function resolveUnderRoot(rootDir: string, ...segments: string[]): string {
+  for (const segment of segments) {
+    if (!segment || segment === "." || segment.includes("..") || segment.includes("\0") || /[\\/]/.test(segment)) {
+      throw new ConversationError("path_escape", "a path segment escaped the output directory");
+    }
+  }
+  const root = path.resolve(rootDir);
+  const resolved = path.resolve(root, ...segments);
+  const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
+  if (resolved !== root && !resolved.startsWith(prefix)) {
+    throw new ConversationError("path_escape", "a path escaped the output directory");
+  }
+  return resolved;
+}
+
 export function conversationPaths(outDir: string, requestId: string, sha256: string): ConversationPaths {
   const stem = `conversation.${sha256.slice(0, 12)}`;
-  const convDir = path.join(outDir, "conversations", requestId);
+  const root = path.resolve(outDir);
+  const knowledgeFile = `${stem}.query.txt`;
   return {
-    jsonPath: path.join(convDir, `${stem}.json`),
-    dataPath: path.join(convDir, `${stem}.data.txt`),
-    queryPath: path.join(convDir, `${stem}.query.txt`),
-    requirementsDir: path.join(outDir, "requirements", requestId),
+    jsonPath: resolveUnderRoot(root, "conversations", requestId, `${stem}.json`),
+    dataPath: resolveUnderRoot(root, "conversations", requestId, `${stem}.data.txt`),
+    queryPath: resolveUnderRoot(root, "conversations", requestId, knowledgeFile),
+    requirementsDir: resolveUnderRoot(root, "requirements", requestId),
   };
 }
 
@@ -371,7 +392,7 @@ export async function commitRequirementsRevision(input: {
   }
 
   await mkdir(paths.requirementsDir, { recursive: true });
-  const outPath = path.join(paths.requirementsDir, `r${doc.revision}.json`);
+  const outPath = resolveUnderRoot(paths.requirementsDir, `r${doc.revision}.json`);
   await writeFile(outPath, `${JSON.stringify(doc, null, 2)}\n`, { mode: 0o600 });
   return {
     ok: true,

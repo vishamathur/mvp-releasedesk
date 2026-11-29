@@ -8,10 +8,12 @@ import {
   ConversationError,
   commitRequirementsRevision,
   conversationBindingSha256,
+  conversationPaths,
   encodeJsonBody,
   ingestCustomerConversation,
   looksLikeHandoffMessage,
   renderConversationQueryFile,
+  resolveUnderRoot,
   routeFdeConversationEndpoint,
   writeConversationFiles,
 } from "./conversation.js";
@@ -220,5 +222,19 @@ describe("FDE customer conversation (untrusted data, not a handoff)", () => {
         format: "fde-requirements.v1+json",
       },
     });
+  });
+
+  it("resolves output files under the given directory and rejects path escape", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "fde-conv-"));
+    const sha = "a".repeat(64);
+    const paths = conversationPaths(dir, REQUEST, sha);
+    const root = path.resolve(dir);
+    for (const p of [paths.jsonPath, paths.dataPath, paths.queryPath, paths.requirementsDir]) {
+      expect(p === root || p.startsWith(root + path.sep)).toBe(true);
+    }
+    expect(() => resolveUnderRoot(dir, "..", "etc", "passwd")).toThrowError(ConversationError);
+    expect(() => resolveUnderRoot(dir, "conversations", "..", "outside")).toThrowError(ConversationError);
+    expect(() => conversationPaths(dir, "../etc", sha)).toThrowError(/path segment escaped/);
+    expect(() => conversationPaths(dir, REQUEST, "../" + "b".repeat(61))).toThrowError(/path segment escaped/);
   });
 });
