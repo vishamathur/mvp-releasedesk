@@ -55,6 +55,7 @@ npm run build:core && npm run build:lead && npm run desk   # Desk on :3002 (/han
 - [Customer intake](./docs/customer-intake.md) · Customer repos: `docs/customer-repos.md` (PR #50)
 - [Release-intel report](./docs/grok-release-intel-report.md) · [OWASP review](./docs/security/owasp-review.md) · [Grok guardrails](./docs/security/grok-guardrails.md)
 - [Contributing](./CONTRIBUTING.md) · [Definition of Ready](./docs/DEFINITION_OF_READY.md) · [Definition of Done](./docs/DEFINITION_OF_DONE.md) · [Working agreement](./docs/WORKING_AGREEMENT.md) · [Security](./SECURITY.md)
+- [Host secrets store](./docs/ops/host-secrets-store.md) — runtime secrets live in `/home/box/agent-data/box-secrets.json` (outside the repo; `sand-host` only). This repository does not contain secret values.
 - [Agent rules](./AGENTS.md) · [Bot pack](./grok-bots/README.md)
 
 License: [GPL-3.0](./LICENSE).
