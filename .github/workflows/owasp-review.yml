@@ -2,11 +2,15 @@
 # Runs on opened, synchronize, and reopened, including draft PRs.
 # No head-branch filter, no label filter, and no REQ-id filter.
 # PID-ER, PID-NC, a Builder cloud agent, and a human-authored PR all run this job.
+# Incremental review (packages/releasedesk-core/src/review-scope.ts): opened, reopened, the
+# review-full label, or no earlier completed review = the full PR diff. A push reviews only the
+# new commits since the last reviewed head plus files that still have a finding. An incremental
+# run never closes a finding. Adding the review-full label runs one full review, then removes it.
 name: owasp-review
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled]
     branches: [main]
 
 permissions:
@@ -15,6 +19,13 @@ permissions:
 
 jobs:
   review:
+    if: github.event.action != 'labeled' || github.event.label.name == 'review-full'
+    # A newer push supersedes an older run on the same PR. The newer run reviews everything since the
+    # last COMPLETED review, so cancelling the older one loses no coverage. Job-level, so another
+    # label being added never cancels a review.
+    concurrency:
+      group: owasp-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -24,8 +35,20 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:core
-      - name: Review the pull request diff
+      - name: Find the last reviewed head
+        id: prior
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: ./node_modules/.bin/tsx scripts/prior-review.ts --kind owasp-review >> "$GITHUB_OUTPUT"
+      - name: Review the pull request diff
+        id: review
+        env:
+          PR_EVENT_ACTION: ${{ github.event.action }}
+          REVIEW_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'review-full') }}
+          PRIOR_REVIEWED_SHA: ${{ steps.prior.outputs.sha }}
+          REVIEW_CARRY_PATHS: ${{ steps.prior.outputs.carry_paths }}
           RELEASEDESK_GROK_API_KEY_SECURITY: ${{ secrets.RELEASEDESK_GROK_API_KEY_SECURITY }}
           RELEASEDESK_GROK_API_KEY_LEAD: ${{ secrets.RELEASEDESK_GROK_API_KEY_LEAD }}
           GROK_MODEL: ${{ vars.GROK_MODEL }}
@@ -52,3 +75,16 @@ jobs:
             gh api --method POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -f body="$(cat "$RUNNER_TEMP/owasp-review-comment.md")"
           fi
           exit "$code"
+      - name: Remove the one-shot review-full label after a full review
+        # The review step exits 1 on a mandatory blocker; the label still goes once a review COMPLETED.
+        if: always() && contains(github.event.pull_request.labels.*.name, 'review-full')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # A failed or skipped review keeps the label, so the next push is reviewed in full.
+          if grep -q '"status": "completed"' "$RUNNER_TEMP/owasp-review-comment.md" 2>/dev/null; then
+            # release-intel removes it too; whichever finishes second gets a 404, which is fine.
+            gh api --method DELETE "repos/${REPO}/issues/${PR_NUMBER}/labels/review-full" >/dev/null 2>&1 || true
+          fi

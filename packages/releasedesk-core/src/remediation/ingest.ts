@@ -27,6 +27,8 @@ const ReleaseIntelMachineSchema = z
     filesRead: z.array(z.string()).optional(),
     /** File cut by the diff budget. Counts as not read. */
     filesPartial: z.array(z.string()).optional(),
+    /** review-scope.v1. Incremental reports close nothing. Absent = full. */
+    reviewScope: z.object({ mode: z.enum(["full", "incremental"]), paths: z.array(z.string()) }).passthrough().optional(),
     intel: z
       .object({
         groundedBlockers: z
@@ -113,6 +115,7 @@ export function ingestOwaspReport(report: OwaspReviewReport, prFiles: readonly s
     }
   }
   const readPaths = [...new Set(Object.values(ruleReadPaths).flat())].sort();
+  const incremental = report.reviewScope?.mode === "incremental";
   return {
     findings,
     headSha: report.headSha,
@@ -120,12 +123,14 @@ export function ingestOwaspReport(report: OwaspReviewReport, prFiles: readonly s
       source: "owasp-review",
       filesTotal: report.filesTotal,
       filesSent: assessed ? report.filesSent : 0,
-      readPaths,
+      // An incremental run reads only the new commits and carried files: it closes nothing.
+      readPaths: incremental ? [] : readPaths,
       partialPaths: [],
       checkedRuleIds: assessed ? [...report.selectedControlIds] : [],
-      ruleReadPaths,
+      ruleReadPaths: incremental ? {} : ruleReadPaths,
       complete: false, // OWASP checks selected controls only; it is never whole-diff coverage for every rule.
       tokensUsed: tokensFrom(report.telemetry),
+      ...(incremental ? { scope: "incremental" as const, reviewedPaths: readPaths } : {}),
     },
   };
 }
@@ -146,7 +151,8 @@ export function ingestReleaseIntelReport(report: ReleaseIntelMachineReport, prFi
   }));
   const truncated = report.diffTruncated || report.apiPageCapHit === true;
   const whole = !truncated && report.filesSent === report.filesTotal && report.filesTotal === prFiles.length;
-  const readPaths = report.filesRead ? [...report.filesRead] : whole ? [...prFiles] : [];
+  const incremental = report.reviewScope?.mode === "incremental";
+  const readPaths = report.filesRead ? [...report.filesRead] : whole && !incremental ? [...prFiles] : [];
   return {
     findings,
     headSha: report.headSha,
@@ -154,11 +160,13 @@ export function ingestReleaseIntelReport(report: ReleaseIntelMachineReport, prFi
       source: "release-intel",
       filesTotal: report.filesTotal,
       filesSent: report.filesSent,
-      readPaths: readPaths.sort(),
+      // An incremental run reads only the new commits and carried files: it closes nothing.
+      readPaths: incremental ? [] : readPaths.sort(),
       partialPaths: [...(report.filesPartial ?? [])],
       checkedRuleIds: null,
-      complete: whole,
+      complete: whole && !incremental,
       tokensUsed: tokensFrom(report.intel.telemetry ?? null),
+      ...(incremental ? { scope: "incremental" as const, reviewedPaths: readPaths.sort() } : {}),
     },
   };
 }
@@ -212,6 +220,10 @@ export function ingestPrReviews(input: {
   const gaps: string[] = [];
   for (const p of parts) {
     const c = p.coverage;
+    if (c.scope === "incremental") {
+      gaps.push(`${c.source} reviewed incrementally (${c.reviewedPaths?.length ?? 0} file(s)); it closes nothing this round`);
+      continue;
+    }
     if (c.source === "release-intel" && !c.complete) {
       gaps.push(
         c.readPaths.length > 0

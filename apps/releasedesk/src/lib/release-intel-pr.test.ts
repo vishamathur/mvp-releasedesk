@@ -256,4 +256,51 @@ describe("releaseIntelForPullRequest head commit and telemetry", () => {
     expect(report.filesSent).toBeLessThan(105);
     expect(report.diffTruncated).toBe(true);
   });
+
+  it("on a push reviews only the new commits and carried files, and records the incremental scope", async () => {
+    const prior = "1".repeat(40);
+    const head = "2".repeat(40);
+    let user = "";
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes(`/compare/${prior}...${head}`)) {
+        return githubResponse({ status: "ahead", files: [{ filename: "apps/new.ts", patch: PATCH }] });
+      }
+      if (url.endsWith("/pulls/9")) return githubResponse({ title: "Push", head: { sha: head } });
+      if (url.includes("/pulls/9/files")) {
+        return githubResponse([
+          { filename: "apps/new.ts", patch: PATCH },
+          { filename: "apps/old-untouched.ts", patch: "@@ -0,0 +1 @@\n+untouched-marker\n" },
+          { filename: "apps/open-finding.ts", patch: "@@ -0,0 +1 @@\n+carried-marker\n" },
+        ]);
+      }
+      if (url.includes("api.x.ai")) {
+        user = (JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> }).messages[1]?.content ?? "";
+        return githubResponse({ choices: [{ message: { content: grokContent() } }] });
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    const report = await releaseIntelForPullRequest({
+      fetchImpl,
+      env: {
+        GITHUB_REPOSITORY: "vishamathur/mvp-releasedesk",
+        PR_NUMBER: "9",
+        PR_HEAD_SHA: head,
+        GITHUB_TOKEN: "ghs_test",
+        RELEASEDESK_GROK_API_KEY_LEAD: KEY,
+        PR_EVENT_ACTION: "synchronize",
+        PRIOR_REVIEWED_SHA: prior,
+        REVIEW_CARRY_PATHS: '["apps/open-finding.ts"]',
+      },
+    });
+    expect(report.reviewScope).toMatchObject({
+      mode: "incremental",
+      newCommitPaths: ["apps/new.ts"],
+      carriedPaths: ["apps/open-finding.ts"],
+      notReviewedThisRun: 1,
+    });
+    expect(report.filesSent).toBe(2);
+    expect(user).toContain("carried-marker");
+    expect(user).not.toContain("untouched-marker");
+  });
 });

@@ -85,6 +85,14 @@ export const ReviewerCoverageSchema = z
     ruleReadPaths: z.record(z.string(), z.array(z.string())).optional(),
     complete: z.boolean(),
     tokensUsed: z.number().int().nonnegative().nullable().default(null),
+    /**
+     * review-scope.v1 mode. "incremental" = the reviewer read only the new commits plus
+     * files with open findings; it covers nothing for closure (silence never closes).
+     * Absent on older rounds = full.
+     */
+    scope: z.enum(["full", "incremental"]).optional(),
+    /** Files an incremental reviewer was sent (record only; never used to close). */
+    reviewedPaths: z.array(z.string()).optional(),
   })
   .strict();
 export type ReviewerCoverage = z.infer<typeof ReviewerCoverageSchema>;
@@ -371,6 +379,7 @@ export function recordObservation(ledger: FindingLedger, raw: ReviewObservation)
   }));
   type Reviewer = NonNullable<typeof reviewers>[number];
   const oneCovers = (r: Reviewer, f: LedgerFinding): boolean => {
+    if (r.scope === "incremental") return false; // an incremental review never closes by silence
     if (r.checkedRuleIds !== null && (f.ruleId === undefined || !r.checkedRuleIds.includes(f.ruleId))) return false;
     if (f.path === undefined) return r.complete && r.ruleReadPaths === undefined;
     if (r.partial.has(f.path)) return false;

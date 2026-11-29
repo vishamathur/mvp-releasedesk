@@ -10,9 +10,20 @@ This layer sits beside the existing release-intel review. It does not replace th
 
 ## When it runs
 
-`.github/workflows/owasp-review.yml` runs on every pull request whose base branch is `main`, for `opened`, `synchronize`, and `reopened`, including drafts. There is no filter on the head branch name, labels, or request ids. PID-ER, PID-NC, a Builder cloud agent, and a human-authored pull request all get the same review.
+`.github/workflows/owasp-review.yml` runs on every pull request whose base branch is `main`, for `opened`, `synchronize`, and `reopened` (and `labeled` with `review-full`), including drafts. There is no filter on the head branch name, labels, or request ids. PID-ER, PID-NC, a Builder cloud agent, and a human-authored pull request all get the same review.
 
 The job reads `RELEASEDESK_GROK_API_KEY_SECURITY` when that secret is set. When it is unset, the job reads `RELEASEDESK_GROK_API_KEY_LEAD`. Both are real keys. The report field `keyEnvVar` is the variable name that supplied the key. The value is never written to the comment, the log, or the JSON. Shared `XAI_API_KEY` and `GROK_API_KEY` are not read. When neither exclusive variable is set, the job posts a skipped comment and exits 0. A skipped review is not a pass and is not `auto-proceed`.
+
+### Incremental review (review-scope.v1)
+
+The first review of a pull request (`opened`, `reopened`, or no earlier completed review) reads the full PR diff against `main`, as before. On `synchronize`, the workflow first runs `scripts/prior-review.ts`, which reads only the comments written by `github-actions[bot]` and passes in `PRIOR_REVIEWED_SHA` (the last head a completed review covered) and `REVIEW_CARRY_PATHS` (every file the OWASP or release-intel comment still has a finding on). The review then reads only the new commits (`GET /compare/<prior>...<head>`) for files that are still in the PR, plus the full PR patch of each carried file. The report and comment record `reviewScope` (mode, reason, prior SHA, paths, new-commit paths, carried paths, files not re-read). Release-intel does the same.
+
+- An incremental run **never closes a finding** by not mentioning it. The finding ledger treats an incremental reviewer as having read nothing for closure (`scope: "incremental"`).
+- A force-push or rebase (compare status not `ahead`), 300 or more changed files, a missing prior SHA, or the same head again means a full review, with the reason in `reviewScope.reason`. A GitHub error fails the job visibly.
+- A control that an incremental run did not select keeps its consecutive-FAIL count, so the two-round exception is not reset by a narrow push.
+- Adding the label `review-full` runs one full review on the current head (both workflows) and the workflow removes the label once a review completed. Lead adds it once per remediation round before ingesting the round, so a fixed finding can close.
+- Concurrency is per job and per PR with `cancel-in-progress`: a newer push cancels an older run, and the newer run still covers everything since the last completed review.
+- There is still no filter on drafts, branch names, labels, paths, or request ids. Every pull request to `main` is reviewed.
 
 Each batch call uses a 90 second timeout. A timeout or an HTTP 5xx is retried once after a short wait. A second failure, any other Grok error, or invalid JSON posts a comment with status `failed`, risk `not_assessed`, and outcome `needs-human` (`REVIEW_FAILED`), then the job exits 1. A missing or failed review is never a pass and never `auto-proceed`.
 

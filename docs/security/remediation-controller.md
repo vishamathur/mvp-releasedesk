@@ -77,6 +77,10 @@ Vishal can pause all automatic remediation in Lead's chat ("pause remediation di
 
 `apps/intake-cloudflare/src/worker.mjs` `handoffV1Validate` accepts and checks the optional `remediationRound`, `findingIds`, `commitSha` and `budget` exactly like the core schema (including `remediation_cap_reached`) and leaves them unchanged on a valid message.
 
+## Incremental PR reviews
+
+On a push, the OWASP review and release-intel read only the new commits since the last reviewed head plus files with open findings (`packages/releasedesk-core/src/review-scope.ts`, details in `docs/security/owasp-review.md`). Such a round is ingested with `scope: "incremental"` per reviewer and closes nothing. Before ingesting a remediation round, Lead adds the `review-full` label to the PR and waits for both comments on that head to say "Scope full", so a real fix can close its finding. Budget evidence: PR 67 @54cb6fd sent 56 files and 203,059 OWASP prompt tokens on each of 13 pushes; an incremental run sends only what the push changed.
+
 ## Still open
 
 - `apps/intake/private/lib/intake.php` (the older PHP intake) has its own handoff check and does not know the remediation fields. It only builds intake handoffs.
