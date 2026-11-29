@@ -163,7 +163,8 @@ describe("per-reviewer closing", () => {
 describe("remediation Log entries", () => {
   it("lists opened, closed, reopened ids, trend, tokens vs budget and the stop reason per round", () => {
     const high = { title: "A01", severity: "high" as const, ruleId: "A01", path: "x.ts", source: "security-bot" as const };
-    let ledger = createLedger({ requestId: "REQ-1", batchId: "B1", tokenBudget: 500 });
+    // Budget large enough for one reserved round (remediation-hardening PR: expectedRoundCost 250,000).
+    let ledger = createLedger({ requestId: "REQ-1", batchId: "B1", tokenBudget: 600_000 });
     ledger = recordObservation(ledger, { round: 0, commitSha: "a".repeat(40), findings: [high], coverageComplete: true, tokensUsed: 100 });
     ledger = attachDecision(ledger, decideRemediation({ ledger }));
     ledger = recordObservation(ledger, { round: 1, commitSha: "b".repeat(40), findings: [], coverageComplete: true, tokensUsed: 120 });
@@ -180,7 +181,7 @@ describe("remediation Log entries", () => {
     expect(entries[2]!.stopReasons).toContain("security_regression");
     expect(entries[2]!.tokensTotal).toBe(220);
     expect(entries[2]!.unreportedRounds).toEqual([2]);
-    expect(entries[2]!.tokenBudget).toBe(500);
+    expect(entries[2]!.tokenBudget).toBe(600_000);
     expect(entries[2]!.tokenBudgetSource).toBe("ledger");
     for (const e of entries) expect(RemediationLogEntrySchema.safeParse(e).success).toBe(true);
     expect(remediationLogEntries(ledger, 1)).toHaveLength(1);
