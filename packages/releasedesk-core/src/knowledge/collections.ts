@@ -72,6 +72,30 @@ export const MAX_CHARS_PER_CHUNK = 1200;
 export const MAX_TOTAL_CHARS = 6000;
 export const MAX_QUERY_CHARS = 500;
 
+/**
+ * Resolve the search query from CLI flags. Visitor, FDE, or card free text must come from
+ * `--query-file` (the text is not placed on a process command line). `--query` is only for
+ * typed fields. The two flags are mutually exclusive.
+ */
+export function resolveKnowledgeQuery(input: {
+  queryArg?: string | null;
+  queryFilePath?: string | null;
+  queryFileText?: string | null;
+}): { source: "query-file" | "query"; query: string } {
+  const hasArg = input.queryArg != null;
+  const hasFile = input.queryFilePath != null;
+  if (hasArg && hasFile) throw new CollectionsError("invalid_query_input", "use only one of --query or --query-file");
+  if (hasFile) {
+    const path = input.queryFilePath!.trim();
+    if (!path) throw new CollectionsError("invalid_query_input", "--query-file path is empty");
+    if (input.queryFileText == null) throw new CollectionsError("invalid_query_input", `could not read --query-file ${path}`);
+    return { source: "query-file", query: input.queryFileText };
+  }
+  if (hasArg) return { source: "query", query: input.queryArg! };
+  throw new CollectionsError("invalid_query_input", "--query-file is required for visitor or FDE text; --query is only for typed fields");
+}
+
+
 const COLLECTION_ID = /^collection_[A-Za-z0-9-]{1,80}$/;
 const CUSTOMER_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
