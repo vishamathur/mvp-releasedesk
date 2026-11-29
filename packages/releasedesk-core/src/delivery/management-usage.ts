@@ -7,11 +7,17 @@
  *
  * Team usage is not attributable to one Release Desk request. The result is shown beside the
  * request's own telemetry as a team-wide window figure and is never added into request totals.
- * Off unless RELEASEDESK_XAI_USAGE_RECONCILE=1 and both XAI_MANAGEMENT_API_KEY and XAI_TEAM_ID
+ * Off unless RELEASEDESK_XAI_USAGE_RECONCILE=1 and both RELEASEDESK_XAI_MANAGEMENT_API_KEY_USAGE and XAI_TEAM_ID
  * are set. Any failure returns status "unavailable" and never throws, so completion is not blocked.
  */
 
-import { XAI_MANAGEMENT_API_BASE, XAI_MANAGEMENT_KEY_ENV, XAI_TEAM_ID_ENV } from "../customer-repo/index.js";
+import { XAI_MANAGEMENT_API_BASE, XAI_TEAM_ID_ENV } from "../customer-repo/index.js";
+
+/**
+ * Dedicated Release Desk management key for usage reads only. The shared XAI_MANAGEMENT_API_KEY
+ * (key minting in create-customer-repo) is never read here.
+ */
+export const USAGE_MANAGEMENT_KEY_ENV = "RELEASEDESK_XAI_MANAGEMENT_API_KEY_USAGE";
 
 export const XAI_USAGE_RECONCILE_FLAG = "RELEASEDESK_XAI_USAGE_RECONCILE";
 /** Optional: "<apiKeyId>=<role>,<apiKeyId>=<role>" so team usage can be split by Release Desk role key. Key ids, not keys. */
@@ -153,10 +159,10 @@ export async function fetchManagementUsage(input: {
   if (env[XAI_USAGE_RECONCILE_FLAG]?.trim() !== "1") {
     return { status: "disabled", reason: `${XAI_USAGE_RECONCILE_FLAG} is not 1` };
   }
-  const key = env[XAI_MANAGEMENT_KEY_ENV]?.trim();
+  const key = env[USAGE_MANAGEMENT_KEY_ENV]?.trim();
   const teamId = env[XAI_TEAM_ID_ENV]?.trim();
   if (!key || !teamId) {
-    return { status: "not-configured", reason: `${XAI_MANAGEMENT_KEY_ENV} or ${XAI_TEAM_ID_ENV} is not set` };
+    return { status: "not-configured", reason: `${USAGE_MANAGEMENT_KEY_ENV} or ${XAI_TEAM_ID_ENV} is not set` };
   }
   let request: ReturnType<typeof buildManagementUsageRequest>;
   try {

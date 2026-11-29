@@ -149,11 +149,12 @@ describe("xAI Management API usage", () => {
     const fetchImpl = vi.fn();
     expect((await fetchManagementUsage({ startIso: "2026-11-28T10:00:00Z", endIso: "2026-11-28T11:00:00Z", env: {}, fetchImpl })).status).toBe("disabled");
     expect((await fetchManagementUsage({ startIso: "2026-11-28T10:00:00Z", endIso: "2026-11-28T11:00:00Z", env: { RELEASEDESK_XAI_USAGE_RECONCILE: "1" }, fetchImpl })).status).toBe("not-configured");
+    expect((await fetchManagementUsage({ startIso: "2026-11-28T10:00:00Z", endIso: "2026-11-28T11:00:00Z", env: { RELEASEDESK_XAI_USAGE_RECONCILE: "1", XAI_MANAGEMENT_API_KEY: "shared", XAI_TEAM_ID: "t" }, fetchImpl })).status).toBe("not-configured");
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("parses a recorded response and never throws on failure", async () => {
-    const env = { RELEASEDESK_XAI_USAGE_RECONCILE: "1", XAI_MANAGEMENT_API_KEY: "k", XAI_TEAM_ID: "team-1", RELEASEDESK_XAI_KEY_ROLES: "key-a=owasp-review" };
+    const env = { RELEASEDESK_XAI_USAGE_RECONCILE: "1", RELEASEDESK_XAI_MANAGEMENT_API_KEY_USAGE: "k", XAI_TEAM_ID: "team-1", RELEASEDESK_XAI_KEY_ROLES: "key-a=owasp-review" };
     const recorded = {
       timeSeries: [
         { group: ["Prompt text tokens", "API grok-4.3", "key-a"], dataPoints: [{ values: [1000, 0.00125] }, { values: [500, 0.000625] }] },
@@ -184,7 +185,7 @@ describe("loadDeliveryReport", () => {
     writeFileSync(path.join(logDir, `${REQ}.jsonl`), t.timeline.map((l) => JSON.stringify(l)).join("\n"));
     writeFileSync(path.join(dataDir, `usage-${REQ}.jsonl`), `${JSON.stringify(rec({ responseId: "r9" }))}\n`);
     writeFileSync(path.join(dataDir, `meta-${REQ}.json`), JSON.stringify({ customer: "Acme Bank" }));
-    const env = { RELEASEDESK_XAI_USAGE_RECONCILE: "1", XAI_MANAGEMENT_API_KEY: "k", XAI_TEAM_ID: "t" };
+    const env = { RELEASEDESK_XAI_USAGE_RECONCILE: "1", RELEASEDESK_XAI_MANAGEMENT_API_KEY_USAGE: "k", XAI_TEAM_ID: "t" };
     const result = await loadDeliveryReport({ requestId: REQ, logDir, dataDir, processes: [], env, fetchImpl: (async () => { throw new Error("down"); }) as typeof fetch });
     expect(result.ok).toBe(true);
     if (!result.ok) return;

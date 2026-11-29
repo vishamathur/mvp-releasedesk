@@ -8,7 +8,7 @@ Lead's report at the end of every PID-ER or PID-NC request. Code builds it from 
 | `RELEASEDESK_LOG_DIR` | unset | Release Desk Log JSONL folder (already used by `/handoff`) |
 | `RELEASEDESK_REPORT_DATA_DIR` | unset | `ledger-<id>.json` (remediation-ledger.v1), `acceptance-<id>.json` (acceptance v1 report), `usage-<id>.jsonl` (delivery-usage.v1), optional `meta-<id>.json` `{customer, application}`. Reports are written here |
 | `RELEASEDESK_XAI_USAGE_RECONCILE` | off | `1` queries the xAI Management API usage endpoint for the request window |
-| `XAI_MANAGEMENT_API_KEY`, `XAI_TEAM_ID` | unset | Server-side only. Needed only for reconciliation |
+| `RELEASEDESK_XAI_MANAGEMENT_API_KEY_USAGE`, `XAI_TEAM_ID` | unset | Dedicated server-side management key for usage reads (never the shared `XAI_MANAGEMENT_API_KEY` used to mint keys). Needed only for reconciliation |
 | `RELEASEDESK_XAI_KEY_ROLES` | unset | Optional `<apiKeyId>=<role>,…` map so team usage can be split by role key (key ids, never keys) |
 
 ## Fields
