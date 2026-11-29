@@ -72,6 +72,16 @@
       "createdAt": "2026-11-22T00:00:00.000Z",
       "lastError": null,
       "status": "created_in_grok_bot_app"
+    },
+    {
+      "definitionId": "fde",
+      "host": "grok-bot-app",
+      "grokBotAppAgentId": "6aadebc2-e5fa-4a9d-a36b-b4292129921e",
+      "grokBotAppName": "FDE",
+      "liveBotId": null,
+      "createdAt": "2026-11-29T16:52:34Z",
+      "lastError": null,
+      "status": "created_in_grok_bot_app"
     }
   ]
 }

@@ -38,13 +38,14 @@
       "name": "Intake",
       "owner": "lead",
       "consulting": [
-        "change-analyst"
+        "fde"
       ],
       "humanApprover": null,
       "artifacts": [
         "intake card",
         "request thread",
-        "pid state record"
+        "pid state record",
+        "requirements baseline (FDE, fde-requirements.v1, sha256 + revision)"
       ],
       "sla": "Acknowledge in Lead's chat within 1 business day",
       "autoApprove": false
@@ -67,13 +68,10 @@
       "id": "discovery",
       "name": "Discovery",
       "owner": "change-analyst",
-      "consulting": [
-        "standards",
-        "security"
-      ],
+      "consulting": [],
       "humanApprover": null,
       "artifacts": [
-        "discovery notes"
+        "discovery notes (refinement of the FDE requirements baseline)"
       ],
       "sla": "10 business days",
       "autoApprove": false
@@ -82,9 +80,7 @@
       "id": "scope",
       "name": "Scope",
       "owner": "change-analyst",
-      "consulting": [
-        "standards"
-      ],
+      "consulting": [],
       "humanApprover": null,
       "artifacts": [
         "scope statement"

@@ -58,8 +58,9 @@ describe("grok-bots registry", () => {
       "security",
       "builder",
       "log",
+      "fde",
     ]);
-    for (const entry of registry.entries) {
+    for (const entry of registry.entries.filter((e) => e.definitionId !== "fde")) {
       const expected = APP_AGENTS[entry.definitionId as keyof typeof APP_AGENTS];
       expect(entry.host).toBe("grok-bot-app");
       expect(entry.status).toBe("created_in_grok_bot_app");
@@ -73,6 +74,16 @@ describe("grok-bots registry", () => {
       expect(view.liveBotId).toBeNull();
       expect(view.host).toBe("grok-bot-app");
     }
+  });
+
+  it("lists the FDE as created in the Grok Bot app with its app agent id", async () => {
+    const registry = await loadGrokBotRegistry(workspaceRoot);
+    const fde = registry.entries.find((e) => e.definitionId === "fde");
+    expect(fde?.status).toBe("created_in_grok_bot_app");
+    expect(fde?.host).toBe("grok-bot-app");
+    expect(fde?.grokBotAppAgentId).toBe("6aadebc2-e5fa-4a9d-a36b-b4292129921e");
+    expect(fde?.liveBotId).toBeNull();
+    expect(grokBotProvisionView(fde).created).toBe(true);
   });
 
   it("rejects storing a Grok Bot app agent id as liveBotId", () => {

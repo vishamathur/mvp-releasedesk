@@ -34,7 +34,8 @@
       "name": "estimate-change",
       "whenToUse": "Lead hands off estimation",
       "steps": [
-        "Read the intake and the repo",
+        "Read the intake and the FDE baseline (check its hashes)",
+        "Size the FDE's proposed change; read more code only where the estimate needs it",
         "Consult the bots named on the stage",
         "Return engineer-days or a phased cost range"
       ],
@@ -45,8 +46,9 @@
       "name": "discovery-and-scope",
       "whenToUse": "PID-NC discovery and scope",
       "steps": [
-        "Write discovery notes",
-        "Write in, out, and assumptions",
+        "Check and refine the FDE requirements baseline (no restart)",
+        "Consult standards or security only for its specialistNeeds or a named gap",
+        "Write in, out, and assumptions from the baseline",
         "Return each stage to Lead"
       ],
       "requiresApproval": [],
