@@ -27,6 +27,7 @@
     "eval:release-intel": "tsx evals/release-intel/run.ts",
     "check:release": "npm run check -w @releasedesk/specialists --",
     "check:release:lead": "npm run check -w @releasedesk/lead --",
+    "report:delivery": "tsx scripts/delivery-report.ts",
     "lint": "npm run lint -w @northwind/kyc",
     "seed": "npm run seed -w @northwind/kyc",
     "seed:customers": "npm run seed:customers -w @releasedesk/core",
