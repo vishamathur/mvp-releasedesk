@@ -28,6 +28,10 @@ const STATE_WRITE_KEYS = ["pidState", "writesPidState", "statePatch"] as const;
 /** Public card reference copied onto an intake-request. */
 export const INTAKE_ARTIFACT = /^intake:[^@\s]+@\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
+/** FDE requirements baseline reference: memory:pid.requirements.<requestId>.r<revision>. */
+export const REQUIREMENTS_REF = /^memory:pid\.requirements\.(REQ-[A-Za-z0-9-]+)\.r([1-9]\d*)$/;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
 /** Remediation Controller hard ceiling (remediation-policy.v1). */
 export const MAX_REMEDIATION_ROUND = 3;
 
@@ -90,6 +94,13 @@ export const HandoffMessageSchema = z
     commitSha: z.string().regex(/^[0-9a-f]{7,40}$/i).optional(),
     /** Remediation budget snapshot from the ledger. Optional. */
     budget: HandoffBudgetSchema.optional(),
+    /** FDE requirements baseline (fde-requirements.v1) this message relies on. Optional; all four or none. */
+    requirementsRef: z.string().regex(REQUIREMENTS_REF).optional(),
+    /** sha256 of the canonical requirements document revision. */
+    requirementsSha256: z.string().regex(SHA256_HEX).optional(),
+    requirementsRevision: z.number().int().min(1).optional(),
+    /** sha256 of the buildable scope (requirements + acceptance criteria + proposal). Builder is bound to it. */
+    scopeSha256: z.string().regex(SHA256_HEX).optional(),
   })
   .strict();
 
@@ -112,7 +123,8 @@ export type HandoffCode =
   | "decided_by_must_be_human"
   | "wrong_gate"
   | "stalled"
-  | "remediation_cap_reached";
+  | "remediation_cap_reached"
+  | "fde_only_with_lead";
 
 export type ValidationResult =
   | { ok: true; message: HandoffMessage }
@@ -336,6 +348,39 @@ export function validateHandoffMessage(
     errors.push("A remediate handoff starts at remediationRound 1. Round 0 is the baseline assessment.");
   }
 
+  const requirementsFields = [
+    message.requirementsRef,
+    message.requirementsSha256,
+    message.requirementsRevision,
+    message.scopeSha256,
+  ];
+  const requirementsCount = requirementsFields.filter((value) => value !== undefined).length;
+  if (requirementsCount > 0) {
+    if (requirementsCount < requirementsFields.length) {
+      errors.push("requirementsRef, requirementsSha256, requirementsRevision and scopeSha256 travel together");
+    }
+    if (!["stage-handoff", "stage-return", "build-result", "consult"].includes(message.kind)) {
+      errors.push("requirements fields belong on stage-handoff, stage-return, build-result or consult");
+    }
+    const ref = message.requirementsRef ? REQUIREMENTS_REF.exec(message.requirementsRef) : null;
+    if (ref && ref[1] !== message.requestId) {
+      errors.push(`requirementsRef names ${ref[1]}, not ${message.requestId}`);
+    }
+    if (ref && message.requirementsRevision !== undefined && Number(ref[2]) !== message.requirementsRevision) {
+      errors.push(`requirementsRef is revision ${ref[2]} but requirementsRevision is ${message.requirementsRevision}`);
+    }
+  }
+
+  // FDE: Lead consults it; it answers Lead. It never hands off, returns a stage, or talks to anyone else.
+  if (message.from === "fde" || message.to === "fde") {
+    const leadAsks = message.from === "lead" && message.to === "fde" && message.kind === "consult" && message.action === "consult";
+    const fdeAnswers = message.from === "fde" && message.to === "lead" && message.kind === "consult" && message.action === "return";
+    if (!leadAsks && !fdeAnswers) {
+      setCode("fde_only_with_lead");
+      errors.push("FDE takes a consult from Lead and answers Lead with a consult return. Nothing else.");
+    }
+  }
+
   if (message.kind === "stage-handoff" && process) {
     const stage = process.stages.find((item) => item.id === message.stage);
     if (stage && message.action !== "block" && message.to !== stage.owner) {
@@ -361,6 +406,8 @@ export function teammateLabel(id: TeammateId): string {
       return "Security";
     case "builder":
       return "Builder";
+    case "fde":
+      return "FDE";
     default:
       return id;
   }

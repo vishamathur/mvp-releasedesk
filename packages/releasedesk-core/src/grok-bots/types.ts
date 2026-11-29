@@ -58,6 +58,9 @@ export const GrokBotCatalogSchema = z.object({
   stack: z.string(),
   preserveIterationGate: z.literal("red_team|security"),
   bots: z.array(z.string().min(1)).min(1),
+  /** Grok Bot app teammates with no specialist runner or API key (intake, log, fde). Not loaded as definitions. */
+  appOnlyBots: z.array(z.string().min(1)).optional(),
+  appOnlyNote: z.string().optional(),
 });
 
 /**

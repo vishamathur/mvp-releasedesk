@@ -22,3 +22,7 @@ packages/releasedesk-core/data/customers.json
 *.tsbuildinfo
 apps/intake/private/intake-config.php
 apps/intake/private/data/
+
+# Python bytecode
+__pycache__/
+*.pyc

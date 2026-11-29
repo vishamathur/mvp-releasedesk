@@ -16,7 +16,7 @@ Two-week sprint. Planning is every other Monday at 09:00 America/New_York. The r
 
 | Stage | Owner | Consulting | Human approver | SLA | Artifact |
 | --- | --- | --- | --- | --- | --- |
-| Intake | Lead | Change Analyst | | 4 business hours | Intake card, thread, PID state |
+| Intake | Lead | FDE (once: requirements baseline, `docs/bots/fde.md`) | | 4 business hours | Intake card, thread, PID state, FDE requirements baseline (sha256 + revision) |
 | Estimation | Change Analyst | Standards | | 2 business days, before planning lock | Engineer-days and sprint fit |
 | Finance approval | Change Analyst | | Finance partner | 2 business days | Sprint-envelope decision |
 | Security and compliance | Security | Standards, Change Analyst | Security officer or AI red-team lead | 3 business days | Findings, deviations, sign-off request |

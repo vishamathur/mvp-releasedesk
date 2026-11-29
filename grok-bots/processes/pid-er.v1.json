@@ -38,13 +38,14 @@
       "name": "Intake",
       "owner": "lead",
       "consulting": [
-        "change-analyst"
+        "fde"
       ],
       "humanApprover": null,
       "artifacts": [
         "intake card",
         "request thread",
-        "pid state record"
+        "pid state record",
+        "requirements baseline (FDE, fde-requirements.v1, sha256 + revision)"
       ],
       "sla": "Acknowledge in Lead's chat within 4 business hours",
       "autoApprove": false

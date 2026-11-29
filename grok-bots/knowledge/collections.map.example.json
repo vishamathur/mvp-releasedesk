@@ -1,0 +1,7 @@
+{
+  "schema": "releasedesk-collections-map.v1",
+  "org": { "collectionId": "collection_00000000-0000-4000-8000-000000000000" },
+  "customers": {
+    "example-customer": { "collectionId": "collection_00000000-0000-4000-8000-000000000001" }
+  }
+}
