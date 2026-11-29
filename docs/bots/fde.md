@@ -1,5 +1,7 @@
 # FDE: the requirements baseline at intake
 
+The live site still posts to Intake's webhook. A repo-local FDE conversation endpoint (step 1 of a later cutover, not deployed, not a live front door) is documented in [fde-conversation-endpoint.md](./fde-conversation-endpoint.md).
+
 FDE (forward-deployed engineer) is a Grok Bot app teammate. Lead consults it **once per request**, right after Intake's verification, and it returns one versioned, hashed requirements document (`fde-requirements.v1`). It owns no PID stage, no gate and no money decision, and it talks to Lead only.
 
 | | |
@@ -7,7 +9,7 @@ FDE (forward-deployed engineer) is a Grok Bot app teammate. Lead consults it **o
 | Persona | `grok-bots/personas/fde.persona.md` (onboarding: `fde.onboarding.md`) |
 | Skills | `grok-bots/bots/fde/skills/` (`gather-requirements`, `read-code-scoped`, `customer-requirements-doc`, `validate-handoff`) |
 | Lead side | `grok-bots/bots/lead/skills/request-requirements.md` |
-| Code | `packages/releasedesk-core/src/requirements/` (schema, hashes, customer-doc handling), CLI `npm run fde:requirements` |
+| Code | `packages/releasedesk-core/src/requirements/` (schema, hashes, customer-doc and customer-conversation handling), CLI `npm run fde:requirements`, `npm run fde:conversation` |
 | Registry | `definitionId` `fde`, `status` `created_in_grok_bot_app`, `grokBotAppAgentId` `6aadebc2-e5fa-4a9d-a36b-b4292129921e` |
 
 ## Why it exists, and what it replaces

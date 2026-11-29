@@ -38,3 +38,26 @@ export {
   type RequirementsHandoffFields,
   type RequirementsValidation,
 } from "./document.js";
+
+export {
+  CUSTOMER_CONVERSATION_SCHEMA,
+  CUSTOMER_CONVERSATION_MAX_BYTES,
+  CUSTOMER_CONVERSATION_ROLES,
+  ConversationError,
+  conversationBindingSha256,
+  looksLikeHandoffMessage,
+  ingestCustomerConversation,
+  renderConversationAsData,
+  renderConversationQueryFile,
+  writeConversationFiles,
+  commitRequirementsRevision,
+  routeFdeConversationEndpoint,
+  encodeJsonBody,
+  type CustomerConversationRole,
+  type ConversationErrorCode,
+  type ConversationMessage,
+  type CustomerConversationPayload,
+  type CustomerConversation,
+  type IngestResult,
+  type CommitResult,
+} from "./conversation.js";
