@@ -80,10 +80,16 @@ export function buildSecurityObservation(
 
   const findings: ObservedFinding[] = [];
   let coverageComplete = true;
+  let incremental = false;
   const coveredPaths: string[] = [];
   for (const task of security) {
     const out = task.output ?? {};
     if (out.coverageComplete === false) coverageComplete = false;
+    if (out.scope === "incremental") incremental = true;
+    const reviewScope = out.reviewScope;
+    if (reviewScope && typeof reviewScope === "object" && (reviewScope as { mode?: unknown }).mode === "incremental") {
+      incremental = true;
+    }
     coveredPaths.push(...stringArray(out.coveredPaths));
     const raw = Array.isArray(out.findings) ? out.findings : [];
     for (const item of raw) {
@@ -110,7 +116,17 @@ export function buildSecurityObservation(
   const tokensUsed = tokenValues.length > 0 ? tokenValues.reduce((a, b) => a + b, 0) : null;
 
   return {
-    observation: { round, commitSha, findings, changedPaths, coveredPaths, coverageComplete, tokensUsed },
+    observation: {
+      round,
+      commitSha,
+      findings,
+      changedPaths,
+      coveredPaths,
+      coverageComplete,
+      tokensUsed,
+      // An incremental Security result closes nothing, even if it also claims full coverage.
+      ...(incremental ? { scope: "incremental" as const } : {}),
+    },
   };
 }
 

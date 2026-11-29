@@ -6,6 +6,7 @@
 import { OWASP_BUILDER_DISPUTE_OPEN, OWASP_REVIEW_HEADING, parseOwaspReviewComment } from "./comment.js";
 import { failedOwaspReview, redactSensitive, runOwaspReview } from "./review.js";
 import type { BuilderDispute, DiffFile, OwaspReviewReport } from "./types.js";
+import { resolveReviewScope } from "../review-scope.js";
 
 export const OWASP_MANUAL_REVIEW_LABEL = "security-manual-review";
 export const GITHUB_FILES_PAGE_SIZE = 100;
@@ -98,6 +99,23 @@ export function extractPriorReview(bodies: readonly string[]): {
     return { headSha: parsed.report.headSha, failureRounds: parsed.report.failureRounds };
   }
   return { headSha: null, failureRounds: {} };
+}
+
+/**
+ * Attach the scope. On an incremental run a control that was not selected keeps its
+ * earlier consecutive-FAIL count, so the 2-round exception is not reset by a narrow push.
+ */
+export function withScope(
+  report: OwaspReviewReport,
+  scope: NonNullable<OwaspReviewReport["reviewScope"]>,
+  priorFailureRounds: Readonly<Record<string, number>>,
+): OwaspReviewReport {
+  if (scope.mode !== "incremental" || report.status !== "completed") return { ...report, reviewScope: scope };
+  const kept: Record<string, number> = {};
+  for (const [id, rounds] of Object.entries(priorFailureRounds)) {
+    if (!report.selectedControlIds.includes(id as OwaspReviewReport["selectedControlIds"][number])) kept[id] = rounds;
+  }
+  return { ...report, failureRounds: { ...kept, ...report.failureRounds }, reviewScope: scope };
 }
 
 async function readJson(res: Response): Promise<unknown> {
@@ -223,14 +241,24 @@ export async function owaspReviewForPullRequest(opts?: {
     }
 
     const prior = extractPriorReview(comments);
-    return await runOwaspReview(
+    // Incremental review: on a push, only the new commits plus files with open findings (review-scope.ts).
+    const scoped = await resolveReviewScope({
+      env,
+      fetchImpl,
+      repository,
+      token,
+      headSha,
+      prFiles: files,
+      userAgent: "releasedesk-owasp-review",
+    });
+    const report = await runOwaspReview(
       {
         repository,
         pullRequest,
         headSha,
         priorHeadSha: prior.headSha,
         title: pull.title?.trim() || env.PR_TITLE?.trim() || "pull request",
-        files,
+        files: scoped.files,
         manualReview: manual.requested,
         manualReviewReason: manual.reason,
         builderDisputes: extractBuilderDisputes(comments),
@@ -239,6 +267,7 @@ export async function owaspReviewForPullRequest(opts?: {
       },
       { fetchImpl, env },
     );
+    return withScope(report, scoped.scope, prior.failureRounds);
   } catch (err) {
     const message = err instanceof Error ? err.message : "GitHub request failed";
     return failedOwaspReview({

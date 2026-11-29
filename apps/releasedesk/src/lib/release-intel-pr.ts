@@ -1,4 +1,4 @@
-import { GROK_API_KEY_ENV, MissingCredentialError, resolveAgentGrokApiKey } from "@releasedesk/core";
+import { GROK_API_KEY_ENV, MissingCredentialError, resolveAgentGrokApiKey, resolveReviewScope, type ReviewScope } from "@releasedesk/core";
 import {
   runGrokReleaseIntel,
   type GrokReleaseIntelResult,
@@ -34,6 +34,8 @@ export type ReleaseIntelPrReport = {
   pullRequest: number | null;
   title: string;
   changedPaths: string[];
+  /** Full PR diff, or incremental (new commits since the last reviewed head plus files with open findings). */
+  reviewScope?: ReviewScope;
   intel: GrokReleaseIntelResult;
 };
 
@@ -86,8 +88,21 @@ export async function releaseIntelForPullRequest(opts?: {
     apiPageCapHit = listed.apiPageCapHit;
   }
 
+  // Incremental review on a push: only the new commits plus files with open findings (core review-scope).
+  const scoped = pullRequest
+    ? await resolveReviewScope({
+        env,
+        fetchImpl,
+        repository,
+        token: token!,
+        headSha,
+        prFiles: files,
+        userAgent: "releasedesk-release-intel",
+      })
+    : null;
+  const reviewFiles = scoped ? scoped.files : files;
   const tokenBudget = resolveDiffTokenBudget(env);
-  const diff = selectDiffWithinBudget(files, tokenBudget);
+  const diff = selectDiffWithinBudget(reviewFiles, tokenBudget);
   const intel = await runGrokReleaseIntel(
     {
       repository,
@@ -118,6 +133,17 @@ export async function releaseIntelForPullRequest(opts?: {
     pullRequest,
     title,
     changedPaths: files.map((file) => file.path),
+    reviewScope: scoped?.scope ?? {
+      schema: "review-scope.v1",
+      mode: "full",
+      reason: "no pull request number",
+      priorReviewedSha: null,
+      headSha,
+      paths: files.map((file) => file.path),
+      newCommitPaths: [],
+      carriedPaths: [],
+      notReviewedThisRun: 0,
+    },
     intel,
   };
 }
