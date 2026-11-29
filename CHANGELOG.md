@@ -4,6 +4,9 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+- KYC and Release Desk dev servers render with Tailwind 4's PostCSS plugin, and the dev server accepts a browser on 127.0.0.1.
+
 ### Security
 - Public intake: purpose-separated HMAC keys, failed-auth-only envelope throttling, 24 h retention with a scheduled purge, contact email kept out of the Lead envelope, fixed public 503s, status token only in a POST body, and a typed extract that leaves free text quarantined (SEC-INTAKE-20261128 F1, F3–F12).
 - Site assistant: IPv6 /64 and daily cap, a separate chat key with no fallback, draft validation, injection logging, client assistant turns dropped, a server-derived abuse id, wider redaction, and an in-widget AI disclosure (G1–G7).
