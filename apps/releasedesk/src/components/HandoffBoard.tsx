@@ -177,6 +177,9 @@ export function HandoffBoard() {
               {trace.requestId} · {trace.pid} {trace.pidVersion}
             </h2>
             <p className="text-sm text-rd-forest/70">Current stage: {trace.currentStage ?? "none yet"}</p>
+            <a href={`/delivery/${trace.requestId}`} className="text-sm text-rd-forest underline underline-offset-4">
+              Delivery report
+            </a>
           </div>
           <div className="grid gap-3 lg:grid-cols-7">
             {LANES.map((lane) => (

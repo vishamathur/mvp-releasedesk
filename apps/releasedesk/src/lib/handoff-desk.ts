@@ -47,7 +47,7 @@ export type HandoffList = {
   processes: ProcessDefinition[];
 };
 
-function processes(): ProcessDefinition[] {
+export function processes(): ProcessDefinition[] {
   return loadProcessDefinitionsSync(workspaceRoot());
 }
 
