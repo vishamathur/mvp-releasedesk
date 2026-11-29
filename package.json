@@ -27,6 +27,8 @@
     "eval:release-intel": "tsx evals/release-intel/run.ts",
     "check:release": "npm run check -w @releasedesk/specialists --",
     "check:release:lead": "npm run check -w @releasedesk/lead --",
+    "grok:estimate": "tsx scripts/grok-function-calling.ts estimate",
+    "grok:release-evidence": "tsx scripts/grok-function-calling.ts release-evidence",
     "lint": "npm run lint -w @northwind/kyc",
     "seed": "npm run seed -w @northwind/kyc",
     "seed:customers": "npm run seed:customers -w @releasedesk/core",

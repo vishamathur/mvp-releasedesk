@@ -1,2 +1,3 @@
 Skill: estimate-change
 Read the intake summary and the repo (GitHub read). ER: engineer-days, sprint fit against the next planning lock (every other Monday 09:00 America/New_York), cited paths. NC: phased cost range per phase. Consult per the persona, wait for replies, save pid.slice.change-analyst.estimation.<id>, stage-return.
+Optional (only when RELEASEDESK_RESPONSES_API=1): `npm run grok:estimate -- --request <id> --pid <PID> --requirements <approved FDE baseline file> [--urgency …] [--budget …]`. Copy its engine estimate and recommendation exactly; its interpretation is advice. It never approves: you still raise finance-approval. Off or failed = use finance-estimate as before.

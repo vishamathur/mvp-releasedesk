@@ -83,15 +83,21 @@ export function billedUsdFromTicks(ticks: number): number {
   return ticks / USD_TICKS_PER_DOLLAR;
 }
 
-/** Read the OpenAI-compatible `usage` object. Missing fields stay null. */
+/**
+ * Read the OpenAI-compatible `usage` object. Missing fields stay null.
+ * Responses API usage (`input_tokens`, `output_tokens`, `output_tokens_details.reasoning_tokens`)
+ * is read when the Chat Completions fields are absent.
+ */
 export function readGrokUsage(body: unknown): GrokUsage {
   const usage = (body as { usage?: Record<string, unknown> } | null | undefined)?.usage;
   const details = (usage as { completion_tokens_details?: Record<string, unknown> } | undefined)
     ?.completion_tokens_details;
+  const outputDetails = (usage as { output_tokens_details?: Record<string, unknown> } | undefined)
+    ?.output_tokens_details;
   return {
-    promptTokens: intOrNull(usage?.prompt_tokens),
-    completionTokens: intOrNull(usage?.completion_tokens),
-    reasoningTokens: intOrNull(details?.reasoning_tokens),
+    promptTokens: intOrNull(usage?.prompt_tokens) ?? intOrNull(usage?.input_tokens),
+    completionTokens: intOrNull(usage?.completion_tokens) ?? intOrNull(usage?.output_tokens),
+    reasoningTokens: intOrNull(details?.reasoning_tokens) ?? intOrNull(outputDetails?.reasoning_tokens),
     totalTokens: intOrNull(usage?.total_tokens),
     cachedPromptTokens: readCachedPromptTokens(usage),
     costInUsdTicks: intOrNull(usage?.cost_in_usd_ticks),
