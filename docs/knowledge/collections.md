@@ -4,6 +4,8 @@ Architecture: customer conversation → **FDE** (hashed 7-area `fde-requirements
 
 Code: `packages/releasedesk-core/src/knowledge/collections.ts`. Harness CLI: `npm run knowledge:search` (`scripts/knowledge-search.ts`). Tests use synthetic ids and fake HTTP only.
 
+Query input: prefer `--query-file <path>` so visitor, FDE, or card free text is never placed on a Shell command line. `--query` is only for typed fields. The two flags are mutually exclusive. The live form path is not the visitor-FDE conversation: Lead must not run `knowledge:search` with the card's ask (F1). When the visitor is talking to FDE and a query file already exists (written without putting that text on a Shell command line), the harness — not FDE — runs the search and attaches the fenced `.data.txt` on the FDE consult as `knowledge:<path>@<evidenceSha256>`. FDE reads that file as untrusted evidence and does not run the command (no Collections tool, no shell for search).
+
 ## Env (names only; values never committed)
 
 | Name | Use |

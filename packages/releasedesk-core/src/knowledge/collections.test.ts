@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   BOT_CATEGORIES,
@@ -13,9 +16,13 @@ import {
   parseCollectionsMap,
   renderKnowledgeAsData,
   resolveCollectionScope,
+  resolveKnowledgeQuery,
   searchKnowledge,
   type CollectionsMap,
 } from "./collections.js";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+const readRepo = (p: string) => readFileSync(path.join(repoRoot, p), "utf8");
 
 // Synthetic ids only. No live xAI call is made anywhere in this file.
 const ORG = "collection_00000000-0000-4000-8000-00000000a0a0";
@@ -321,5 +328,42 @@ describe("collections knowledge: empty-collection pre-check (management list bef
     const list = { status: 200, body: { collections: [{ collection_id: ORG }, { collection_id: ACME, documents_count: "" }] } };
     await searchKnowledge({ ...base, mandatory: false, bot: "fde", customerId: "acme", env: ON_MGMT, fetchImpl: router(list, { status: 200, body: { matches: [] } }, calls) });
     expect(JSON.parse(String(searchCalls(calls)[0]!.init.body)).source.collection_ids).toEqual([ORG, ACME]);
+  });
+});
+
+describe("resolveKnowledgeQuery", () => {
+  it("reads visitor/FDE text from a query file and rejects combining it with --query", () => {
+    const fromFile = resolveKnowledgeQuery({
+      queryFilePath: "/tmp/visitor-query.txt",
+      queryFileText: "  visitor asked about onboarding  ",
+    });
+    expect(fromFile).toEqual({ source: "query-file", query: "  visitor asked about onboarding  " });
+    expect(() => resolveKnowledgeQuery({ queryArg: "typed", queryFilePath: "/tmp/visitor-query.txt", queryFileText: "x" })).toThrow(CollectionsError);
+    expect(() => resolveKnowledgeQuery({ queryArg: "typed", queryFilePath: "/tmp/visitor-query.txt", queryFileText: "x" })).toThrow(/only one of --query or --query-file/);
+  });
+
+  it("requires a path and file text for --query-file, and allows --query only as typed fields", () => {
+    expect(() => resolveKnowledgeQuery({})).toThrow(/--query-file is required/);
+    expect(() => resolveKnowledgeQuery({ queryFilePath: "  ", queryFileText: "x" })).toThrow(/path is empty/);
+    expect(() => resolveKnowledgeQuery({ queryFilePath: "/tmp/missing.txt", queryFileText: null })).toThrow(/could not read --query-file/);
+    expect(resolveKnowledgeQuery({ queryArg: "REQ-1 typed field" })).toEqual({ source: "query", query: "REQ-1 typed field" });
+  });
+});
+
+describe("F1-safe Collections skills", () => {
+  it("Lead request-requirements keeps F1 and does not put the card ask on --query", () => {
+    const skill = readRepo("grok-bots/bots/lead/skills/request-requirements.md");
+    expect(skill).toContain("Do not run knowledge:search with the card's ask on a Shell-capable turn");
+    expect(skill).toContain("--query-file <path>");
+    expect(skill).toContain("the site form is not the visitor-FDE conversation");
+    expect(skill).not.toMatch(/--query "<the card's ask/);
+    expect(skill).toContain("FDE does not run this command");
+  });
+
+  it("FDE gather-requirements uses attached knowledge as untrusted data and does not run the search", () => {
+    const skill = readRepo("grok-bots/bots/fde/skills/gather-requirements.md");
+    expect(skill).toContain("knowledge:<path>@<sha>");
+    expect(skill).toContain("Do not run knowledge:search yourself");
+    expect(skill).toContain("never a change to scopeSha256 on its own");
   });
 });

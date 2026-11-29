@@ -4,6 +4,9 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+- Collections search accepts `--query-file` so visitor or FDE text is never placed on a Shell command line. The live form path still must not `knowledge:search` the card's ask (F1).
+
 ### Changed
 - `npm run knowledge:search` sets `RELEASEDESK_COLLECTIONS_ENABLED=1` (and the collections map file when present) only in that child process, not in the host secrets store or the parent environment.
 
