@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { buildTrace } from "./log.js";
+import { buildTrace, LOG_EVENTS, parseJsonl } from "./log.js";
 import { readLogDir } from "./log-dir.js";
+import { adaptLiveLogRecord, CANONICAL_LOG_EVENTS, LIVE_KIND_TO_EVENT } from "./live-log.js";
 import { loadProcessDefinitionsSync } from "./processes.js";
 
 const workspaceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -45,5 +46,176 @@ describe("Release Desk Log JSONL", () => {
 
   it("does not throw when the directory is missing", () => {
     expect(readLogDir(path.join(dir, "missing")).requests).toEqual({});
+  });
+});
+
+describe("live log field adapter", () => {
+  it("keeps the documented event list in sync with LOG_EVENTS", () => {
+    expect([...CANONICAL_LOG_EVENTS]).toEqual([...LOG_EVENTS]);
+    expect(new Set(Object.values(LIVE_KIND_TO_EVENT)).size).toBeGreaterThan(0);
+  });
+
+  it("accepts host timestampIST/kind/process/version without dropping extra fields as malformed", () => {
+    const live = {
+      requestId: "REQ-20261130-LOGADAPT",
+      seq: 1,
+      timestampIST: "2026-11-26T08:38:31+05:30",
+      kind: "stage-transition",
+      process: "pid-er",
+      version: "1.1.0",
+      from: "lead",
+      to: "lead",
+      stage: "intake",
+      summary: "opened",
+      copies: ["log"],
+      thread: "lead-chat",
+      anomalies: [],
+    };
+    const adapted = adaptLiveLogRecord(live) as Record<string, unknown>;
+    expect(adapted).toMatchObject({
+      at: "2026-11-26T08:38:31+05:30",
+      event: "transition",
+      pid: "PID-ER",
+      pidVersion: "1.1.0",
+      kind: "stage-transition",
+    });
+    expect(adapted).not.toHaveProperty("timestampIST");
+    expect(adapted).not.toHaveProperty("process");
+    expect(adapted).not.toHaveProperty("copies");
+    const parsed = parseJsonl(`${JSON.stringify(live)}\n`);
+    expect(parsed.malformed).toEqual([]);
+    expect(parsed.lines).toHaveLength(1);
+    expect(parsed.lines[0]).toMatchObject({ event: "transition", pid: "PID-ER", at: "2026-11-26T08:38:31+05:30" });
+  });
+
+  it("leaves the canonical at/event/pid/pidVersion shape unchanged", () => {
+    const canonical = {
+      requestId: "REQ-20261130-LOGADAPT",
+      seq: 2,
+      at: "2026-11-22T09:00:01.000Z",
+      event: "note",
+      pid: "PID-NC",
+      pidVersion: "1.1.0",
+      from: "log",
+      to: "log",
+      summary: "note",
+    };
+    expect(adaptLiveLogRecord(canonical)).toEqual(canonical);
+    const parsed = parseJsonl(`${JSON.stringify(canonical)}\n`);
+    expect(parsed.malformed).toEqual([]);
+    expect(parsed.lines[0]).toMatchObject(canonical);
+  });
+
+  it("prefers canonical fields when both shapes are present", () => {
+    const both = {
+      requestId: "REQ-20261130-LOGADAPT",
+      seq: 3,
+      at: "2026-11-22T09:00:01.000Z",
+      timestampIST: "2026-11-26T08:38:31+05:30",
+      event: "gate-decision",
+      kind: "consult",
+      pid: "PID-ER",
+      process: "pid-nc",
+      pidVersion: "2.0.0",
+      version: "1.1.0",
+      from: "lead",
+      to: "log",
+      summary: "both",
+      gate: "finance-approval",
+    };
+    expect(adaptLiveLogRecord(both)).toMatchObject({
+      at: "2026-11-22T09:00:01.000Z",
+      event: "gate-decision",
+      pid: "PID-ER",
+      pidVersion: "2.0.0",
+    });
+  });
+
+  it("lifts build-result host fields into message and maps kind to received", () => {
+    const live = {
+      requestId: "REQ-20261130-LOGADAPT",
+      seq: 4,
+      timestampIST: "2026-11-26T09:00:00+05:30",
+      kind: "build-result",
+      process: "pid-er",
+      version: "1.1.0",
+      from: "builder",
+      to: "lead",
+      summary: "build finished",
+      prUrl: "https://github.com/acme/kyc-ER/pull/7",
+      head: "abcdef1234567890abcdef1234567890abcdef12",
+      testsPassed: true,
+    };
+    const adapted = adaptLiveLogRecord(live) as { event: string; message: Record<string, unknown> };
+    expect(adapted.event).toBe("received");
+    expect(adapted.message).toMatchObject({
+      kind: "build-result",
+      prUrl: "https://github.com/acme/kyc-ER/pull/7",
+      commitSha: "abcdef1234567890abcdef1234567890abcdef12",
+      testsPassed: true,
+    });
+  });
+
+  it("fills verbatim from verbatimReply, then decision, on a gate-decision", () => {
+    const viaReply = adaptLiveLogRecord({
+      requestId: "REQ-20261130-LOGADAPT",
+      seq: 5,
+      timestampIST: "2026-11-26T10:00:00+05:30",
+      kind: "gate-decision",
+      process: "pid-er",
+      version: "1.1.0",
+      from: "vishal",
+      to: "lead",
+      summary: "finance",
+      gate: "finance-approval",
+      verbatimReply: "APPROVE",
+    }) as { verbatim: string; event: string };
+    expect(viaReply).toMatchObject({ event: "gate-decision", verbatim: "APPROVE" });
+    const viaDecision = adaptLiveLogRecord({
+      requestId: "REQ-20261130-LOGADAPT",
+      seq: 6,
+      timestampIST: "2026-11-26T10:00:00+05:30",
+      kind: "gate-decision",
+      process: "pid-er",
+      version: "1.1.0",
+      from: "vishal",
+      to: "lead",
+      summary: "finance",
+      gate: "finance-approval",
+      decision: "approved",
+    }) as { verbatim: string };
+    expect(viaDecision.verbatim).toBe("approved");
+  });
+
+  it("reads a directory of live-format lines and still groups a canonical file", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "releasedesk-live-log-"));
+    writeFileSync(
+      path.join(dir, "REQ-20261130-LOGADAPT.jsonl"),
+      `${JSON.stringify({
+        requestId: "REQ-20261130-LOGADAPT",
+        seq: 1,
+        timestampIST: "2026-11-26T08:38:31+05:30",
+        kind: "note",
+        process: "pid-nc",
+        version: "1.1.0",
+        from: "lead",
+        to: "log",
+        summary: "live note",
+        copies: [],
+        anomalies: [],
+      })}\n`,
+    );
+    writeFileSync(
+      path.join(dir, "canonical.jsonl"),
+      '{"requestId":"REQ-2","seq":1,"at":"2026-11-22T09:00:01.000Z","event":"note","pid":"PID-ER","pidVersion":"1.1.0","from":"log","to":"log","summary":"note"}\n',
+    );
+    const read = readLogDir(dir);
+    expect(read.malformed).toEqual([]);
+    expect(read.requests["REQ-20261130-LOGADAPT"]![0]).toMatchObject({
+      event: "note",
+      pid: "PID-NC",
+      at: "2026-11-26T08:38:31+05:30",
+    });
+    expect(read.requests["REQ-2"]).toHaveLength(1);
   });
 });

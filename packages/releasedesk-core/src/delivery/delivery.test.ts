@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { HandoffTrace, TraceLine } from "../handoff/log.js";
 import { buildGrokTelemetry } from "../grok-telemetry.js";
+import { runDeliveryReport } from "../../../../scripts/delivery-report.ts";
 import {
   buildDeliveryReport,
   buildManagementUsageRequest,
@@ -203,5 +204,87 @@ describe("dataFile", () => {
     const { dataFile } = await import("./load.js");
     expect(dataFile("/tmp/d", "ledger-REQ-1.json")).toBe("/tmp/d/ledger-REQ-1.json");
     expect(() => dataFile("/tmp/d", "../x")).toThrow();
+  });
+});
+
+describe("loadDeliveryReport with live host log fields", () => {
+  it("loads timestampIST/kind/process/version lines and stays in-progress without a release approval", async () => {
+    const logDir = mkdtempSync(path.join(tmpdir(), "rd-live-log-"));
+    const id = "REQ-20261130-LOGADAPT";
+    const lines = [
+      {
+        requestId: id,
+        seq: 1,
+        timestampIST: "2026-11-26T08:38:31+05:30",
+        kind: "stage-transition",
+        process: "pid-er",
+        version: "1.1.0",
+        from: "lead",
+        to: "lead",
+        stage: "intake",
+        summary: "opened",
+        copies: [],
+        anomalies: [],
+      },
+      {
+        requestId: id,
+        seq: 2,
+        timestampIST: "2026-11-26T09:00:00+05:30",
+        kind: "gate-decision",
+        process: "pid-er",
+        version: "1.1.0",
+        from: "vishal",
+        to: "change-analyst",
+        stage: "finance-approval",
+        gate: "finance-approval",
+        decision: "approved",
+        summary: "finance decided",
+        copies: [],
+        anomalies: [],
+      },
+      {
+        requestId: id,
+        seq: 3,
+        timestampIST: "2026-11-26T10:00:00+05:30",
+        kind: "build-result",
+        process: "pid-er",
+        version: "1.1.0",
+        from: "builder",
+        to: "lead",
+        summary: "build finished",
+        prUrl: "https://github.com/acme/kyc-ER/pull/7",
+        head: "abcdef1234567890abcdef1234567890abcdef12",
+        testsPassed: true,
+        copies: [],
+        anomalies: [],
+      },
+    ];
+    writeFileSync(path.join(logDir, `${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const result = await loadDeliveryReport({ requestId: id, logDir, dataDir: null, processes: [] });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.report.status).toBe("in-progress");
+    expect(result.report.startedAt).toBe("2026-11-26T08:38:31+05:30");
+    expect(result.report.finalPr).toBe("https://github.com/acme/kyc-ER/pull/7");
+    expect(result.report.finalCommitSha).toBe("abcdef1234567890abcdef1234567890abcdef12");
+    expect(result.report.tests.passed).toBe(true);
+    expect(result.report.approvedScope.financeApproval?.status).toBe("approved");
+    expect(result.report.completedAt).toBeNull();
+  });
+});
+
+describe("runDeliveryReport", () => {
+  it("prints skipped when the flag is off and does not require a log", async () => {
+    const out = await runDeliveryReport(["REQ-20261130-LOGADAPT"], {});
+    expect(out).toBe("Delivery report skipped: RELEASEDESK_DELIVERY_REPORT is not 1.");
+  });
+
+  it("does not throw when the flag is on and the live-style log cannot produce a report", async () => {
+    const logDir = mkdtempSync(path.join(tmpdir(), "rd-empty-log-"));
+    const out = await runDeliveryReport(["REQ-20261130-LOGADAPT"], {
+      RELEASEDESK_DELIVERY_REPORT: "1",
+      RELEASEDESK_LOG_DIR: logDir,
+    });
+    expect(out.startsWith("Delivery report not produced:")).toBe(true);
   });
 });

@@ -32,3 +32,9 @@ Budget compares recorded remediation tokens with the handoff `budget.tokenBudget
 ## xAI Management API
 
 `POST https://management-api.x.ai/v1/billing/teams/{team_id}/usage` (units and usd, grouped by `unit_type`, `description`, `api_key_id`, IST day buckets). Team usage cannot be tied to one request, so it is shown as a team-wide window figure beside the request's own telemetry and never added into it. Give the management key the least access xAI allows for billing reads. A missing key, an error or a timeout (8 s) shows "unavailable" and never blocks the report.
+
+## Live log field adapter
+
+The host Release Desk Log writes `timestampIST`, `kind`, `process`, and `version`. The canonical `LogLine` schema uses `at`, `event`, `pid`, and `pidVersion`. `parseJsonl` (used by `loadDeliveryReport` and `readLogDir`) runs a documented adapter in `packages/releasedesk-core/src/handoff/live-log.ts` so both shapes are accepted. Canonical fields win when both are present. `process` values `pid-er` / `pid-nc` are normalized to `PID-ER` / `PID-NC`. Live `kind` values are mapped to `event` (for example `stage-transition` → `transition`, `build-result` → `received`); the original `kind` is kept and, when `message` is absent, copied into `message` along with delivery fields such as `prUrl`, `testsPassed`, and `head` (as `commitSha` when `commitSha` is missing). Extra host fields are not stored on the canonical line. This adapter does not turn on `RELEASEDESK_DELIVERY_REPORT`.
+
+Lead runs `npm run report:delivery -- <requestId>` after status is already done. If the report cannot be produced, the command prints `Delivery report not produced: …` and exits 0 so delivery is not blocked.
