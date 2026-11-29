@@ -546,3 +546,4 @@ export {
 } from "./owasp-review/types.js";
 
 export * from "./review-scope.js";
+export * from "./knowledge/collections.js";

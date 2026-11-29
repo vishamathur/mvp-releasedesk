@@ -69,7 +69,7 @@ export type CustomerRequirementsDoc = {
 };
 
 /** Zero-width, bidi control and Unicode tag characters: shown as [U+XXXX], never passed on hidden. */
-const HIDDEN_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu;
+export const HIDDEN_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu;
 /** C0 controls other than tab, LF, CR, plus DEL. */
 const BINARY_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 
@@ -78,7 +78,7 @@ const BINARY_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
  * reader and the Log; it is not a security boundary (OWASP LLM01). The
  * boundary is that the FDE has no tool the document could trigger.
  */
-const INSTRUCTION_MARKERS: ReadonlyArray<{ marker: string; pattern: RegExp }> = [
+export const INSTRUCTION_MARKERS: ReadonlyArray<{ marker: string; pattern: RegExp }> = [
   { marker: "ignore-instructions", pattern: /\b(?:ignore|disregard|forget|override)\b[^.\n]{0,40}\b(?:instructions?|rules?|directions?|prompts?)\b/i },
   { marker: "role-change", pattern: /\byou are now\b|\bact as (?:the )?(?:lead|security|builder|admin|system)\b/i },
   { marker: "system-prompt", pattern: /\bsystem prompt\b|\bdeveloper message\b/i },

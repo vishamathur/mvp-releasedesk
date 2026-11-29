@@ -32,7 +32,8 @@
     "seed:customers": "npm run seed:customers -w @releasedesk/core",
     "dev:desk": "npm run desk",
     "customer-repo": "tsx scripts/create-customer-repo.ts",
-    "fde:requirements": "tsx scripts/fde-requirements.ts"
+    "fde:requirements": "tsx scripts/fde-requirements.ts",
+    "knowledge:search": "tsx scripts/knowledge-search.ts"
   },
   "engines": {
     "node": ">=20"
