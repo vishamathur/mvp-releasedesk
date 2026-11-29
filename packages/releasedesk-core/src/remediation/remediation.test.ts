@@ -12,6 +12,7 @@ import {
 import { assertNotAutoPass, decideRemediation, DEFAULT_REMEDIATION_POLICY, RemediationPolicyConfigSchema } from "./policy.js";
 
 const SHA0 = "a".repeat(40);
+const HUMAN = { decidedBy: "Vishal Mathur (Security officer)", at: "2026-11-29T12:50:00+05:30", verbatim: "Defer FND for this release" };
 const SHA1 = "b".repeat(40);
 const SHA2 = "c".repeat(40);
 const SHA3 = "d".repeat(40);
@@ -136,8 +137,8 @@ describe("finding ledger", () => {
     const ledger = baseline([csrf]);
     expect(() => recordObservation(ledger, { round: 0, commitSha: SHA1, findings: [] })).toThrow(/append-only/);
     expect(FindingLedgerSchema.safeParse(ledger).success).toBe(true);
-    expect(() => deferFinding(ledger, ledger.findings[0]!.id, { round: 0, commitSha: SHA0, reason: " " })).toThrow();
-    const deferred = deferFinding(ledger, ledger.findings[0]!.id, { round: 0, commitSha: SHA0, reason: "Vishal accepted risk" });
+    expect(() => deferFinding(ledger, ledger.findings[0]!.id, { round: 0, commitSha: SHA0, reason: " ", ...HUMAN })).toThrow();
+    const deferred = deferFinding(ledger, ledger.findings[0]!.id, { round: 0, commitSha: SHA0, reason: "Vishal accepted risk", ...HUMAN });
     expect(deferred.findings[0]!.status).toBe("deferred");
   });
 });
@@ -262,10 +263,22 @@ describe("remediation policy", () => {
     expect(d.tokens.remaining).toBe(0);
   });
 
-  it("reports unreported token use instead of guessing", () => {
+  it("counts an unreported baseline at the reserve instead of as zero", () => {
     const d = decideRemediation({ ledger: baseline([csrf], null) });
     expect(d.tokens.unreportedRounds).toEqual([0]);
+    expect(d.reasons.map((r) => r.code)).toContain("baseline_tokens_estimated");
+    expect(d.tokens.conservativeUsed).toBe(DEFAULT_REMEDIATION_POLICY.expectedRoundCost);
+    expect(d.action).toBe("remediate");
+  });
+
+  it("stops when a remediation round did not report its tokens (the budget can't be checked)", () => {
+    const second = { ...csrf, ruleId: "A03", title: "Injection", path: "apps/intake/q.mjs" };
+    let ledger = baseline([csrf, second]);
+    ledger = recordObservation(ledger, { round: 1, commitSha: SHA1, findings: [second], coverageComplete: true });
+    const d = decideRemediation({ ledger });
     expect(d.reasons.map((r) => r.code)).toContain("tokens_unreported");
+    expect(d.action).toBe("escalate");
+    expect(d.builderDispatchAllowed).toBe(false);
   });
 
   it("escalates when a round makes no measurable progress", () => {
@@ -281,7 +294,14 @@ describe("remediation policy", () => {
   it("allows another round while progress is measurable and under the cap", () => {
     const second = { ...csrf, ruleId: "A03", title: "Injection", path: "apps/intake/q.mjs" };
     let ledger = baseline([csrf, second]);
-    ledger = recordObservation(ledger, { round: 1, commitSha: SHA1, findings: [second], changedPaths: ["apps/intake/submit.mjs"], coverageComplete: true });
+    ledger = recordObservation(ledger, {
+      round: 1,
+      commitSha: SHA1,
+      findings: [second],
+      changedPaths: ["apps/intake/submit.mjs"],
+      coverageComplete: true,
+      tokensUsed: 1000,
+    });
     const d = decideRemediation({ ledger });
     expect(d.action).toBe("remediate");
     expect(d.nextRound).toBe(2);

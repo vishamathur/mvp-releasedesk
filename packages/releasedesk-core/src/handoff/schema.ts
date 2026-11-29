@@ -80,6 +80,8 @@ export const HandoffMessageSchema = z
     prUrl: z.string().min(1).optional(),
     testsPassed: z.boolean().optional(),
     testsSummary: z.string().min(1).optional(),
+    /** Cursor/Builder tokens used by this build round, when the cloud agent reports them. build-result only. */
+    buildTokensUsed: z.number().int().nonnegative().nullable().optional(),
     /** Remediation round this message belongs to (1-based; 0 = baseline assessment). Optional. */
     remediationRound: z.number().int().nonnegative().optional(),
     /** Persistent finding-ledger ids (FND-<12 hex>) this message is about. Optional. */
@@ -303,6 +305,9 @@ export function validateHandoffMessage(
     message.testsSummary !== undefined
   ) {
     errors.push("proposedBranch, prUrl, testsPassed, and testsSummary belong on build-result only");
+  }
+  if (message.buildTokensUsed !== undefined && message.kind !== "build-result") {
+    errors.push("buildTokensUsed belongs on build-result only");
   }
 
   const remediationFields =
