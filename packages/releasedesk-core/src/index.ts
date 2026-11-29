@@ -207,6 +207,7 @@ export {
 export * from "./grok-bots/index.js";
 
 export * from "./remediation/index.js";
+export { normaliseScopeText, scopeSha256Of } from "./scope-hash.js";
 
 export {
   SHARED_STAGE_IDS,
@@ -546,4 +547,3 @@ export {
   type OwaspSuggestedFix,
   type OwaspVerdict,
 } from "./owasp-review/types.js";
-export { normaliseScopeText, scopeSha256Of } from "./scope-hash.js";
