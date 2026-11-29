@@ -8,6 +8,9 @@ import {
   ConversationError,
   commitRequirementsRevision,
   INTAKE_WEBHOOK_KEY_ENV,
+  LEAD_WEBHOOK_KEY_ENV,
+  WEBHOOK_POST_AUTH,
+  webhookBearerConfigured,
   conversationBindingSha256,
   conversationPaths,
   encodeJsonBody,
@@ -230,10 +233,64 @@ describe("FDE customer conversation (untrusted data, not a handoff)", () => {
         endpoint: "fde-customer-conversation",
         liveSiteRoutedHere: false,
         format: "fde-requirements.v1+json",
-        postAuth: "INTAKE_WEBHOOK_KEY",
+        postAuth: WEBHOOK_POST_AUTH,
       },
     });
     expect(JSON.stringify(res.body)).not.toContain(WEBHOOK_KEY);
+  });
+
+  it("accepts LEAD_WEBHOOK_KEY when INTAKE_WEBHOOK_KEY is unset, and prefers INTAKE when both are set", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "fde-conv-"));
+    const posted = bodyOf(payload());
+    const leadKey = "test-lead-key";
+    const intakeKey = WEBHOOK_KEY;
+
+    const leadOnly = await routeFdeConversationEndpoint({
+      method: "POST",
+      url: "/v1/conversation",
+      body: posted,
+      outDir: dir,
+      headers: { authorization: `Bearer ${leadKey}` },
+      env: { [LEAD_WEBHOOK_KEY_ENV]: leadKey },
+    });
+    expect(leadOnly.status).toBe(200);
+    expect(leadOnly.body.ok).toBe(true);
+    expect(JSON.stringify(leadOnly.body)).not.toContain(leadKey);
+
+    const bothPreferIntake = await routeFdeConversationEndpoint({
+      method: "POST",
+      url: "/v1/conversation",
+      body: posted,
+      outDir: path.join(dir, "both"),
+      headers: { authorization: `Bearer ${intakeKey}` },
+      env: { [INTAKE_WEBHOOK_KEY_ENV]: intakeKey, [LEAD_WEBHOOK_KEY_ENV]: leadKey },
+    });
+    expect(bothPreferIntake.status).toBe(200);
+
+    const leadRejectedWhenIntakeSet = await routeFdeConversationEndpoint({
+      method: "POST",
+      url: "/v1/conversation",
+      body: posted,
+      outDir: path.join(dir, "both-lead"),
+      headers: { authorization: `Bearer ${leadKey}` },
+      env: { [INTAKE_WEBHOOK_KEY_ENV]: intakeKey, [LEAD_WEBHOOK_KEY_ENV]: leadKey },
+    });
+    expect(leadRejectedWhenIntakeSet.status).toBe(401);
+    expect(JSON.stringify(leadRejectedWhenIntakeSet)).not.toContain(leadKey);
+    expect(JSON.stringify(leadRejectedWhenIntakeSet)).not.toContain(intakeKey);
+
+    const hmacIsNotBearer = await routeFdeConversationEndpoint({
+      method: "POST",
+      url: "/v1/conversation",
+      body: posted,
+      outDir: path.join(dir, "hmac"),
+      headers: { authorization: "Bearer test-hmac-secret" },
+      env: { INTAKE_HMAC_SECRET: "test-hmac-secret" },
+    });
+    expect(hmacIsNotBearer.status).toBe(401);
+    expect(webhookBearerConfigured({})).toBe(false);
+    expect(webhookBearerConfigured({ [LEAD_WEBHOOK_KEY_ENV]: leadKey })).toBe(true);
+    expect(webhookBearerConfigured({ [INTAKE_WEBHOOK_KEY_ENV]: intakeKey })).toBe(true);
   });
 
   it("rejects unauthenticated or wrong-key POSTs with 401 and does not write files", async () => {

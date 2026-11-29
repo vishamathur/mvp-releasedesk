@@ -65,9 +65,12 @@ export class ConversationError extends Error {
   }
 }
 
-/** Existing Intake webhook secret names. Do not invent a new key. */
+/** Existing webhook secret names used by the intake webhook. Do not invent a new key. */
 export const INTAKE_WEBHOOK_KEY_ENV = "INTAKE_WEBHOOK_KEY";
+export const LEAD_WEBHOOK_KEY_ENV = "LEAD_WEBHOOK_KEY";
 export const INTAKE_WEBHOOK_AUTH_ENV = "INTAKE_WEBHOOK_AUTH";
+/** Names only. Health and listen report this; they never report which value was used. */
+export const WEBHOOK_POST_AUTH = "INTAKE_WEBHOOK_KEY or LEAD_WEBHOOK_KEY";
 
 export type HeaderMap = Map<string, string>;
 
@@ -105,16 +108,35 @@ export function presentedWebhookCredential(headers: HeaderMap, authMode: string)
   return name ? (headers.get(name) ?? null) : null;
 }
 
+function nonEmptySecret(env: NodeJS.Dict<string> | undefined, name: string): string {
+  const value = env?.[name];
+  return typeof value === "string" && value.length > 0 ? value : "";
+}
+
 /**
- * Intake webhook auth: `INTAKE_WEBHOOK_KEY` with `INTAKE_WEBHOOK_AUTH` defaulting to `bearer`.
- * Fail closed if the key is missing or the presented value does not match. Never throws the secret.
+ * Expected bearer: INTAKE_WEBHOOK_KEY if non-empty, else LEAD_WEBHOOK_KEY if non-empty.
+ * If both are set and differ, INTAKE_WEBHOOK_KEY wins. Values are never logged.
+ * INTAKE_HMAC_SECRET is not used as the bearer.
+ */
+export function expectedWebhookBearer(env?: NodeJS.Dict<string>): string {
+  return nonEmptySecret(env, INTAKE_WEBHOOK_KEY_ENV) || nonEmptySecret(env, LEAD_WEBHOOK_KEY_ENV);
+}
+
+export function webhookBearerConfigured(env?: NodeJS.Dict<string>): boolean {
+  return expectedWebhookBearer(env).length > 0;
+}
+
+/**
+ * Intake webhook auth: `INTAKE_WEBHOOK_KEY`, or `LEAD_WEBHOOK_KEY` if that is unset,
+ * with `INTAKE_WEBHOOK_AUTH` defaulting to `bearer`. Fail closed if neither key is
+ * set or the presented value does not match. Never throws the secret.
  */
 export function assertConversationPostAuthorized(input: {
   headers?: Headers | Record<string, string | string[] | undefined> | null;
   env?: NodeJS.Dict<string>;
 }): void {
   const env = input.env ?? {};
-  const expected = env[INTAKE_WEBHOOK_KEY_ENV] ?? "";
+  const expected = expectedWebhookBearer(env);
   const presented = presentedWebhookCredential(headerMap(input.headers), env[INTAKE_WEBHOOK_AUTH_ENV] ?? "bearer");
   if (!expected || !presented || !secretEqual(presented, expected)) {
     throw new ConversationError("unauthorized", "unauthorized");
@@ -504,8 +526,8 @@ const CommitBodySchema = z
  *   POST /v1/requirements   { requestId, conversationSha256, document, previous? }
  *   GET  /health            (not a write path; no auth secret required)
  *
- * POSTs use the existing Intake webhook auth: INTAKE_WEBHOOK_KEY, with
- * INTAKE_WEBHOOK_AUTH defaulting to bearer (`Authorization: Bearer <key>`).
+ * POSTs use the existing Intake webhook bearer: INTAKE_WEBHOOK_KEY if set,
+ * otherwise LEAD_WEBHOOK_KEY. INTAKE_WEBHOOK_AUTH defaults to bearer.
  */
 export async function routeFdeConversationEndpoint(input: {
   method: string;
@@ -526,7 +548,7 @@ export async function routeFdeConversationEndpoint(input: {
           endpoint: "fde-customer-conversation",
           liveSiteRoutedHere: false,
           format: "fde-requirements.v1+json",
-          postAuth: "INTAKE_WEBHOOK_KEY",
+          postAuth: WEBHOOK_POST_AUTH,
         },
       };
     }

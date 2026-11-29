@@ -13,8 +13,9 @@
  *   npm run fde:conversation -- listen --port 8788 --out /tmp/fde-conv
  *
  * listen binds 127.0.0.1 only (not a public channel). POSTs require the existing
- * Intake webhook secret INTAKE_WEBHOOK_KEY (INTAKE_WEBHOOK_AUTH, default bearer).
- * The secret is never printed. GET /health is not a write path.
+ * Intake webhook bearer: INTAKE_WEBHOOK_KEY if set, otherwise LEAD_WEBHOOK_KEY
+ * (INTAKE_WEBHOOK_AUTH, default bearer). The secret is never printed.
+ * GET /health is not a write path.
  *   POST /v1/conversation  { requestId, messages: [{ role: "customer"|"fde", text, at }] }
  *   POST /v1/requirements  { requestId, conversationSha256, document, previous? }
  *   GET  /health
@@ -33,7 +34,8 @@ import { pathToFileURL } from "node:url";
 import {
   CUSTOMER_CONVERSATION_MAX_BYTES,
   ConversationError,
-  INTAKE_WEBHOOK_KEY_ENV,
+  WEBHOOK_POST_AUTH,
+  webhookBearerConfigured,
   commitRequirementsRevision,
   ingestCustomerConversation,
   ingestResult,
@@ -108,8 +110,8 @@ export async function runListen(argv: string[]): Promise<void> {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new ConversationError("invalid_payload", "--port must be an integer 1-65535");
   }
-  if (!process.env[INTAKE_WEBHOOK_KEY_ENV]) {
-    throw new ConversationError("unauthorized", `${INTAKE_WEBHOOK_KEY_ENV} is required to listen`);
+  if (!webhookBearerConfigured(process.env)) {
+    throw new ConversationError("unauthorized", `${WEBHOOK_POST_AUTH} is required to listen`);
   }
   const host = "127.0.0.1";
   const server = createServer((req, res) => {
@@ -144,7 +146,7 @@ export async function runListen(argv: string[]): Promise<void> {
         listening: `http://${host}:${port}`,
         bind: host,
         liveSiteRoutedHere: false,
-        postAuth: INTAKE_WEBHOOK_KEY_ENV,
+        postAuth: WEBHOOK_POST_AUTH,
         routes: ["GET /health", "POST /v1/conversation", "POST /v1/requirements"],
         outDir,
       });
