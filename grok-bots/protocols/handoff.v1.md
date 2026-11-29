@@ -23,7 +23,7 @@ Bots talk to each other with teammate messages. The request thread is Lead's cha
 }
 ```
 
-`kind` is `stage-handoff`, `consult`, `stage-return`, or `build-result`. `intake-request` is not a kind. Public intake reaches Lead as a signed notice and a fetch-back envelope (`docs/intake/lead-integration.md`), not as a handoff. A future Intake-to-Lead teammate message, if one is ever required, has to be a `consult` with `action` `consult`.
+`kind` is `stage-handoff`, `consult`, `stage-return`, or `build-result`. `intake-request` and `public-status` are not kinds. Intake is not a handoff sender or recipient; a message with `from` or `to` `intake` is `unknown_sender` / `unknown_recipient`. The Lead-owned process stage is still named `intake` — that stage is Lead's, not an Intake bot. V2 has no Intake. Do not merge this change while the live site still posts to Intake's webhook, because removing these paths would reject live Intake messages.
 
 `build-result` adds `proposedBranch`, `prUrl`, `testsPassed`, and `testsSummary`. Lead uses that message for the test gate. Builder copies the release-intel result into `testsSummary`.
 
@@ -44,7 +44,9 @@ They may appear on `stage-handoff`, `stage-return`, `build-result` and `consult`
 
 ### FDE and the optional requirements fields (additive)
 
-FDE (`fde`) owns no stage. Lead consults it once per request at intake (`kind` `consult`, `action` `consult`) and it answers Lead only (`kind` `consult`, `action` `return`). Any other message to or from `fde` is rejected with `fde_only_with_lead`. It never decides a gate.
+FDE (`fde`) owns no stage. Lead consults it at intake for the requirements baseline (`kind` `consult`, `action` `consult`) and it answers Lead only (`kind` `consult`, `action` `return`). Any other message to or from `fde` is rejected with `fde_only_with_lead`. It never decides a gate.
+
+For any financial work, FDE sends to Lead (`kind` `consult`, `action` `return`), Lead sends to Change Analyst, Change Analyst responds back to Lead, and Lead carries the result back to FDE (`kind` `consult`, `action` `consult`). Change Analyst is invoked by Lead for finance (estimation). The existing consult and stage-handoff / stage-return shapes express this chain; there is no new handoff kind. FDE must not message Change Analyst directly; a message between `fde` and `change-analyst` is rejected (`fde_only_with_lead`).
 
 The FDE's return, and every later stage-handoff, stage-return, build-result or consult about that request, may carry four fields. They travel together (all four or none) and are references and hashes, never the requirements text:
 

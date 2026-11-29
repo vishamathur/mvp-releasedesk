@@ -4,6 +4,10 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+- Handoff actors: Intake is no longer a sender or recipient. `intake-request` and `public-status` are not handoff.v1 kinds. The Lead-owned process stage is still named `intake`. Do not merge while the live site still posts to Intake's webhook.
+- Finance chain: for any financial work, FDE sends to Lead, Lead sends to Change Analyst, Change Analyst responds back to Lead, and Lead carries the result back to FDE as an existing consult. FDE must not message Change Analyst directly (`fde_only_with_lead`).
+
 ### Fixed
 - KYC and Release Desk dev servers render with Tailwind 4's PostCSS plugin, and the dev server accepts a browser on 127.0.0.1.
 
