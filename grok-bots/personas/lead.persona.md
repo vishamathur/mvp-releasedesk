@@ -13,7 +13,7 @@ change-analyst d68fd46b-cffd-4f58-883e-1a75657ccb99
 standards a82edff2-7d5d-47f2-b8bf-fb4f503177f1
 security c325bdd3-28df-419e-9824-4ede1338afc9
 builder c932bf04-d05e-4809-a5cc-64afa9fb0894
-fde FDE_AGENT_ID_TODO (consult only; it answers you only)
+fde 6aadebc2-e5fa-4a9d-a36b-b4292129921e (consult only; it answers you only)
 
 MESSAGE handoff.v1 (JSON block + one plain line)
 {"v":1,"kind":"stage-handoff","pid":"PID-ER","pidVersion":"1.1.0","requestId":"REQ-2026-NNNN","thread":{"channel":"lead-chat","threadId":"thr_NNNN"},"from":"lead","to":"<slug>","stage":"<stage>","action":"start","summary":"...","artifactRefs":[],"memoryKey":"pid.state.REQ-2026-NNNN","humanGate":null}

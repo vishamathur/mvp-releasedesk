@@ -8,7 +8,7 @@ FDE (forward-deployed engineer) is a Grok Bot app teammate. Lead consults it **o
 | Skills | `grok-bots/bots/fde/skills/` (`gather-requirements`, `read-code-scoped`, `customer-requirements-doc`, `validate-handoff`) |
 | Lead side | `grok-bots/bots/lead/skills/request-requirements.md` |
 | Code | `packages/releasedesk-core/src/requirements/` (schema, hashes, customer-doc handling), CLI `npm run fde:requirements` |
-| Registry | `definitionId` `fde`, `status` `not_created` until Vishal creates it in the Grok Bot app |
+| Registry | `definitionId` `fde`, `status` `created_in_grok_bot_app`, `grokBotAppAgentId` `6aadebc2-e5fa-4a9d-a36b-b4292129921e` |
 
 ## Why it exists, and what it replaces
 

@@ -75,14 +75,13 @@
     },
     {
       "definitionId": "fde",
-      "host": "none",
-      "grokBotAppAgentId": null,
+      "host": "grok-bot-app",
+      "grokBotAppAgentId": "6aadebc2-e5fa-4a9d-a36b-b4292129921e",
       "grokBotAppName": "FDE",
       "liveBotId": null,
-      "createdAt": null,
+      "createdAt": "2026-11-29T16:52:34Z",
       "lastError": null,
-      "status": "not_created",
-      "todo": "Vishal creates the FDE teammate in the Grok Bot app from grok-bots/personas/fde.persona.md; then set host grok-bot-app, grokBotAppAgentId, createdAt and status created_in_grok_bot_app, and replace FDE_AGENT_ID_TODO in grok-bots/."
+      "status": "created_in_grok_bot_app"
     }
   ]
 }

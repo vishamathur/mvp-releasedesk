@@ -2,7 +2,7 @@
 
 Roster (≥3 specialists): **Lead**, **Change Analyst**, **Standards**, **Security**, **Builder**.
 
-**FDE** (forward-deployed engineer) is an app-only teammate like Intake and the Log: Lead consults it once per request at intake for the requirements baseline (`fde-requirements.v1`, seven areas, hashed revisions). It owns no stage or gate, talks to Lead only and takes no API key. Change Analyst keeps estimation, finance-approval and the proposal. See `docs/bots/fde.md`. Registry status stays `not_created` until Vishal creates it in the Grok Bot app; then fill `grokBotAppAgentId` and replace `FDE_AGENT_ID_TODO` under `grok-bots/`.
+**FDE** (forward-deployed engineer) is an app-only teammate like Intake and the Log: Lead consults it once per request at intake for the requirements baseline (`fde-requirements.v1`, seven areas, hashed revisions). It owns no stage or gate, talks to Lead only and takes no API key. Change Analyst keeps estimation, finance-approval and the proposal. See `docs/bots/fde.md`. It exists in the Grok Bot app as `6aadebc2-e5fa-4a9d-a36b-b4292129921e` (registry status `created_in_grok_bot_app`).
 
 Each bot definition aligns to Grok Bot fields: **persona · skills · routines · connectors** (plus teammates/channels).
 
@@ -28,7 +28,7 @@ The five bots were created in the **Grok Bot app** on 2026-11-18 as teammates. T
 | Standards | Standards | `a82edff2-7d5d-47f2-b8bf-fb4f503177f1` |
 | Security | Security | `c325bdd3-28df-419e-9824-4ede1338afc9` |
 | Builder | Builder | `c932bf04-d05e-4809-a5cc-64afa9fb0894` |
-| FDE | FDE | not created yet (`FDE_AGENT_ID_TODO`) |
+| FDE | FDE | `6aadebc2-e5fa-4a9d-a36b-b4292129921e` |
 
 Desk (`/agents`, the Grok Bots panel, and `GET /api/bots`) reads this registry and shows the bots as **created**. Nothing in Desk calls `api.x.ai` with these ids. App bots do not take API keys.
 
