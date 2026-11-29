@@ -3,5 +3,7 @@
   "title": "SpaceXAI Release Desk Grok Bots",
   "stack": "Grok Bot (Lead + CA + Standards + Security + Builder) → Cursor cloud agent → Grok API",
   "preserveIterationGate": "red_team|security",
-  "bots": ["lead", "change-analyst", "standards", "security", "builder"]
+  "bots": ["lead", "change-analyst", "standards", "security", "builder"],
+  "appOnlyBots": ["intake", "log", "fde"],
+  "appOnlyNote": "Grok Bot app teammates with no specialist runner and no API key; not loaded as specialist definitions. fde owns no PID stage: Lead consults it once per request at intake."
 }

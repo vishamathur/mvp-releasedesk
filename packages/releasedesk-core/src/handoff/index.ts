@@ -34,6 +34,7 @@ export {
   HumanGateSchema,
   HandoffBudgetSchema,
   MAX_REMEDIATION_ROUND,
+  REQUIREMENTS_REF,
   HandoffMessageSchema,
   validateHandoffMessage,
   teammateLabel,

@@ -15,8 +15,8 @@ These run after intake and before finance:
 | Stage | Owner | Consulting | Human approver | SLA | Artifact |
 | --- | --- | --- | --- | --- | --- |
 | Customer onboarding | Lead | Change Analyst | | 5 business days | Onboarding dossier |
-| Discovery | Change Analyst | Standards, Security | | 10 business days | Discovery notes |
-| Scope | Change Analyst | Standards | | 5 business days | Scope statement |
+| Discovery | Change Analyst | None by default (Standards or Security only for a named gap or the FDE `specialistNeeds`) | | 10 business days | Discovery notes refining the FDE requirements baseline |
+| Scope | Change Analyst | None by default (named gap only) | | 5 business days | Scope statement from the FDE baseline |
 | Proposal | Change Analyst | Standards | Customer sponsor | 5 business days to draft, 10 for the customer | Proposal and customer approval |
 | Estimation | Change Analyst | Builder, Security, Standards | | 5 business days after customer approval | Phased estimate with a cost range |
 
@@ -26,7 +26,7 @@ Change Analyst raises the proposal gate and asks the customer sponsor in its own
 
 | Stage | Owner | Consulting | Human approver | SLA | Artifact |
 | --- | --- | --- | --- | --- | --- |
-| Intake | Lead | Change Analyst | | 1 business day | Intake card, thread, PID state |
+| Intake | Lead | FDE (once: requirements baseline, `docs/bots/fde.md`) | | 1 business day | Intake card, thread, PID state, FDE requirements baseline (sha256 + revision) |
 | Finance approval | Change Analyst | | Finance partner | 5 business days | Investment memo decision |
 | Security and compliance | Security | Standards, Change Analyst | Security officer or AI red-team lead | 5 business days | Findings, deviations, sign-off request |
 | Build | Builder | Security, Standards | | After kickoff names a future sprint | Pull request and kickoff record |

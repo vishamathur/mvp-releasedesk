@@ -208,6 +208,8 @@ export * from "./grok-bots/index.js";
 
 export * from "./remediation/index.js";
 
+export * from "./requirements/index.js";
+
 export {
   SHARED_STAGE_IDS,
   NC_PREFIX_STAGE_IDS,

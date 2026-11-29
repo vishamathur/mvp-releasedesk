@@ -42,6 +42,23 @@ Lead's Remediation Controller (`docs/security/remediation-controller.md`) adds f
 
 They may appear on `stage-handoff`, `stage-return`, `build-result` and `consult`. `remediationRound` 0 is the baseline assessment; a `stage-handoff` with `action` `remediate` runs rounds 1 to 3. A remediate handoff over `budget.maxRounds` (default and ceiling 3) is rejected with `remediation_cap_reached`: Lead stops and escalates to Vishal. The cap is never a security pass.
 
+### FDE and the optional requirements fields (additive)
+
+FDE (`fde`) owns no stage. Lead consults it once per request at intake (`kind` `consult`, `action` `consult`) and it answers Lead only (`kind` `consult`, `action` `return`). Any other message to or from `fde` is rejected with `fde_only_with_lead`. It never decides a gate.
+
+The FDE's return, and every later stage-handoff, stage-return, build-result or consult about that request, may carry four fields. They travel together (all four or none) and are references and hashes, never the requirements text:
+
+```json
+{
+  "requirementsRef": "memory:pid.requirements.REQ-2026-0142.r2",
+  "requirementsSha256": "<64 hex>",
+  "requirementsRevision": 2,
+  "scopeSha256": "<64 hex>"
+}
+```
+
+`requirementsRef` must name the same `requestId` and revision. The canonical bytes are `/workspace/releasedesk-state/requirements/<requestId>/r<revision>.json`; any bot re-checks them with `npm run fde:requirements -- validate`. `scopeSha256` covers only the buildable scope, so Builder is bound to it. See `docs/bots/fde.md`.
+
 When the stage owner returns a human decision, `humanGate` is:
 
 ```json
