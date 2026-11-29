@@ -28,6 +28,15 @@ const STATE_WRITE_KEYS = ["pidState", "writesPidState", "statePatch"] as const;
 /** Public card reference copied onto an intake-request. */
 export const INTAKE_ARTIFACT = /^intake:[^@\s]+@\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
+/** Approved-scope hash (sha256 hex) and the artifactRefs entry each gate approval contributes. */
+export const SCOPE_SHA256 = /^[0-9a-f]{64}$/;
+export const SCOPE_GATES = ["finance-approval", "security-compliance-approval"] as const;
+/** The human's typed APPROVE line quotes "scope <first 12 hex>" from the card. */
+export const SCOPE_QUOTE_HEX = 12;
+export function scopeRef(gate: (typeof SCOPE_GATES)[number] | "proposal", sha: string): string {
+  return `scope:${gate}:${sha}`;
+}
+
 /** Remediation Controller hard ceiling (remediation-policy.v1). */
 export const MAX_REMEDIATION_ROUND = 3;
 
@@ -88,6 +97,16 @@ export const HandoffMessageSchema = z
     commitSha: z.string().regex(/^[0-9a-f]{7,40}$/i).optional(),
     /** Remediation budget snapshot from the ledger. Optional. */
     budget: HandoffBudgetSchema.optional(),
+    /**
+     * SHA-256 (64 hex) of the approved scope document (estimate, proposal, or the FDE's
+     * requirements). Change Analyst and Security put it on their gate cards; Builder starts a
+     * build only when it matches both approvals. Optional: requests that predate it have none.
+     */
+    scopeSha256: z.string().regex(SCOPE_SHA256).optional(),
+    /** Revision of that scope document (1-based). A material scope change = new revision + new approval. */
+    scopeRevision: z.number().int().min(1).optional(),
+    /** Cursor/Builder tokens used by this build round, when the cloud agent reports them. build-result only. */
+    buildTokensUsed: z.number().int().nonnegative().nullable().optional(),
   })
   .strict();
 
@@ -110,7 +129,8 @@ export type HandoffCode =
   | "decided_by_must_be_human"
   | "wrong_gate"
   | "stalled"
-  | "remediation_cap_reached";
+  | "remediation_cap_reached"
+  | "scope_not_approved";
 
 export type ValidationResult =
   | { ok: true; message: HandoffMessage }
@@ -331,6 +351,22 @@ export function validateHandoffMessage(
     errors.push("A remediate handoff starts at remediationRound 1. Round 0 is the baseline assessment.");
   }
 
+  // Scope binding (step 16).
+  if ((message.scopeSha256 !== undefined || message.scopeRevision !== undefined) && !["stage-handoff", "stage-return", "build-result", "consult"].includes(message.kind)) {
+    errors.push("scopeSha256 and scopeRevision belong on stage-handoff, stage-return, build-result or consult");
+  }
+  if (message.scopeRevision !== undefined && message.scopeSha256 === undefined) {
+    errors.push("scopeRevision needs scopeSha256");
+  }
+  if (message.buildTokensUsed !== undefined && message.kind !== "build-result") {
+    errors.push("buildTokensUsed belongs on build-result only");
+  }
+  const scopeErrors = scopeBindingErrors(message);
+  if (scopeErrors.length > 0) {
+    setCode("scope_not_approved");
+    errors.push(...scopeErrors);
+  }
+
   if (message.kind === "stage-handoff" && process) {
     const stage = process.stages.find((item) => item.id === message.stage);
     if (stage && message.action !== "block" && message.to !== stage.owner) {
@@ -342,6 +378,44 @@ export function validateHandoffMessage(
     return { ok: false, code, errors };
   }
   return { ok: true, message };
+}
+
+/**
+ * Scope binding rules (backward compatible):
+ * - An approved gate stage-return that carries scopeSha256 must have "scope <first 12 hex>" in the
+ *   human's verbatim reply (humanGate.note), so the human approved that exact scope on the card.
+ * - A build start handoff: if it carries scopeSha256, or any artifactRefs "scope:<gate>:<sha>", then it
+ *   must carry scopeSha256 AND scope refs for finance-approval and security-compliance-approval with the
+ *   same hash. A build start with neither predates scope binding and passes (Builder reports the gap).
+ */
+export function scopeBindingErrors(message: HandoffMessage): string[] {
+  const errors: string[] = [];
+  const gate = message.humanGate;
+  if (
+    message.kind === "stage-return" &&
+    message.scopeSha256 !== undefined &&
+    gate &&
+    gate.status === "approved" &&
+    !gate.note.toLowerCase().includes(`scope ${message.scopeSha256.slice(0, SCOPE_QUOTE_HEX)}`)
+  ) {
+    errors.push(`approved ${gate.gate} carries scopeSha256 but the human's reply does not quote "scope ${message.scopeSha256.slice(0, SCOPE_QUOTE_HEX)}"`);
+  }
+  if (message.kind === "stage-handoff" && message.stage === "build" && message.action === "start") {
+    const refs = message.artifactRefs.filter((r) => r.startsWith("scope:"));
+    if (message.scopeSha256 === undefined && refs.length === 0) return errors;
+    if (message.scopeSha256 === undefined) {
+      errors.push("build handoff has scope approvals in artifactRefs but no scopeSha256");
+      return errors;
+    }
+    for (const g of SCOPE_GATES) {
+      if (!refs.includes(scopeRef(g, message.scopeSha256))) {
+        errors.push(`build scope ${message.scopeSha256.slice(0, 12)} is not the scope approved at ${g}`);
+      }
+    }
+    const stray = refs.filter((r) => !r.endsWith(`:${message.scopeSha256}`));
+    if (stray.length > 0) errors.push(`artifactRefs approve a different scope: ${stray.join(", ")}`);
+  }
+  return errors;
 }
 
 export function teammateLabel(id: TeammateId): string {

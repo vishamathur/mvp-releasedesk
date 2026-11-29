@@ -223,6 +223,10 @@ export {
   validateHandoffMessage,
   HandoffBudgetSchema,
   MAX_REMEDIATION_ROUND,
+  SCOPE_SHA256,
+  SCOPE_GATES,
+  scopeRef,
+  scopeBindingErrors,
   readLogDir,
   buildTrace,
   parseJsonl,
@@ -542,3 +546,4 @@ export {
   type OwaspSuggestedFix,
   type OwaspVerdict,
 } from "./owasp-review/types.js";
+export { normaliseScopeText, scopeSha256Of } from "./scope-hash.js";
