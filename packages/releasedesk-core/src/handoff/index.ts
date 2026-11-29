@@ -59,3 +59,11 @@ export {
 } from "./log.js";
 
 export { readLogDir, type LogDirRead } from "./log-dir.js";
+
+export {
+  adaptLiveLogRecord,
+  LIVE_KIND_TO_EVENT,
+  CANONICAL_LOG_EVENTS,
+  CANONICAL_LOG_KEYS,
+  type CanonicalLogEvent,
+} from "./live-log.js";
