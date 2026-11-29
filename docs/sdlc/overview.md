@@ -1,6 +1,6 @@
 # Release Desk SDLC
 
-Northwind Bank runs two processes, PID-ER and PID-NC, both at version 1.1.0. Seven Grok Bot teammates run them: Intake, Release Desk Lead, Change Analyst, Standards, Security, Builder, and Release Desk Log. The public site posts a signed notice to Lead's `public-intake` routine. Lead verifies it and fetches the envelope. That path is not a `handoff.v1` message, and `intake-request` is not a kind. Lead is the only writer of `pid.state` and sends `public-status` back. Desk does not move the work. Desk reads the Log.
+Northwind Bank runs two processes, PID-ER and PID-NC, both at version 1.1.0. Seven Grok Bot teammates run them: Intake, Release Desk Lead, Change Analyst, Standards, Security, Builder, and Release Desk Log. An eighth, FDE, is defined in the repo (`docs/bots/fde.md`) and joins once Vishal creates it. The public site posts a signed notice to Lead's `public-intake` routine. Lead verifies it and fetches the envelope. That path is not a `handoff.v1` message, and `intake-request` is not a kind. Lead is the only writer of `pid.state` and sends `public-status` back. Desk does not move the work. Desk reads the Log.
 
 Visitors start at `intake.vishalmathur.org` (`apps/intake-cloudflare`). The site stores the card and notifies Lead. It does not approve a gate. The request thread is Lead's chat.
 
@@ -59,10 +59,10 @@ The owner bot drives the stage and, on a human gate, asks Vishal in its own chat
 
 | Stage | PID | Owner bot | Consulting bots | Human approver |
 | --- | --- | --- | --- | --- |
-| Intake | both | Lead | Change Analyst | |
+| Intake | both | Lead | FDE (once; requirements baseline, see `docs/bots/fde.md`) | |
 | Customer onboarding | NC | Lead | Change Analyst | |
-| Discovery | NC | Change Analyst | Standards, Security | |
-| Scope | NC | Change Analyst | Standards | |
+| Discovery | NC | Change Analyst | none by default (refines the FDE baseline; Standards or Security only for a named gap) | |
+| Scope | NC | Change Analyst | none by default (named gap only) | |
 | Proposal | NC | Change Analyst | Standards | Customer sponsor |
 | Estimation | ER | Change Analyst | Standards | |
 | Estimation | NC | Change Analyst | Builder, Security, Standards | |

@@ -25,6 +25,11 @@ export const TEAMMATE_IDS = [
   "standards",
   "security",
   "builder",
+  /**
+   * Forward-deployed engineer: requirements baseline at the intake stage.
+   * Owns no stage; Lead consults it once per request and it answers Lead only.
+   */
+  "fde",
 ] as const;
 
 export type TeammateId = (typeof TEAMMATE_IDS)[number];

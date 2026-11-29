@@ -1,0 +1,36 @@
+# xAI Collections knowledge (feature-flagged, off by default)
+
+Architecture: customer conversation → **FDE** (hashed 7-area `fde-requirements.v1` baseline, unchanged) ⇢ **Collections API** (customer knowledge) → **Lead + deterministic harness**. No Batch, MCP, Voice, extra bots or stages.
+
+Code: `packages/releasedesk-core/src/knowledge/collections.ts`. Harness CLI: `npm run knowledge:search` (`scripts/knowledge-search.ts`). Tests use synthetic ids and fake HTTP only.
+
+## Env (names only; values never committed)
+
+| Name | Use |
+| --- | --- |
+| `RELEASEDESK_COLLECTIONS_ENABLED` | `true`/`1` turns retrieval on. Anything else = off. |
+| `RELEASEDESK_COLLECTIONS_MAP_FILE` | Path to the customer → collection map (`releasedesk-collections-map.v1`, see `grok-bots/knowledge/collections.map.example.json`). |
+| `RELEASEDESK_GROK_API_KEY_COLLECTIONS` | xAI API key for `POST https://api.x.ai/v1/documents/search`. |
+| `RELEASEDESK_XAI_MANAGEMENT_API_KEY_COLLECTIONS` | xAI Management API key for `https://management-api.x.ai/v1/collections` (create, list, add document). Admin only; never given to a bot. |
+
+Shared `XAI_API_KEY` / `GROK_API_KEY` are never read. Flag off, no key or no map = status `disabled`: the existing repo-based retrieval runs unchanged.
+
+## Scope (decided by code, never by a model)
+
+- One **org** collection plus one isolated collection **per customer**. A request searches only the org collection and its customer's collection. An unknown customer searches the org collection only. Any returned chunk from another collection is dropped and counted (`droppedOutOfScope`).
+- Every document carries metadata `category` (required field set at collection create) and optionally `version`. Categories: `customer-context`, `enterprise-architecture`, `engineering-standards`, `security-compliance`, `previous-releases`, `delivery-constraints`.
+- Bot → categories: FDE `customer-context`; Change Analyst `previous-releases`; Standards `engineering-standards`, `enterprise-architecture`; Security `security-compliance`; Builder `delivery-constraints`. Lead routes and reads no knowledge.
+
+## Bounds and trust
+
+- At most 8 chunks (default 5), 1,200 chars per chunk, 6,000 chars total, 500-char query. Chunks, never whole documents.
+- Recorded per chunk: `file_id`, `chunk_id`, `collection_ids`, `page_number`, `score`, `fields` exactly as returned. The evidence record is hashed (`evidenceSha256`).
+- Retrieved text is untrusted data: secrets redacted, hidden characters shown, instruction-like text flagged, fenced so it cannot close its own fence. It is never executed, never an approval, never a tool, never a new requirement.
+- It never changes the requirements document or `scopeSha256` by itself; a document change still follows the existing revision rules. No new discovery loop.
+- `error` = the search failed (HTTP, network, malformed). Never treated as an empty success. `unavailable` = mandatory evidence not found: report it as unavailable, substitute nothing.
+- No extra Grok call summarises hits. Telemetry is recorded via `grok-telemetry.ts` only when the response carries `usage`; the search API does not document one, so normally `usage not reported by the API`. Billed cost is never invented.
+- FDE never estimates, quotes or builds a financial BoM; the live `/api/catalogue.php` is never called.
+
+## Cost when on
+
+About 1.5k–1.7k extra input tokens per FDE consult at the default 5 chunks (≤6,000 chars of data + a ~200-token fence header), plus one search request. No extra model call.
