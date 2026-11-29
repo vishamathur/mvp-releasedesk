@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { REQUEST_ID, SHA256_HEX, canonicalJson, sha256Hex } from "./canonical.js";
@@ -51,7 +52,8 @@ export type ConversationErrorCode =
   | "invalid_document"
   | "method_not_allowed"
   | "not_found"
-  | "path_escape";
+  | "path_escape"
+  | "unauthorized";
 
 export class ConversationError extends Error {
   constructor(
@@ -60,6 +62,62 @@ export class ConversationError extends Error {
   ) {
     super(message);
     this.name = "ConversationError";
+  }
+}
+
+/** Existing Intake webhook secret names. Do not invent a new key. */
+export const INTAKE_WEBHOOK_KEY_ENV = "INTAKE_WEBHOOK_KEY";
+export const INTAKE_WEBHOOK_AUTH_ENV = "INTAKE_WEBHOOK_AUTH";
+
+export type HeaderMap = Map<string, string>;
+
+export function headerMap(headers?: Headers | Record<string, string | string[] | undefined> | null): HeaderMap {
+  const out: HeaderMap = new Map();
+  if (!headers) return out;
+  if (typeof (headers as Headers).forEach === "function" && typeof (headers as Headers).get === "function") {
+    (headers as Headers).forEach((value, key) => out.set(key.toLowerCase(), value));
+    return out;
+  }
+  for (const [key, value] of Object.entries(headers as Record<string, string | string[] | undefined>)) {
+    if (value === undefined) continue;
+    out.set(key.toLowerCase(), Array.isArray(value) ? value.join(", ") : value);
+  }
+  return out;
+}
+
+function secretEqual(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+/** Credential presented by the caller. Never returns the expected secret. */
+export function presentedWebhookCredential(headers: HeaderMap, authMode: string): string | null {
+  const mode = authMode.trim() || "bearer";
+  if (mode.toLowerCase() === "bearer") {
+    const match = /^Bearer\s+(\S+)$/i.exec(headers.get("authorization") ?? "");
+    return match?.[1] ?? null;
+  }
+  const custom = /^header:(.+)$/i.exec(mode);
+  if (!custom) return null;
+  const name = custom[1]!.trim().toLowerCase();
+  return name ? (headers.get(name) ?? null) : null;
+}
+
+/**
+ * Intake webhook auth: `INTAKE_WEBHOOK_KEY` with `INTAKE_WEBHOOK_AUTH` defaulting to `bearer`.
+ * Fail closed if the key is missing or the presented value does not match. Never throws the secret.
+ */
+export function assertConversationPostAuthorized(input: {
+  headers?: Headers | Record<string, string | string[] | undefined> | null;
+  env?: NodeJS.Dict<string>;
+}): void {
+  const env = input.env ?? {};
+  const expected = env[INTAKE_WEBHOOK_KEY_ENV] ?? "";
+  const presented = presentedWebhookCredential(headerMap(input.headers), env[INTAKE_WEBHOOK_AUTH_ENV] ?? "bearer");
+  if (!expected || !presented || !secretEqual(presented, expected)) {
+    throw new ConversationError("unauthorized", "unauthorized");
   }
 }
 
@@ -414,11 +472,13 @@ export type EndpointResponse = { status: number; body: Record<string, unknown> }
 function errorResponse(err: unknown): EndpointResponse {
   if (err instanceof ConversationError) {
     const status =
-      err.code === "not_found" || err.code === "conversation_not_found"
-        ? 404
-        : err.code === "method_not_allowed"
-          ? 405
-          : 400;
+      err.code === "unauthorized"
+        ? 401
+        : err.code === "not_found" || err.code === "conversation_not_found"
+          ? 404
+          : err.code === "method_not_allowed"
+            ? 405
+            : 400;
     return { status, body: { ok: false, code: err.code, error: err.message } };
   }
   if (err instanceof Error && err.name === "ZodError") {
@@ -442,13 +502,18 @@ const CommitBodySchema = z
  *
  *   POST /v1/conversation   { requestId, messages: [{ role, text, at }] }
  *   POST /v1/requirements   { requestId, conversationSha256, document, previous? }
- *   GET  /health
+ *   GET  /health            (not a write path; no auth secret required)
+ *
+ * POSTs use the existing Intake webhook auth: INTAKE_WEBHOOK_KEY, with
+ * INTAKE_WEBHOOK_AUTH defaulting to bearer (`Authorization: Bearer <key>`).
  */
 export async function routeFdeConversationEndpoint(input: {
   method: string;
   url: string;
   body?: Uint8Array;
   outDir: string;
+  headers?: Headers | Record<string, string | string[] | undefined> | null;
+  env?: NodeJS.Dict<string>;
 }): Promise<EndpointResponse> {
   const method = input.method.toUpperCase();
   const url = new URL(input.url, "http://127.0.0.1");
@@ -461,17 +526,20 @@ export async function routeFdeConversationEndpoint(input: {
           endpoint: "fde-customer-conversation",
           liveSiteRoutedHere: false,
           format: "fde-requirements.v1+json",
+          postAuth: "INTAKE_WEBHOOK_KEY",
         },
       };
     }
     if (url.pathname === "/v1/conversation") {
       if (method !== "POST") throw new ConversationError("method_not_allowed", "POST /v1/conversation");
+      assertConversationPostAuthorized({ headers: input.headers, env: input.env });
       const conv = ingestCustomerConversation({ bytes: input.body ?? new Uint8Array() });
       const paths = await writeConversationFiles(conv, input.outDir);
       return { status: 200, body: ingestResult(conv, paths) };
     }
     if (url.pathname === "/v1/requirements") {
       if (method !== "POST") throw new ConversationError("method_not_allowed", "POST /v1/requirements");
+      assertConversationPostAuthorized({ headers: input.headers, env: input.env });
       if (!input.body || input.body.byteLength === 0) {
         throw new ConversationError("invalid_payload", "a requirements commit body is required");
       }

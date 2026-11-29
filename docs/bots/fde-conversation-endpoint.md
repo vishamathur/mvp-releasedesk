@@ -22,10 +22,11 @@ Code:
 
 ## How a site would post here later
 
-After a future deploy of this endpoint (not this change), the site would stop posting cards to Intake's webhook and would instead:
+After a future deploy of this endpoint (not this change), the site would stop posting cards to Intake's webhook and would instead POST with the same webhook auth the site already uses for Intake: `Authorization: Bearer <key>`, checked against the existing injected secret `INTAKE_WEBHOOK_KEY` (`INTAKE_WEBHOOK_AUTH` defaults to `bearer`; `header:<Name>` is also allowed). This change does not invent a new secret name, does not print the key, and does not switch the live site.
 
 ```http
 POST /v1/conversation
+Authorization: Bearer <INTAKE_WEBHOOK_KEY>
 Content-Type: application/json
 
 {
@@ -40,8 +41,11 @@ The response is metadata only (hashes and file paths), never visitor text and ne
 
 FDE extracts the seven-area baseline from that conversation and posts the existing JSON document (not a handoff.v1 message, and not via Lead's webhook):
 
+Unauthenticated or wrong-key POSTs to `/v1/conversation` and `/v1/requirements` return `401 unauthorized` and write nothing. `GET /health` does not require the key and is not a write path.
+
 ```http
 POST /v1/requirements
+Authorization: Bearer <INTAKE_WEBHOOK_KEY>
 Content-Type: application/json
 
 {
@@ -70,6 +74,7 @@ CLI equivalents: `ingest --file conversation.json --out DIR` and `commit --file 
 - It is not a `handoff.v1` message. The visitor is not a handoff sender. A handoff-shaped payload is refused.
 - FDE still talks only to Lead in `handoff.v1` (`fde_only_with_lead`).
 - It does not write `pid.state`, approve a gate, or run a shell for Collections search.
+- HTTP POSTs require `INTAKE_WEBHOOK_KEY` (the existing Intake webhook secret). The default listen bind is still `127.0.0.1`. There is no unauthenticated public bind.
 - It does not notify Lead and does not point anything at Lead's webhook.
 - It does not include signed intake-request fields. Binding is `schema + requestId + sha256` of the exact conversation bytes.
 - A conversation-sourced document may have an empty `sources.intakeRefs` when `sources.customerConversation` is present. Intake-sourced documents are unchanged; their hashes are unchanged because `customerConversation` is optional and omitted on those documents.

@@ -12,7 +12,9 @@
  *     --conversation-sha <64 hex> --out /tmp/fde-conv [--previous r0.json]
  *   npm run fde:conversation -- listen --port 8788 --out /tmp/fde-conv
  *
- * listen binds 127.0.0.1 only (not a public channel):
+ * listen binds 127.0.0.1 only (not a public channel). POSTs require the existing
+ * Intake webhook secret INTAKE_WEBHOOK_KEY (INTAKE_WEBHOOK_AUTH, default bearer).
+ * The secret is never printed. GET /health is not a write path.
  *   POST /v1/conversation  { requestId, messages: [{ role: "customer"|"fde", text, at }] }
  *   POST /v1/requirements  { requestId, conversationSha256, document, previous? }
  *   GET  /health
@@ -31,6 +33,7 @@ import { pathToFileURL } from "node:url";
 import {
   CUSTOMER_CONVERSATION_MAX_BYTES,
   ConversationError,
+  INTAKE_WEBHOOK_KEY_ENV,
   commitRequirementsRevision,
   ingestCustomerConversation,
   ingestResult,
@@ -105,20 +108,31 @@ export async function runListen(argv: string[]): Promise<void> {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new ConversationError("invalid_payload", "--port must be an integer 1-65535");
   }
+  if (!process.env[INTAKE_WEBHOOK_KEY_ENV]) {
+    throw new ConversationError("unauthorized", `${INTAKE_WEBHOOK_KEY_ENV} is required to listen`);
+  }
   const host = "127.0.0.1";
   const server = createServer((req, res) => {
     const method = req.method ?? "GET";
     const url = req.url ?? "/";
     const work = (async () => {
       const body = method === "POST" ? await readBody(req) : undefined;
-      return routeFdeConversationEndpoint({ method, url, body, outDir });
+      return routeFdeConversationEndpoint({
+        method,
+        url,
+        body,
+        outDir,
+        headers: req.headers,
+        env: process.env,
+      });
     })();
     work.then(
       (result) => writeHttp(res, result.status, result.body),
       (err) => {
         const message = err instanceof ConversationError ? err.message : "request failed";
         const code = err instanceof ConversationError ? err.code : "invalid_payload";
-        writeHttp(res, 400, { ok: false, code, error: message });
+        const status = err instanceof ConversationError && err.code === "unauthorized" ? 401 : 400;
+        writeHttp(res, status, { ok: false, code, error: message });
       },
     );
   });
@@ -130,6 +144,7 @@ export async function runListen(argv: string[]): Promise<void> {
         listening: `http://${host}:${port}`,
         bind: host,
         liveSiteRoutedHere: false,
+        postAuth: INTAKE_WEBHOOK_KEY_ENV,
         routes: ["GET /health", "POST /v1/conversation", "POST /v1/requirements"],
         outDir,
       });

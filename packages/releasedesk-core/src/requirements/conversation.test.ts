@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -7,6 +7,7 @@ import {
   CUSTOMER_CONVERSATION_MAX_BYTES,
   ConversationError,
   commitRequirementsRevision,
+  INTAKE_WEBHOOK_KEY_ENV,
   conversationBindingSha256,
   conversationPaths,
   encodeJsonBody,
@@ -22,6 +23,11 @@ import { validateRequirementsDocument, type RequirementsDocument } from "./docum
 const REQUEST = "REQ-20261130-035700";
 const AT = "2026-11-30T03:57:00+05:30";
 const FAKE_GH = "ghp" + "_" + "x".repeat(36);
+// Short fixture; not a production secret. Matches the Intake webhook env name.
+const WEBHOOK_KEY = "test-webhook-key";
+const authEnv = { [INTAKE_WEBHOOK_KEY_ENV]: WEBHOOK_KEY };
+const authHeaders = { authorization: `Bearer ${WEBHOOK_KEY}` };
+
 
 function payload(extra: Record<string, unknown> = {}, messages?: unknown) {
   return {
@@ -161,6 +167,8 @@ describe("FDE customer conversation (untrusted data, not a handoff)", () => {
       url: "/v1/conversation",
       body: posted,
       outDir: dir,
+      headers: authHeaders,
+      env: authEnv,
     });
     expect(ingested.status).toBe(200);
     expect(ingested.body.ok).toBe(true);
@@ -183,6 +191,8 @@ describe("FDE customer conversation (untrusted data, not a handoff)", () => {
         document,
       }),
       outDir: dir,
+      headers: authHeaders,
+      env: authEnv,
     });
     expect(committed.status).toBe(200);
     expect(committed.body.ok).toBe(true);
@@ -220,8 +230,56 @@ describe("FDE customer conversation (untrusted data, not a handoff)", () => {
         endpoint: "fde-customer-conversation",
         liveSiteRoutedHere: false,
         format: "fde-requirements.v1+json",
+        postAuth: "INTAKE_WEBHOOK_KEY",
       },
     });
+    expect(JSON.stringify(res.body)).not.toContain(WEBHOOK_KEY);
+  });
+
+  it("rejects unauthenticated or wrong-key POSTs with 401 and does not write files", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "fde-conv-"));
+    const posted = bodyOf(payload());
+    const unauth = await routeFdeConversationEndpoint({
+      method: "POST",
+      url: "/v1/conversation",
+      body: posted,
+      outDir: dir,
+    });
+    expect(unauth.status).toBe(401);
+    expect(unauth.body).toEqual({ ok: false, code: "unauthorized", error: "unauthorized" });
+    expect(JSON.stringify(unauth)).not.toContain(WEBHOOK_KEY);
+
+    const wrong = await routeFdeConversationEndpoint({
+      method: "POST",
+      url: "/v1/conversation",
+      body: posted,
+      outDir: dir,
+      headers: { authorization: "Bearer wrong-webhook-key" },
+      env: authEnv,
+    });
+    expect(wrong.status).toBe(401);
+    expect(JSON.stringify(wrong)).not.toContain(WEBHOOK_KEY);
+    expect(JSON.stringify(wrong)).not.toContain("wrong-webhook-key");
+
+    const missingKey = await routeFdeConversationEndpoint({
+      method: "POST",
+      url: "/v1/conversation",
+      body: posted,
+      outDir: dir,
+      headers: authHeaders,
+      env: {},
+    });
+    expect(missingKey.status).toBe(401);
+
+    const reqUnauth = await routeFdeConversationEndpoint({
+      method: "POST",
+      url: "/v1/requirements",
+      body: bodyOf({ requestId: REQUEST, conversationSha256: "a".repeat(64), document: {} }),
+      outDir: dir,
+    });
+    expect(reqUnauth.status).toBe(401);
+
+    await expect(readdir(dir)).resolves.toEqual([]);
   });
 
   it("resolves output files under the given directory and rejects path escape", async () => {
