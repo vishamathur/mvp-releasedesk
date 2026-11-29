@@ -33,6 +33,10 @@ CHAT_DAILY_MAX = "3000"
 LEAD_BOT_ID = "46e50097-0409-4972-9be0-6ade37563135"
 LEAD_DELIVERY = "webhook"
 LEAD_WEBHOOK_AUTH = "bearer"
+# Default front door stays the live Intake webhook (posted via LEAD_WEBHOOK_URL).
+# Do not set FRONT_DOOR_MODE to fde-conversation in production. The FDE path is not live.
+FRONT_DOOR_MODE = "intake-webhook"
+FDE_CONVERSATION_PATH = "/api/fde-conversation.php"
 
 # Pages has no Cron Triggers, so this file does not declare [triggers]. crons would not run.
 # Retention is enforced on API traffic: appRun calls intakeCleanup through waitUntil.

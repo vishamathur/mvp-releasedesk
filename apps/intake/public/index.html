@@ -16,7 +16,7 @@
   <div class="wrap top-inner">
     <a class="brand" href="#main" aria-label="Release Desk home"><span class="brand-mark" aria-hidden="true">RD</span><span>Release Desk</span></a>
     <nav aria-label="Main">
-      <a href="#catalogue">Catalogue</a><a href="#paths" class="hide-sm">Start a request</a><a href="#track">Track<span class="hide-sm"> a request</span></a>
+      <a href="#front-door">Front door</a><a href="#catalogue">Catalogue</a><a href="#paths" class="hide-sm">Start a request</a><a href="#track">Track<span class="hide-sm"> a request</span></a>
     </nav>
   </div>
 </header>
@@ -26,7 +26,7 @@
     <div class="wrap">
       <p class="eyebrow">Delivery requests</p>
       <h1>Change an application you already have, or build something new.</h1>
-      <p class="lede">Choose a path, pick an item from the catalogue and tell us what you need. Release Desk Lead routes it through estimation, finance and security review. A person approves every gate.</p>
+      <p class="lede">Choose a path, pick an item from the catalogue and tell us what you need. Today a submitted request is stored here and a signed notice is sent to Intake's webhook. The intended front door is a conversation with FDE, which is not live yet. A person approves every gate.</p>
 
       <div class="paths" id="paths" role="radiogroup" aria-label="Request type">
         <article class="path">
@@ -59,12 +59,52 @@
         </article>
       </div>
 
-      <ol class="how" aria-label="How it works">
+      <p class="live-label">Live request form</p>
+      <ol class="how" aria-label="How it works today">
         <li><span>1</span><div><strong>Choose</strong> a path or a catalogue item</div></li>
-        <li><span>2</span><div><strong>Describe</strong> the request; the assistant can help</div></li>
-        <li><span>3</span><div><strong>Review</strong>: estimate, finance and security, each approved by a person</div></li>
+        <li><span>2</span><div><strong>Describe</strong> the request; the assistant can help fill the form</div></li>
+        <li><span>3</span><div><strong>Submit</strong> to this site; a signed notice goes to Intake's webhook</div></li>
         <li><span>4</span><div><strong>Track</strong> progress with your reference and status key</div></li>
       </ol>
+    </div>
+  </section>
+
+
+  <section id="front-door" class="section" aria-labelledby="front-door-title">
+    <div class="wrap">
+      <div class="front-door-card">
+        <div class="form-head">
+          <p class="eyebrow">Intended V2 front door</p>
+          <h2 id="front-door-title">A conversation with FDE</h2>
+          <p class="hint" id="front-door-live-note">This path is not live. The site's destination is still Intake's webhook. Use the request form below.</p>
+        </div>
+        <p>The intended entry is a customer conversation with the Functional Design Engineer (FDE). FDE produces a hashed seven-area functional and technical requirements baseline. Collections sits beside FDE for customer knowledge.</p>
+        <ol class="front-door-steps">
+          <li>You describe what you need to FDE.</li>
+          <li>FDE produces the hashed seven-area baseline.</li>
+          <li>For financial work, the intended chain is FDE to Lead, Lead to Change Analyst, Change Analyst back to Lead, and Lead back to FDE. That chain is documented here only; it is not live bot behaviour.</li>
+          <li>The request then proceeds through the Release Desk harness, with a person approving every gate.</li>
+        </ol>
+        <p class="hint">Cutover order: first the FDE conversation endpoint must exist and be reviewed; then the site can be switched from Intake's webhook to that endpoint; then Intake can be removed. The site will not be left without a posting target, and it will not be pointed at Lead.</p>
+        <form id="fde-conversation-form" novalidate>
+          <fieldset class="step">
+            <legend>Start with FDE when this path is live</legend>
+            <div class="grid">
+              <label>Your name<input name="contactName" maxlength="120" autocomplete="name" /></label>
+              <label>Email<input name="email" type="email" maxlength="200" autocomplete="email" /></label>
+              <label class="wide">Company or organisation (optional)<input name="company" maxlength="200" autocomplete="organization" /></label>
+              <label class="wide">What you need<textarea name="need" rows="5" maxlength="4000" placeholder="Describe the change or the new application in your own words."></textarea></label>
+            </div>
+            <label class="consent"><input type="checkbox" name="consent" />
+              <span>I agree that these details would be stored and processed, including by an AI model, so FDE can prepare a requirements baseline. I won't include passwords or confidential data.</span></label>
+            <div class="submit-row">
+              <button type="submit" id="fde-conversation-submit" class="not-live" disabled>Start with FDE (not live)</button>
+              <p class="hint" id="fde-conversation-hint">This form is wired only to /api/fde-conversation.php, which is not live and is not the site's destination. It will not send a request until that endpoint exists, is reviewed, and the front-door switch is changed from intake-webhook.</p>
+            </div>
+            <p id="fde-conversation-status" role="status" aria-live="polite"></p>
+          </fieldset>
+        </form>
+      </div>
     </div>
   </section>
 
@@ -237,8 +277,8 @@
               <span>I agree that these details are stored for 24 hours and processed, including by an AI model, so Release Desk can review and respond. I won't include passwords or confidential data.</span></label>
             <p id="assistant-filled" class="hint" hidden>These fields were filled in by the assistant. Check them before submitting.</p>
             <div class="submit-row">
-              <button type="submit" id="submit">Submit to Release Desk Lead</button>
-              <p class="hint">The submitted price is calculated on the server. Nothing here is an offer or an approval.</p>
+              <button type="submit" id="submit">Submit request</button>
+              <p class="hint">The request is stored here and a signed notice is sent to Intake's webhook. The submitted price is calculated on the server. Nothing here is an offer or an approval.</p>
             </div>
             <p id="form-status" role="status" aria-live="polite"></p>
           </fieldset>
@@ -292,7 +332,7 @@
     <button type="button" class="icon-btn" id="assistant-close" aria-label="Close the assistant">×</button>
   </div>
   <div id="chat-log" class="chat-log" aria-live="polite"></div>
-  <p class="hint chat-empty" id="chat-empty">Choose a path or a catalogue item first, then describe what you need. This is an automated AI assistant. It cannot approve, price or send anything. It only helps fill the form. A person on the Release Desk team reviews every request you submit. Don't type passwords, account numbers or ID numbers here.</p>
+  <p class="hint chat-empty" id="chat-empty">Choose a path or a catalogue item first, then describe what you need. This is an automated AI assistant for the live request form. It is not the FDE conversation front door. It cannot approve, price or send anything. It only helps fill the form. A person on the Release Desk team reviews every request you submit. Don't type passwords, account numbers or ID numbers here.</p>
   <form id="chat-form" class="chat-input">
     <label class="sr-only" for="chat-text">Message to the assistant</label>
     <input id="chat-text" maxlength="1500" placeholder="Describe what you need…" autocomplete="off" />

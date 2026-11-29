@@ -1905,6 +1905,62 @@ async function apiChat(c) {
     missingFields: injected ? [] : phpArrayValues(out.missingFields).filter((f) => CHAT_DRAFT_FIELDS.includes(f)), readyToSubmit: injected ? false : !phpEmpty(out.readyToSubmit), suggestedServices: injected ? [] : services });
 }
 
+
+// ---------------------------------------------------------------- V2 front door (reviewable; default remains Intake webhook)
+// The live site posts a signed notice to Intake's webhook (LEAD_WEBHOOK_URL / LEAD_DELIVERY).
+// The intended V2 entry is a customer conversation with FDE at /api/fde-conversation.php.
+// That path is not live in this change: it never stores a card and never delivers a notice.
+// FRONT_DOOR_MODE defaults to intake-webhook. Setting it to fde-conversation does not
+// enable delivery; a later reviewed change must implement the real FDE endpoint first.
+export const FRONT_DOOR_INTAKE_WEBHOOK = "intake-webhook";
+export const FRONT_DOOR_FDE_CONVERSATION = "fde-conversation";
+export const FDE_CONVERSATION_PATH_DEFAULT = "/api/fde-conversation.php";
+export const FDE_CONVERSATION_NOT_LIVE = "fde_conversation_not_live";
+export const FDE_CONVERSATION_NOT_LIVE_MESSAGE = "The FDE conversation front door is not live. This site still posts to Intake's webhook. Use the request form.";
+
+export function frontDoorMode(cfg) {
+  const v = String(cfg?.FRONT_DOOR_MODE ?? FRONT_DOOR_INTAKE_WEBHOOK).trim().toLowerCase();
+  return v === FRONT_DOOR_FDE_CONVERSATION ? FRONT_DOOR_FDE_CONVERSATION : FRONT_DOOR_INTAKE_WEBHOOK;
+}
+
+export function fdeConversationPath(cfg) {
+  const v = String(cfg?.FDE_CONVERSATION_PATH ?? FDE_CONVERSATION_PATH_DEFAULT).trim();
+  return /^\/api\/[A-Za-z0-9._-]+$/.test(v) ? v : FDE_CONVERSATION_PATH_DEFAULT;
+}
+
+/** Always false in this change. The named path must not become the live destination. */
+export function fdeConversationLive(_cfg) {
+  return false;
+}
+
+export function frontDoorPublic(cfg) {
+  return {
+    mode: frontDoorMode(cfg),
+    liveDestination: FRONT_DOOR_INTAKE_WEBHOOK,
+    fdeConversationPath: fdeConversationPath(cfg),
+    fdeConversationLive: fdeConversationLive(cfg),
+    // Documented finance chain for the reviewable V2 path; not live bot behaviour.
+    financeChain: ["fde", "lead", "change-analyst", "lead", "fde"],
+  };
+}
+
+async function apiFrontDoor(c) {
+  if (c.request.method !== "GET") return respond(405, { ok: false, error: "method_not_allowed" });
+  const paused = submissionsPaused(c.cfg);
+  return respond(200, { ok: true, submissionsPaused: paused, ...frontDoorPublic(c.cfg) }, { "Cache-Control": paused ? "no-store" : "public, max-age=60" });
+}
+
+async function apiFdeConversation(c) {
+  if (submissionsPaused(c.cfg)) return submissionsPausedResponse();
+  const [body, err] = await appReadJson(c);
+  if (err) return respond(...err);
+  const [ok, retry] = await appRateLimit(c, "fde-conversation", phpInt(c.cfg.RATE_LIMIT_MAX ?? 5), phpInt(c.cfg.RATE_LIMIT_WINDOW_SEC ?? 600));
+  if (!ok) return respond(429, { ok: false, error: "rate_limited", message: "Too many submissions. Please try again later." }, { "Retry-After": String(retry) });
+  // Fail closed: do not store visitor text, do not deliver to Intake, Lead, or any FDE endpoint.
+  await appLog(c, { event: "fde_conversation_rejected", reason: "not_live", mode: frontDoorMode(c.cfg) });
+  return respond(503, { ok: false, error: FDE_CONVERSATION_NOT_LIVE, message: FDE_CONVERSATION_NOT_LIVE_MESSAGE, liveDestination: FRONT_DOOR_INTAKE_WEBHOOK });
+}
+
 // ---------------------------------------------------------------- router (bootstrap.php + .htaccess)
 
 export const ROUTES = {
@@ -1917,6 +1973,8 @@ export const ROUTES = {
   "/api/style.php": apiStyle, // Cloudflare build only (inspiration photo style); the PHP build has no equivalent
   "/api/repo-check.php": apiRepoCheck, // Cloudflare build only: live repository check for enhancement requests
   "/api/envelope.php": apiEnvelope, // Cloudflare build only: Lead fetches the full envelope named in a webhook notice
+  "/api/front-door.php": apiFrontDoor, // Cloudflare build only: public front-door mode; default remains Intake webhook
+  "/api/fde-conversation.php": apiFdeConversation, // Cloudflare build only: not-yet-live FDE entry; always fail-closed here
 };
 
 /** Non-secret settings come from wrangler.toml [vars]; secrets from `wrangler pages secret put`. */
@@ -1948,6 +2006,9 @@ export function appConfig(env) {
     INTAKE_SUBMISSIONS_PAUSED: v("INTAKE_SUBMISSIONS_PAUSED", ""),
     GITHUB_REPO_CHECK_TOKEN: v("GITHUB_REPO_CHECK_TOKEN", ""), // optional Pages secret: read access to private repos the account was invited to
     REPO_RATE_LIMIT_MAX: v("REPO_RATE_LIMIT_MAX", 20),
+    // Front-door switch. Default is the live Intake webhook. Do not set this to fde-conversation in production.
+    FRONT_DOOR_MODE: v("FRONT_DOOR_MODE", FRONT_DOOR_INTAKE_WEBHOOK),
+    FDE_CONVERSATION_PATH: v("FDE_CONVERSATION_PATH", FDE_CONVERSATION_PATH_DEFAULT),
   };
 }
 
@@ -1962,7 +2023,7 @@ export async function appRun(handler, request, env, ctx) {
     try { await appLog(c, { event: "unhandled", handler: handler.name, reason: String(e?.message ?? e).slice(0, 160) }); } catch { /* the 500 below is the real error */ }
     res = respond(500, { ok: false, error: "server_error", message: "Something went wrong. Please try again later." });
   }
-  if (handler !== apiCatalogue && ctx && typeof ctx.waitUntil === "function") {
+  if (handler !== apiCatalogue && handler !== apiFrontDoor && ctx && typeof ctx.waitUntil === "function") {
     // Pause stops delivery of new and queued cards. Retention, including the 24 h daily chat bucket, still runs.
     if (!submissionsPaused(c.cfg)) ctx.waitUntil(drainOutbox({ ...c, now: nowSec() }).catch(() => {}));
     ctx.waitUntil(intakeCleanup({ ...c, now: nowSec() }).catch(() => {}));

@@ -201,6 +201,7 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
     const banner = $("#pause-banner"); if (banner) banner.hidden = false;
     const submit = $("#submit"); if (submit) { submit.disabled = true; submit.textContent = "Submissions paused"; }
     const reply = $("#reply-send"); if (reply) reply.disabled = true;
+    const fde = $("#fde-conversation-submit"); if (fde) { fde.disabled = true; fde.textContent = "Submissions paused"; }
   };
 
   // ---- submit
@@ -232,7 +233,7 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
       if (r.ok && d.ok) {
         location.hash = `status=${d.referenceId}&token=${d.statusToken}`;
         st.textContent = d.message + " Bookmark this page: the link now includes your status key.";
-        say("assistant", `Submitted. Your reference is ${d.referenceId}. Release Desk Lead will post updates below.`);
+        say("assistant", `Submitted. Your reference is ${d.referenceId}. You can track it below. A signed notice was sent to Intake's webhook.`);
         loadStatusFromHash();
         return;
       }
@@ -246,7 +247,7 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
       st.textContent = r.status === 429 ? "Too many submissions. Please try again later."
         : d.error === "validation" ? "Please check: " + d.fields.map((k) => LABELS[k] || k).join(", ") + "." : "Something went wrong. Please try again later.";
     } catch { st.className = "error"; st.textContent = "Network error. Please try again."; }
-    finally { if (!document.body.classList.contains("submissions-paused")) { btn.disabled = false; btn.textContent = "Submit to Release Desk Lead"; } }
+    finally { if (!document.body.classList.contains("submissions-paused")) { btn.disabled = false; btn.textContent = "Submit request"; } }
   });
 
   // ---- catalogue
@@ -467,6 +468,60 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
   $("#assistant-open-2").addEventListener("click", (e) => openAssistant(e.currentTarget));
   $("#assistant-close").addEventListener("click", closeAssistant);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !drawer.hidden) closeAssistant(); });
+
+
+  // ---- intended FDE front door (not live; default destination remains Intake's webhook)
+  const FDE_NOT_LIVE_MSG = "The FDE conversation front door is not live. This site still posts to Intake's webhook. Use the request form.";
+  let frontDoor = { mode: "intake-webhook", liveDestination: "intake-webhook", fdeConversationPath: "/api/fde-conversation.php", fdeConversationLive: false };
+  const setFrontDoorLive = (live) => {
+    const btn = $("#fde-conversation-submit");
+    const note = $("#front-door-live-note");
+    const hint = $("#fde-conversation-hint");
+    if (document.body.classList.contains("submissions-paused")) return;
+    if (!btn) return;
+    if (live) {
+      btn.disabled = false;
+      btn.classList.remove("not-live");
+      btn.textContent = "Start with FDE";
+      if (note) note.textContent = "This path would post only to the named FDE conversation endpoint, not to Intake's webhook and not to Lead.";
+    } else {
+      btn.disabled = true;
+      btn.classList.add("not-live");
+      btn.textContent = "Start with FDE (not live)";
+      if (note) note.textContent = "This path is not live. The site's destination is still Intake's webhook. Use the request form below.";
+      if (hint) hint.textContent = "This form is wired only to " + frontDoor.fdeConversationPath + ", which is not live and is not the site's destination. It will not send a request until that endpoint exists, is reviewed, and the front-door switch is changed from intake-webhook.";
+    }
+  };
+  $("#fde-conversation-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const st = $("#fde-conversation-status"); st.textContent = ""; st.className = "";
+    if (document.body.classList.contains("submissions-paused")) { st.className = "error"; st.textContent = PAUSE_MSG; return; }
+    if (!frontDoor.fdeConversationLive) { st.className = "error"; st.textContent = FDE_NOT_LIVE_MSG; return; }
+    const f = e.target.elements;
+    if (!f.contactName.value.trim() || !f.email.value.trim() || !f.need.value.trim() || !f.consent.checked) {
+      st.className = "error"; st.textContent = "Please add your name, email, what you need, and consent first."; return;
+    }
+    const btn = $("#fde-conversation-submit"); btn.disabled = true; btn.textContent = "Sending…";
+    try {
+      const path = String(frontDoor.fdeConversationPath || "/api/fde-conversation.php").replace(/^\//, "");
+      const [r, d] = await post(path, { contactName: f.contactName.value, email: f.email.value, company: f.company.value, need: f.need.value, consent: f.consent.checked });
+      if (d.error === "submissions_paused") { applyPause(true); st.className = "error"; st.textContent = d.message || PAUSE_MSG; return; }
+      if (d.error === "fde_conversation_not_live") { setFrontDoorLive(false); st.className = "error"; st.textContent = d.message || FDE_NOT_LIVE_MSG; return; }
+      st.className = "error";
+      st.textContent = r.status === 429 ? "Too many submissions. Please try again later." : (d.message || "The FDE conversation front door is not live. Use the request form.");
+    } catch { st.className = "error"; st.textContent = "Network error. Please try again."; }
+    finally { if (!document.body.classList.contains("submissions-paused")) setFrontDoorLive(frontDoor.fdeConversationLive); }
+  });
+  (async () => {
+    try {
+      const d = await (await fetch("api/front-door.php")).json();
+      if (d && d.ok) {
+        frontDoor = { mode: d.mode, liveDestination: d.liveDestination, fdeConversationPath: d.fdeConversationPath, fdeConversationLive: d.fdeConversationLive === true };
+        applyPause(d.submissionsPaused === true);
+        setFrontDoorLive(frontDoor.fdeConversationLive);
+      }
+    } catch { setFrontDoorLive(false); }
+  })();
 
   (async () => {
     try {

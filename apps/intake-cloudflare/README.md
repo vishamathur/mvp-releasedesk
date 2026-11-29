@@ -2,10 +2,10 @@
 
 **Status: deployed.** This build serves https://intake.vishalmathur.org from the Cloudflare Pages project
 `vishalmathur-intake` (production branch `main`, also at `vishalmathur-intake.pages.dev`). The D1 database
-`vishalmathur-intake` is bound as `DB`. Intake cards and visitor messages are delivered to Release Desk Lead by webhook
-(`LEAD_DELIVERY=webhook`, `Authorization: Bearer`), signed with HMAC-SHA256. Lead's `public-intake` routine checks the
-signature and treats cards marked TEST as tests: it logs them and opens nothing. Secret values live only in Pages secrets,
-never in this repo.
+`vishalmathur-intake` is bound as `DB`. Intake cards and visitor messages are delivered by webhook
+(`LEAD_DELIVERY=webhook`, `Authorization: Bearer`), signed with HMAC-SHA256. The live destination is **Intake's webhook**,
+configured as `LEAD_WEBHOOK_URL` (the variable name is historical). The intended V2 front door is a customer conversation
+with FDE; that path is not live. Secret values live only in Pages secrets, never in this repo.
 
 A port of [`apps/intake`](../intake) (PHP for GoDaddy cPanel) to Cloudflare Pages in advanced mode. The visitor
 front end is the same file set (`apps/intake/public/index.html`, `app.js`, `styles.css`, copied at build time). The page offers three request types: Website creation (PID-NC with a website brief, see
@@ -104,6 +104,20 @@ The tests port `apps/intake/tests/unit-tests.php` and `integration-tests.php` wi
 `migrations/` against in-memory SQLite, and fail on any network call except the live repository checks (`repo.test.mjs` and every test
 that submits an enhancement call api.github.com, gitlab.com and bitbucket.org for real; unauthenticated GitHub allows 60 calls an hour per IP). Grok is never stubbed: the Grok tests check the
 request body and the error path only.
+
+
+## V2 front door (not live; default remains Intake's webhook)
+
+The intended customer entry is a conversation with FDE, which produces a hashed seven-area functional and technical
+requirements baseline. For financial work, the documented (not live) chain is FDE → Lead → Change Analyst → Lead → FDE.
+See [CUTOVER.md](./CUTOVER.md) for the switch order.
+
+| Path | Who | Notes |
+|---|---|---|
+| `GET /api/front-door.php` | public | Reports `mode`, `liveDestination` (always `intake-webhook` in this change), `fdeConversationPath`, and `fdeConversationLive` (always `false` here) |
+| `POST /api/fde-conversation.php` | public, same intake rate limit | **Not live.** Returns `503 fde_conversation_not_live`, stores nothing, and delivers nothing. Fail-closed even if `FRONT_DOOR_MODE=fde-conversation` |
+
+`FRONT_DOOR_MODE` defaults to `intake-webhook` in `wrangler.toml`. Do not set it to `fde-conversation` in production. Do not change production Pages secrets or the live webhook destination as part of this change. The live request form still posts to `/api/intake.php`.
 
 ## Deploy
 

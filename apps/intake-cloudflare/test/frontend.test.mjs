@@ -74,3 +74,20 @@ test("front end: submissions-paused banner and disable path are present", () => 
   assert.ok(js.includes("applyPause") && js.includes("submissionsPaused") && js.includes("submissions-paused"));
   assert.ok(css.includes(".pause-banner") && css.includes("body.submissions-paused"));
 });
+
+test("front end: intended FDE front door is present and not claimed live", () => {
+  assert.ok(html.includes('id="front-door"') && html.includes('id="fde-conversation-form"'));
+  assert.ok(html.includes('id="fde-conversation-submit"') && html.includes("not live"));
+  assert.ok(html.includes("Intake's webhook"));
+  assert.ok(html.includes("hashed seven-area"));
+  assert.ok(html.includes("FDE to Lead") && html.includes("Change Analyst"));
+  assert.ok(html.includes("/api/fde-conversation.php"));
+  assert.ok(js.includes("fdeConversationLive") && js.includes("api/front-door.php"));
+  assert.ok(js.includes('post(path') || js.includes("fdeConversationPath"));
+  assert.ok(!html.includes("Submit to Release Desk Lead"));
+  assert.ok(html.includes("Submit request"));
+  assert.ok(js.includes('textContent = "Submit request"'));
+  assert.ok(js.includes("It will not send a request until") || html.includes("which is not live and is not the site's destination"));
+  assert.ok(html.includes("It is not the FDE conversation front door"));
+  assert.ok(css.includes(".front-door-card") && css.includes("button.not-live:disabled"));
+});
