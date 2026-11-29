@@ -4,7 +4,10 @@
  * a Collections tool from it. See docs/knowledge/collections.md.
  *
  *   npm run knowledge:search -- --request REQ-... --bot fde|change-analyst|standards|security|builder \
- *     --customer <customer-id> --query "<text>" [--mandatory] [--limit 5] --out <dir>
+ *     --customer <customer-id> --query-file <path> [--mandatory] [--limit 5] --out <dir>
+ *
+ * Prefer --query-file so visitor/FDE/card free text is never placed on a Shell command line.
+ * --query is only for typed fields. Do not pass the live form card's ask on --query (F1).
  *
  * Writes knowledge.<bot>.<sha12>.json (evidence record) and .data.txt (fenced untrusted data for the bot).
  * Prints the status line only, never chunk text. Exit 0 for ok/disabled; exit 1 for error, or
@@ -16,6 +19,7 @@ import {
   COLLECTIONS_ENV,
   parseCollectionsMap,
   renderKnowledgeAsData,
+  resolveKnowledgeQuery,
   searchKnowledge,
   type KnowledgeBot,
 } from "../packages/releasedesk-core/src/knowledge/collections.ts";
@@ -33,11 +37,21 @@ function required(name: string): string {
 async function main(): Promise<number> {
   const mapFile = process.env[COLLECTIONS_ENV.mapFile];
   const map = mapFile ? parseCollectionsMap(JSON.parse(await readFile(mapFile, "utf8"))) : null;
+  const queryFilePath = arg("query-file");
+  let queryFileText: string | null = null;
+  if (queryFilePath != null) {
+    queryFileText = await readFile(queryFilePath, "utf8");
+  }
+  const { query } = resolveKnowledgeQuery({
+    queryArg: arg("query"),
+    queryFilePath,
+    queryFileText,
+  });
   const evidence = await searchKnowledge({
     requestId: required("request"),
     bot: required("bot") as KnowledgeBot,
     customerId: arg("customer") ?? null,
-    query: required("query"),
+    query,
     mandatory: process.argv.includes("--mandatory"),
     limit: arg("limit") ? Number(arg("limit")) : undefined,
     map,
