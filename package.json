@@ -28,7 +28,7 @@
     "check:release": "npm run check -w @releasedesk/specialists --",
     "check:release:lead": "npm run check -w @releasedesk/lead --",
     "grok:estimate": "tsx scripts/grok-function-calling.ts estimate",
-    "grok:release-evidence": "tsx scripts/grok-function-calling.ts release-evidence",
+    "grok:release-evidence": "bash scripts/with-responses-api.sh tsx scripts/grok-function-calling.ts release-evidence",
     "report:delivery": "tsx scripts/delivery-report.ts",
     "lint": "npm run lint -w @northwind/kyc",
     "seed": "npm run seed -w @northwind/kyc",
@@ -37,7 +37,7 @@
     "customer-repo": "tsx scripts/create-customer-repo.ts",
     "fde:requirements": "tsx scripts/fde-requirements.ts",
     "fde:conversation": "tsx scripts/fde-conversation.ts",
-    "knowledge:search": "tsx scripts/knowledge-search.ts"
+    "knowledge:search": "bash scripts/with-collections.sh tsx scripts/knowledge-search.ts"
   },
   "engines": {
     "node": ">=20"
