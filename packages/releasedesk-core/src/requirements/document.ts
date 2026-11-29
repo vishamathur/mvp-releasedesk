@@ -62,11 +62,12 @@ const CommitSha = z.string().regex(/^[0-9a-f]{7,40}$/);
 /**
  * Where a stated or inferred fact came from.
  * intake-card: an intake ref from sources.intakeRefs; customer-doc: sources.customerDoc.sha256;
- * requestor-answer: an answered question id (Q-n); code: "<path>[:<line>]@<commit>" within pathsRead.
+ * customer-conversation: sources.customerConversation.sha256; requestor-answer: an answered question id (Q-n);
+ * code: "<path>[:<line>]@<commit>" within pathsRead.
  */
 export const SourceSchema = z
   .object({
-    kind: z.enum(["intake-card", "customer-doc", "requestor-answer", "code"]),
+    kind: z.enum(["intake-card", "customer-doc", "customer-conversation", "requestor-answer", "code"]),
     ref: NonEmpty,
   })
   .strict();
@@ -220,8 +221,10 @@ export const RequirementsDocumentSchema = z
     createdAt: z.string().datetime({ offset: true }),
     sources: z
       .object({
-        intakeRefs: z.array(z.string().regex(/^intake:[^@\s]+@\S+$/)).min(1),
+        intakeRefs: z.array(z.string().regex(/^intake:[^@\s]+@\S+$/)),
         customerDoc: z.object({ sha256: Sha256, bindingSha256: Sha256 }).strict().nullable(),
+        /** Present when the baseline was extracted from a customer conversation (V2 front door). Optional so existing intake-sourced documents keep their hashes. */
+        customerConversation: z.object({ sha256: Sha256, bindingSha256: Sha256 }).strict().nullable().optional(),
         repo: z
           .object({
             fullName: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
@@ -373,6 +376,10 @@ export function validateRequirementsDocument(raw: unknown): RequirementsValidati
   const doc = parsed.data;
   const errors: string[] = [];
 
+  if (doc.sources.intakeRefs.length === 0 && !doc.sources.customerConversation) {
+    errors.push("a document needs at least one intake ref or a customer conversation");
+  }
+
   if (doc.revision === 1 && (doc.previousSha256 !== null || doc.changeNote !== null)) {
     errors.push("revision 1 has previousSha256 null and changeNote null");
   }
@@ -413,6 +420,11 @@ export function validateRequirementsDocument(raw: unknown): RequirementsValidati
       case "customer-doc":
         if (!doc.sources.customerDoc || doc.sources.customerDoc.sha256 !== source.ref) {
           errors.push(`${where} source must be the customer doc sha256 in sources.customerDoc`);
+        }
+        break;
+      case "customer-conversation":
+        if (!doc.sources.customerConversation || doc.sources.customerConversation.sha256 !== source.ref) {
+          errors.push(`${where} source must be the customer conversation sha256 in sources.customerConversation`);
         }
         break;
       case "requestor-answer":
@@ -463,7 +475,7 @@ export function validateRequirementsDocument(raw: unknown): RequirementsValidati
         errors.push(`${where} commercial items are what the requestor stated, never inferred`);
       }
       if (areaId === "commercial" && item.source?.kind === "code") {
-        errors.push(`${where} commercial items come from the card, the customer doc or a requestor answer`);
+        errors.push(`${where} commercial items come from the card, the customer conversation, the customer doc or a requestor answer`);
       }
     }
     const bases = new Set(area.items.map((i) => i.basis));

@@ -326,4 +326,34 @@ describe("fde-requirements.v1 (seven-area skeleton)", () => {
     );
     expect(checkNextRevision(r1, { ...answered, revision: 3 })).toContain("revision must be 2");
   });
+
+  it("accepts a conversation-sourced document with no intake refs, and keeps intake-sourced documents valid without customerConversation", () => {
+    expect(errorsOf(erDoc())).toBe("");
+    expect("customerConversation" in erDoc().sources).toBe(false);
+    const noSource = erDoc();
+    noSource.sources.intakeRefs = [];
+    expect(errorsOf(noSource)).toMatch(/at least one intake ref or a customer conversation/);
+    const sha = "c".repeat(64);
+    const binding = "d".repeat(64);
+    const source = { kind: "customer-conversation" as const, ref: sha };
+    const convDoc = ncDoc();
+    convDoc.proposal = null;
+    convDoc.openQuestions = [{ id: "Q-1", area: "functional", question: "Delivery or pickup only?", status: "asking", blocking: true }];
+    convDoc.sources = {
+      intakeRefs: [],
+      customerDoc: null,
+      customerConversation: { sha256: sha, bindingSha256: binding },
+      repo: null,
+    };
+    convDoc.areas.business.items[0]!.source = source;
+    convDoc.areas.functional.items[0]!.source = source;
+    convDoc.areas.security.items[0]!.source = source;
+    convDoc.areas.commercial.items[0]!.source = source;
+    convDoc.areas.acceptance.items[0]!.source = source;
+    convDoc.requirements.functional[0]!.source = source;
+    expect(errorsOf(convDoc)).toBe("");
+    const wrong = structuredClone(convDoc);
+    wrong.areas.business.items[0]!.source = { kind: "customer-conversation", ref: "e".repeat(64) };
+    expect(errorsOf(wrong)).toMatch(/customer conversation sha256/);
+  });
 });

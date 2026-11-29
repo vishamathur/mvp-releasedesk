@@ -36,6 +36,7 @@
     "dev:desk": "npm run desk",
     "customer-repo": "tsx scripts/create-customer-repo.ts",
     "fde:requirements": "tsx scripts/fde-requirements.ts",
+    "fde:conversation": "tsx scripts/fde-conversation.ts",
     "knowledge:search": "bash scripts/with-collections.sh tsx scripts/knowledge-search.ts"
   },
   "engines": {
