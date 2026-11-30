@@ -73,6 +73,9 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--dry-run", action="store_true"); ap.add_argument("--request-id")
     ap.add_argument("--wait", type=int, default=180)
     a = ap.parse_args()
+    # /api/intake.php is retired (410). FDE is the public front door. Do not post a card.
+    print(json.dumps({"result": "FAIL", "error": "retired", "message": "/api/intake.php is gone. The public front door is FDE."}))
+    sys.exit(1)
     steps = []
     def step(name, ok, **kw):
         steps.append({"step": name, "pass": bool(ok), **kw}); return ok

@@ -10,7 +10,7 @@
       "channel": "lead-chat",
       "threadId": "thr_…"
     },
-    "from": "lead | change-analyst | standards | security | builder | intake | fde",
+    "from": "lead | change-analyst | standards | security | builder | fde",
     "to": "teammate id",
     "stage": "stage id from the PID",
     "action": "start | consult | return | remediate | block",
@@ -35,7 +35,8 @@
     "Every bot copies Release Desk Log (priority false) on each message sent or received, each REJECT, and each gate ask/decision; Lead also copies each stage transition. The Log never routes or approves.",
     "build-result carries proposedBranch, prUrl, testsPassed, and testsSummary. Lead uses it for the test gate. Builder copies the release-intel result into testsSummary.",
     "Remediation fields are optional and additive; a message without them is still valid. A stage-handoff action remediate over the round cap (budget.maxRounds, default 3) or with remediationRound 0 is rejected (remediation_cap_reached). Lead then stops and escalates to the human. Reaching the cap is never a security pass; the human security-compliance-approval and release-gate stay required. See docs/security/remediation-controller.md.",
-    "FDE (fde) owns no stage. Lead consults it once per request at intake (kind consult, action consult); it answers Lead only (kind consult, action return). Any other message to or from fde is rejected (fde_only_with_lead). It never decides a gate.",
+    "FDE (fde) owns no stage. Lead consults it at intake for the requirements baseline (kind consult, action consult); it answers Lead only (kind consult, action return). Any other message to or from fde is rejected (fde_only_with_lead). It never decides a gate.",
+    "For any financial work, FDE sends to Lead (kind consult, action return), Lead sends to Change Analyst, Change Analyst responds back to Lead, and Lead carries the result back to FDE (kind consult, action consult). Change Analyst is invoked by Lead for finance (estimation). FDE must not message Change Analyst directly; a message between fde and change-analyst is rejected (fde_only_with_lead).",
     "Requirements fields are optional and additive: requirementsRef, requirementsSha256, requirementsRevision and scopeSha256 travel together (all four or none) on stage-handoff, stage-return, build-result or consult; requirementsRef names the same requestId and revision. They are references and hashes, never the requirements text. See docs/bots/fde.md."
   ],
   "optionalRemediationFields": {

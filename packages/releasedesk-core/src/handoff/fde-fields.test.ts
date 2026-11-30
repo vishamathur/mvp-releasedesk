@@ -111,11 +111,11 @@ describe("FDE handoff rules", () => {
     expect(wrongRev.ok).toBe(false);
     expect(validateHandoffMessage(msg({ ...REQ, requirementsSha256: "XYZ" }), processes).ok).toBe(false);
     expect(validateHandoffMessage(msg({ ...REQ, requirementsRevision: 0 }), processes).ok).toBe(false);
-    const onIntakeRequest = validateHandoffMessage(
-      msg({ kind: "public-status", from: "lead", to: "intake", action: "status", referenceId: "R1", ...REQ }),
+    const onRetiredPublicStatus = validateHandoffMessage(
+      msg({ kind: "public-status", from: "lead", to: "intake", action: "status", ...REQ }),
       processes,
     );
-    expect(onIntakeRequest.ok).toBe(false);
+    expect(onRetiredPublicStatus.ok).toBe(false);
   });
 
   it("makes the FDE the only intake consult and stops stacking discovery consults", () => {

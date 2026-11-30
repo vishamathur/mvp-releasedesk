@@ -3,7 +3,7 @@
 // On Cloudflare, D1 and fetch() waits are I/O and do not count toward the 10 ms CPU limit,
 // so these numbers over-state CPU slightly. The first call includes cold module work.
 import worker from "../src/worker.mjs";
-import { testEnv, jsonReq, signedReq, getReq, call, blockNetwork, ER } from "./helpers.mjs";
+import { testEnv, jsonReq, signedReq, getReq, call, blockNetwork, ER, seedStatus } from "./helpers.mjs";
 
 blockNetwork();
 const env = testEnv({ RATE_LIMIT_MAX: "100000", CHAT_RATE_LIMIT_MAX: "100000" });
@@ -14,8 +14,8 @@ const rows = {};
 const run = async (name, mk) => { const xs = []; for (let i = 0; i < N; i++) xs.push(await cpu(() => call(worker, env, mk(i)))); rows[name] = stats(xs); };
 let ref, token;
 await run("GET catalogue.php", () => getReq("/api/catalogue.php"));
-await run("POST intake.php (BOM priced, queue)", (i) => jsonReq("/api/intake.php", ER, { "CF-Connecting-IP": `10.0.${i >> 8}.${i & 255}` }));
-({ json: { referenceId: ref, statusToken: token } } = await call(worker, env, jsonReq("/api/intake.php", ER)));
+await run("POST intake.php (gone)", (i) => jsonReq("/api/intake.php", ER, { "CF-Connecting-IP": `10.0.${i >> 8}.${i & 255}` }));
+({ requestId: ref, token } = seedStatus(env));
 await run("GET status.php", () => getReq(`/api/status.php?ref=${ref}&token=${token}`));
 await run("POST lead-update.php (HMAC)", (i) => signedReq("/api/lead-update.php", { requestId: ref, updateId: `u-${1000 + i}`, from: "lead", stage: "estimation", message: "Scoping." }, env.LEAD_HMAC_SECRET));
 await run("POST finance-estimate.php (HMAC, lines)", () => signedReq("/api/finance-estimate.php", { pid: "PID-ER", lines: [{ serviceId: "SVC-SEC", qty: 1 }] }, env.LEAD_HMAC_SECRET));

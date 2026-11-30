@@ -1,4 +1,4 @@
-// Signed outbox -> Lead webhook, retries without cron, and 30-day retention.
+// Seeded outbox drain/retention. /api/intake.php is retired (410) and must not deliver a notice.
 // The webhook receiver here is a local recorder that checks the HMAC; nothing leaves the process.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -77,6 +77,23 @@ test("webhook not configured: POST /api/intake.php is gone and does not queue", 
   assert.equal(r.status, 410);
   assert.equal(r.json.error, "gone");
   assert.equal(count(env, "outbox"), 0);
+});
+
+
+test("drain retries a seeded queued notice and marks it sent", async () => {
+  const calls = [];
+  globalThis.fetch = recorder(200, calls);
+  const env = webhookEnv();
+  const now = Math.floor(Date.now() / 1000);
+  const secret = env.LEAD_HMAC_SECRET;
+  const payloadJson = "{}";
+  const ts = String(now);
+  const envelope = JSON.stringify({ kind: "intake-card", requestId: "REQ-20261122-000001", payloadJson, signature: { ts, hex: purposeSign(secret, "envelope", `envelope.v1.${ts}.${payloadJson}`) } });
+  env.DB.raw.prepare("INSERT INTO outbox (id, request_id, kind, envelope_json, attempts, state, created_at, updated_at) VALUES ('m-retry', 'REQ-20261122-000001', 'intake-card', ?, 1, 'queued', ?, ?)").run(envelope, now - 1000, now - 1000);
+  const done = await W.drainOutbox(ctxOf(env, now));
+  assert.equal(done.length, 1);
+  assert.equal(env.DB.raw.prepare("SELECT state FROM outbox WHERE id = 'm-retry'").get().state, "sent");
+  assert.equal(calls.length, 1);
 });
 
 test("drain moves a message to dead after 50 attempts", async () => {

@@ -1,4 +1,4 @@
-// V2 front door: default destination remains Intake's webhook. The FDE path is not live.
+// V2 front door: default is FDE conversation. /api/intake.php is a 410 stub.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import worker, * as W from "../src/worker.mjs";
@@ -16,14 +16,15 @@ const fdeBody = {
   consent: true,
 };
 
-test("front door: defaults to intake-webhook and reports the FDE path as not live", () => {
-  assert.equal(W.frontDoorMode({}), W.FRONT_DOOR_INTAKE_WEBHOOK);
+test("front door: defaults to fde-conversation; Intake webhook is not a live destination", () => {
+  assert.equal(W.frontDoorMode({}), W.FRONT_DOOR_FDE_CONVERSATION);
   assert.equal(W.frontDoorMode({ FRONT_DOOR_MODE: "FDE-CONVERSATION" }), W.FRONT_DOOR_FDE_CONVERSATION);
-  assert.equal(W.frontDoorMode({ FRONT_DOOR_MODE: "lead" }), W.FRONT_DOOR_INTAKE_WEBHOOK);
+  assert.equal(W.frontDoorMode({ FRONT_DOOR_MODE: "lead" }), W.FRONT_DOOR_FDE_CONVERSATION);
+  assert.equal(W.frontDoorMode({ FRONT_DOOR_MODE: "intake-webhook" }), W.FRONT_DOOR_INTAKE_WEBHOOK);
   assert.equal(W.fdeConversationLive({ FRONT_DOOR_MODE: "fde-conversation" }), false);
   const pub = W.frontDoorPublic({});
-  assert.equal(pub.mode, "intake-webhook");
-  assert.equal(pub.liveDestination, "intake-webhook");
+  assert.equal(pub.mode, "fde-conversation");
+  assert.equal(pub.liveDestination, null);
   assert.equal(pub.fdeConversationPath, "/api/fde-conversation.php");
   assert.equal(pub.fdeConversationLive, false);
   assert.deepEqual(pub.financeChain, ["fde", "lead", "change-analyst", "lead", "fde"]);
@@ -33,8 +34,8 @@ test("front door: GET /api/front-door.php is public and does not claim FDE is li
   const r = await call(worker, testEnv(), getReq("/api/front-door.php"));
   assert.equal(r.status, 200);
   assert.equal(r.json.ok, true);
-  assert.equal(r.json.mode, "intake-webhook");
-  assert.equal(r.json.liveDestination, "intake-webhook");
+  assert.equal(r.json.mode, "fde-conversation");
+  assert.equal(r.json.liveDestination, null);
   assert.equal(r.json.fdeConversationPath, "/api/fde-conversation.php");
   assert.equal(r.json.fdeConversationLive, false);
   assert.equal(r.json.submissionsPaused, false);
@@ -47,7 +48,7 @@ test("front door: POST /api/fde-conversation.php is 503 not live, stores nothing
   assert.equal(r.status, 503);
   assert.equal(r.json.ok, false);
   assert.equal(r.json.error, W.FDE_CONVERSATION_NOT_LIVE);
-  assert.equal(r.json.liveDestination, "intake-webhook");
+  assert.equal(r.json.liveDestination, null);
   assert.equal(count(env, "submissions"), 0);
   assert.equal(count(env, "outbox"), 0);
   const events = env.DB.raw.prepare("SELECT event_json FROM events").all();

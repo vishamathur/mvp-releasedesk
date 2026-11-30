@@ -40,17 +40,19 @@ t('chat without GROK_API_KEY is a configuration error', function () use ($base, 
     ok(!str_contains($j['message'] ?? '', 'GROK'), 'no config text');
     ok(!isset($j['reply']), 'no invented reply');
 });
-t('intake with a valid catalogue option is priced from the bill of materials', function () use ($base, $J, $er, $data) {
+t('POST and GET /api/intake.php are gone and store nothing', function () use ($base, $J, $er, $data) {
     $before = count(glob("$data/submissions/REQ-*.json") ?: []);
     [$c, $j] = req('POST', "$base/api/intake.php", $er, $J);
-    ok($c === 200 && ($j['ok'] ?? false) === true && isset($j['referenceId']), json_encode($j));
-    $card = json_decode((string)file_get_contents("$data/submissions/{$j['referenceId']}.json"), true);
-    ok($card['catalogueOptionId'] === 'ER-KYC-LABELS' && $card['pid'] === 'PID-ER', json_encode([$card['catalogueOptionId'] ?? null, $card['pid'] ?? null]));
-    ok($card['finance']['source'] === 'catalogue-option' && $card['finance']['estimate']['totalInr'] === 187000, json_encode($card['finance']['source'] ?? $card['finance']));
-    ok(in_array('catalogue:ER-KYC-LABELS@example-2026-11', $card['finance']['estimate']['artifactRefs'], true), json_encode($card['finance']['estimate']['artifactRefs'] ?? []));
-    ok(count(glob("$data/submissions/REQ-*.json") ?: []) === $before + 1, 'card stored');
+    ok($c === 410 && ($j['ok'] ?? true) === false && ($j['error'] ?? '') === 'gone', json_encode($j));
+    [$c, $j] = req('GET', "$base/api/intake.php");
+    ok($c === 410 && ($j['error'] ?? '') === 'gone', json_encode($j));
+    [$c, $j] = req('POST', "$base/api/intake.php", ['website' => 'x'] + $er, $J);
+    ok($c === 410, "honeypot also gone c=$c");
+    [$c] = req('POST', "$base/api/intake.php", $er, ['Content-Type: application/json', 'Origin: https://evil.example']);
+    ok($c === 410, "origin also gone c=$c");
+    ok(count(glob("$data/submissions/REQ-*.json") ?: []) === $before, 'nothing stored');
 });
-t('showcase options are priced and can be submitted', function () use ($base, $J, $er, $data) {
+t('showcase options are priced on the catalogue; intake.php does not accept a submission', function () use ($base, $J, $er, $data) {
     [$c, $j] = req('GET', "$base/api/catalogue.php");
     $found = [];
     foreach ($j['enhancements'] as $app) foreach ($app['options'] as $opt) $found[$opt['id']] = $opt;
@@ -61,25 +63,10 @@ t('showcase options are priced and can be submitted', function () use ($base, $J
     ok($found['SX-HELPDESK-BOT']['showcase45'] === true && $found['SX-LIVE-REVIEW']['showcase45'] === true && $found['SX-LANDING-PAGE']['showcase45'] === true, 'badge');
     $before = count(glob("$data/submissions/REQ-*.json") ?: []);
     [$c, $j] = req('POST', "$base/api/intake.php", ['catalogueOptionId' => 'SX-HELPDESK-BOT'] + $er, $J);
-    ok($c === 200 && ($j['ok'] ?? false) === true, json_encode($j));
-    $card = json_decode((string)file_get_contents("$data/submissions/{$j['referenceId']}.json"), true);
-    ok($card['catalogueOptionId'] === 'SX-HELPDESK-BOT' && $card['finance']['estimate']['totalInr'] === 1286850, json_encode($card['finance']['estimate']['totalInr'] ?? null));
-    $nc = ['route' => 'new_customer', 'pid' => 'PID-NC', 'catalogueOptionId' => 'SX-LANDING-PAGE', 'addOns' => [],
-        'contactName' => 'Jane Doe', 'email' => 'jane@example.com', 'company' => 'Acme', 'legalName' => 'Acme Pvt Ltd',
-        'jurisdiction' => 'India', 'intendedProduct' => 'Lending', 'sponsor' => 'R. Rao, CFO',
-        'title' => 'Marketing landing page', 'description' => 'A marketing landing page for a new product launch.',
-        'urgency' => 'standard', 'website' => '', 'consent' => true];
-    [$c, $j] = req('POST', "$base/api/intake.php", $nc, $J);
-    ok($c === 200 && ($j['ok'] ?? false) === true, json_encode($j));
-    $card = json_decode((string)file_get_contents("$data/submissions/{$j['referenceId']}.json"), true);
-    ok($card['pid'] === 'PID-NC' && $card['finance']['estimate']['totalInr'] === 836000, json_encode($card['finance']['estimate']['totalInr'] ?? null));
-    [$c, $j] = req('POST', "$base/api/intake.php", ['catalogueOptionId' => 'SX-LIVE-REVIEW'] + $er, $J);
-    ok($c === 200, json_encode($j));
-    $card = json_decode((string)file_get_contents("$data/submissions/{$j['referenceId']}.json"), true);
-    ok($card['finance']['source'] === 'catalogue-option' && $card['finance']['estimate']['totalInr'] === 385000, json_encode($card['finance']['estimate']['totalInr'] ?? null));
-    ok(count(glob("$data/submissions/REQ-*.json") ?: []) === $before + 3, 'three cards');
+    ok($c === 410 && ($j['error'] ?? '') === 'gone', json_encode($j));
+    ok(count(glob("$data/submissions/REQ-*.json") ?: []) === $before, 'nothing stored');
 });
-t('website creation: catalogue lists it first, a submission stores the brief and runs PID-NC', function () use ($base, $J, $data) {
+t('website creation: catalogue lists it first; intake.php does not store a brief', function () use ($base, $J, $data) {
     [$c, $j] = req('GET', "$base/api/catalogue.php");
     ok($j['newApplications'][0]['id'] === 'NC-WEBSITE' && $j['newApplications'][0]['name'] === 'Website creation' && count($j['newApplications'][0]['addOns']) === 3, 'catalogue order');
     $est = $j['newApplications'][0]['exampleEstimate']['totalInr'] ?? 0;
@@ -91,38 +78,10 @@ t('website creation: catalogue lists it first, a submission stores the brief and
         'budgetBand' => '300k_plus', 'desiredBy' => '2027-01-31', 'urgency' => 'standard', 'artifactLinks' => [], 'website' => '', 'consent' => true];
     $before = count(glob("$data/submissions/REQ-*.json") ?: []);
     [$c, $j] = req('POST', "$base/api/intake.php", $web, $J);
-    ok($c === 200 && ($j['ok'] ?? false) === true && str_contains($j['message'], 'website creation request'), json_encode($j));
-    $card = json_decode((string)file_get_contents("$data/submissions/{$j['referenceId']}.json"), true);
-    ok($card['pid'] === 'PID-NC' && $card['requestType'] === 'website-creation' && $card['catalogueOptionId'] === 'NC-WEBSITE' && $card['addOns'] === ['ADD-NC-WEB-FORMS'], 'card type');
-    ok($card['requestDetails']['website']['pages'] === 'Home, Products, About, Contact' && $card['requestDetails']['website']['deadline'] === '2027-01-31', 'brief');
-    ok($card['finance']['source'] === 'catalogue-option' && $card['finance']['estimate']['totalInr'] > $est, 'priced from the catalogue with the add-on, no Grok');
-    ok($card['proposedHandoff']['stage'] === 'discovery' && $card['proposedHandoff']['to'] === 'change-analyst' && $card['customer']['intendedProduct'] === 'Website: Acme Lending', 'handoff');
-    ok(str_contains($card['ask']['description'], 'Purpose: Explain our lending products'), 'description composed from the brief');
-    ok(count(glob("$data/submissions/REQ-*.json") ?: []) === $before + 1, 'one card');
-    // A website request cannot use a template that is not a website template, and cannot skip the brief.
-    [$c, $j] = req('POST', "$base/api/intake.php", ['catalogueOptionId' => 'NC-KYC'] + $web, $J);
-    ok($c === 400 && in_array('catalogueOptionId', $j['fields'] ?? [], true), json_encode($j));
-    [$c, $j] = req('POST', "$base/api/intake.php", ['pages' => '', 'purpose' => ''] + $web, $J);
-    ok($c === 400 && in_array('pages', $j['fields'] ?? [], true) && in_array('purpose', $j['fields'] ?? [], true), json_encode($j));
-    ok(count(glob("$data/submissions/REQ-*.json") ?: []) === $before + 1, 'rejected requests store nothing');
+    ok($c === 410 && ($j['error'] ?? '') === 'gone', json_encode($j));
+    ok(count(glob("$data/submissions/REQ-*.json") ?: []) === $before, 'nothing stored');
 });
-t('intake with an invalid catalogue option is rejected', function () use ($base, $J, $er, $data) {
-    $before = count(glob("$data/submissions/REQ-*.json") ?: []);
-    [$c, $j] = req('POST', "$base/api/intake.php", ['catalogueOptionId' => 'NO-SUCH'] + $er, $J);
-    ok($c === 400 && in_array('catalogueOptionId', $j['fields'] ?? [], true), json_encode($j));
-    [$c, $j] = req('POST', "$base/api/intake.php", ['catalogueOptionId' => 'NC-KYC', 'pid' => 'PID-ER'] + $er, $J);
-    ok($c === 400 && in_array('pid', $j['fields'] ?? [], true), json_encode($j));
-    ok(count(glob("$data/submissions/REQ-*.json") ?: []) === $before, 'no card stored');
-});
-t('validation, honeypot, origin, content-type, size', function () use ($base, $J, $er, $data) {
-    [$c, $j] = req('POST', "$base/api/intake.php", ['customerId' => '', 'consent' => false] + $er, $J); ok($c === 400 && in_array('customerId', $j['fields']) && in_array('consent', $j['fields']), 'val');
-    [$c, $j] = req('POST', "$base/api/intake.php", ['customerId' => 'CUST-1042'] + $er, $J); ok($c === 400 && in_array('customerId', $j['fields']), 'hyphenated customer id');
-    $n = count(glob("$data/submissions/REQ-*.json") ?: []);
-    [$c] = req('POST', "$base/api/intake.php", ['website' => 'x'] + $er, $J); ok($c === 200 && count(glob("$data/submissions/REQ-*.json") ?: []) === $n, 'honeypot');
-    [$c] = req('POST', "$base/api/intake.php", $er, ['Content-Type: application/json', 'Origin: https://evil.example']); ok($c === 403, 'origin');
-    [$c] = req('POST', "$base/api/intake.php", 'a=b', ['Content-Type: text/plain', "Origin: https://intake.vishalmathur.org"], true); ok($c === 415, 'ct');
-    [$c] = req('POST', "$base/api/intake.php", ['description' => str_repeat('x', 20000)] + $er, $J); ok($c === 413, 'size');
-});
+
 t('lead-update and status use a seeded record, not a Grok result', function () use ($base, $secret, $data) {
     $requestId = 'REQ-20261122-000777';
     $token = '0123456789abcdef0123456789abcdef';

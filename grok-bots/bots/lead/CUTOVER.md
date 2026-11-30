@@ -1,3 +1,5 @@
+RETIRED: the Intake-only cutover (site posts to the Intake bot; Lead takes only intake-request from Intake) is withdrawn. The public front door is FDE. Use skill public-intake-relay (MODE: fde-front-door) and PERSONA.md as it stands. The steps below are historical and must not be applied.
+
 # Lead cutover to Intake-only (apply LAST, never in the same step as the merge)
 
 The merge of this change leaves Lead in MODE transition: Lead accepts the site's direct webhook notice and intake-requests from Intake, so the live path keeps working while Intake's leg is proven.

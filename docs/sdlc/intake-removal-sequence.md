@@ -1,5 +1,7 @@
 # Intake removal sequence
 
+Status: the live site no longer posts to the Intake bot. `/api/intake.php` returns 410. FDE is the public front door. The sequence below is the historical plan.
+
 Revised V2 has no Intake. The live site still posts to Intake's webhook. The customer-conversation-with-FDE front door is not built yet. This note is the sequence only. It does not stand up that front door, does not reroute the site, does not edit the Intake worker or the public site, does not change F1, live Lead, live skills, or V2 flags, and does not delete any of the paths listed below.
 
 ## Sequence

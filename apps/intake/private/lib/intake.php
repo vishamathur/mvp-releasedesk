@@ -249,47 +249,10 @@ function handoff_v1_validate($msg, string $senderSlug): array {
     return $err;
 }
 
-/** POST api/intake.php */
+/** POST api/intake.php — retired. The public front door is FDE. */
 function api_intake(array $cfg): void {
-    if (!contact_ref_salt_ok($cfg)) {
-        app_respond_unavailable($cfg, 'not_configured', 'CONTACT_REF_SALT is not set. Refusing to store a card.');
-        return;
-    }
-    [$body, $err] = app_read_json($cfg);
-    if ($err) { app_respond(...$err); return; }
-    $ip = app_client_ip();
-    [$ok, $retry] = app_rate_limit($cfg, 'intake', $ip, (int)($cfg['RATE_LIMIT_MAX'] ?? 5), (int)($cfg['RATE_LIMIT_WINDOW_SEC'] ?? 600));
-    if (!$ok) { app_respond(429, ['ok' => false, 'error' => 'rate_limited', 'message' => 'Too many submissions. Please try again later.'], ['Retry-After' => (string)$retry]); return; }
-    if (app_clean($body['website'] ?? '') !== '') { app_respond(200, ['ok' => true, 'referenceId' => app_request_id(), 'statusToken' => bin2hex(random_bytes(16)), 'message' => 'Thanks. Your request has been received.']); return; }
-    [$errors, $d] = intake_validate($body, $cfg);
-    if ($errors) { app_respond(400, ['ok' => false, 'error' => 'validation', 'fields' => $errors]); return; }
-
-    $requestId = app_request_id();
-    for ($i = 0; $i < 5 && is_file($cfg['DATA_DIR'] . "/submissions/$requestId.json"); $i++) $requestId = app_request_id();
-    $submittedAt = gmdate('Y-m-d\TH:i:s\Z');
-    try {
-        $fin = finance_assess($cfg, [
-            'pid' => $d['pid'], 'text' => $d['title'] . "\n" . $d['description'], 'urgency' => $d['urgency'],
-            'customerBudgetInr' => $d['customerBudgetInr'], 'requestId' => $requestId,
-            'catalogueOptionId' => $d['catalogueOptionId'], 'addOns' => $d['addOns'],
-        ]);
-    } catch (RuntimeException $e) {
-        if (fin_is_catalogue_error($e)) { app_respond(400, ['ok' => false, 'error' => 'validation', 'fields' => ['catalogueOptionId'], 'message' => $e->getMessage()]); return; }
-        app_respond_unavailable($cfg, 'grok_unavailable', $e->getMessage());
-        return;
-    }
-    $card = intake_build_card($cfg, $requestId, $d, $fin, $submittedAt);
-    if (!app_write_json($cfg['DATA_DIR'] . "/submissions/$requestId.json", $card)) throw new RuntimeException('store_failed');
-    $token = status_create($cfg, $requestId, $card['pid']);
-    $delivery = delivery_send($cfg, 'intake-card', $requestId, $card);
-    app_log($cfg, ['event' => 'intake', 'requestId' => $requestId, 'pid' => $card['pid'], 'finance' => $fin['source'], 'rec' => $fin['recommendation'], 'delivery' => $delivery]);
-    intake_cleanup($cfg);
-    $first = explode(' ', $d['contactName'])[0];
-    app_respond(200, [
-        'ok' => true, 'referenceId' => $requestId, 'statusToken' => $token,
-        'message' => "Thanks, $first. Release Desk Lead has your " . (($card['requestType'] ?? '') === 'website-creation' ? 'website creation request' : ($card['pid'] === 'PID-ER' ? 'enhancement request' : 'new-customer request'))
-            . ". Reference $requestId. Keep this page's status link: Lead posts updates, cost estimates and the next approval step there.",
-    ]);
+    // The public Intake webhook is paused and removed from live. Old handler remains in git history (36e6bcc and earlier).
+    app_respond(410, ["ok" => false, "error" => "gone", "message" => "This intake webhook is no longer in use."]);
 }
 
 function intake_cleanup(array $cfg): void {
