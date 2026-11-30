@@ -184,10 +184,11 @@ test("POST live: form need starting with PROBE-E2E is accepted on the probe path
   assert.equal(seen[0].body.customerId, undefined);
 });
 
-test("front end disable rule: empty current list means create is not usable", () => {
+test("front end disable rule: empty current list means ER/NC create is not usable", () => {
   const js = readFileSync(new URL("../../intake/public/app.js", import.meta.url), "utf8");
   assert.match(js, /no current customers/i);
   assert.match(js, /Start an ER or application \(no current customers\)/);
   assert.ok(js.includes('post(path, { customerId, kind,'));
   assert.ok(!js.includes("Submit to Release Desk Lead"));
+  assert.ok(js.includes("Use New customer to request to be listed"));
 });

@@ -91,6 +91,10 @@
             <legend>Tell FDE what you need</legend>
             <div class="grid">
               <label>Current customer<select name="customerId" id="fde-customer"><option value="">No current customers</option></select></label>
+              <div class="fde-new-customer-slot">
+                <button type="button" id="fde-signup-open" class="secondary">New customer</button>
+                <p class="hint" id="fde-signup-open-hint">New organisations can request to be listed. A person reviews every request.</p>
+              </div>
               <label>What to start<select name="kind" id="fde-kind"><option value="">Select one</option><option value="er">Enhancement request (ER)</option><option value="nc">New application</option></select></label>
               <div id="fde-customer-work" class="wide" hidden></div>
               <label>Your name<input name="contactName" maxlength="120" autocomplete="name" /></label>
@@ -105,6 +109,41 @@
               <p class="hint" id="fde-conversation-hint">This form is wired only to /api/fde-conversation.php, which is not live and is not the site's destination. It will not send a request until that endpoint exists, is reviewed, and the front-door switch is changed from intake-webhook.</p>
             </div>
             <p id="fde-conversation-status" role="status" aria-live="polite"></p>
+          </fieldset>
+        </form>
+        <form id="fde-signup-form" hidden novalidate>
+          <fieldset class="step">
+            <legend>New customer</legend>
+            <p class="hint">Request to be listed as a current customer. A person reviews every request before anything else can start. You will only see a confirmation, not whether a name is already listed.</p>
+            <button type="button" id="fde-signup-back" class="secondary">Back to current customer</button>
+            <div class="grid">
+              <label class="wide">Legal name<input name="legalName" id="fde-signup-name" maxlength="200" autocomplete="organization" /></label>
+              <label class="wide">Address line 1<input name="line1" id="fde-signup-line1" maxlength="200" autocomplete="address-line1" /></label>
+              <label class="wide">Address line 2 (optional)<input name="line2" id="fde-signup-line2" maxlength="200" autocomplete="address-line2" /></label>
+              <label>City<input name="city" id="fde-signup-city" maxlength="120" autocomplete="address-level2" /></label>
+              <label>Region (optional)<input name="region" id="fde-signup-region" maxlength="120" autocomplete="address-level1" /></label>
+              <label>Postal code<input name="postalCode" id="fde-signup-postal" maxlength="32" autocomplete="postal-code" /></label>
+              <label>Country<input name="country" id="fde-signup-country" maxlength="80" autocomplete="country-name" /></label>
+            </div>
+            <h3 class="fde-signup-sub">Key person</h3>
+            <div class="grid">
+              <label>Name<input name="keyName" id="fde-signup-key-name" maxlength="120" autocomplete="name" /></label>
+              <label>Role<input name="keyRole" id="fde-signup-key-role" maxlength="80" /></label>
+              <label>Email<input name="keyEmail" id="fde-signup-key-email" type="email" maxlength="200" autocomplete="email" /></label>
+              <label>Phone (optional)<input name="keyPhone" id="fde-signup-key-phone" maxlength="40" autocomplete="tel" /></label>
+            </div>
+            <h3 class="fde-signup-sub">Finance approver</h3>
+            <div class="grid">
+              <label>Name<input name="financeName" id="fde-signup-finance-name" maxlength="120" /></label>
+              <label>Email<input name="financeEmail" id="fde-signup-finance-email" type="email" maxlength="200" autocomplete="email" /></label>
+            </div>
+            <label class="consent"><input type="checkbox" name="signupConsent" id="fde-signup-consent" />
+              <span>I agree that these details will be stored and processed, including by an AI model, so this request can be reviewed. I won't include passwords or confidential data.</span></label>
+            <div class="submit-row">
+              <button type="submit" id="fde-signup-submit" class="not-live" disabled>Submit for review (not live)</button>
+              <p class="hint" id="fde-signup-hint">This form posts only to /api/fde-signup.php. It is not live until the FDE front door is live.</p>
+            </div>
+            <p id="fde-signup-status" role="status" aria-live="polite"></p>
           </fieldset>
         </form>
       </div>

@@ -95,4 +95,9 @@ test("front end: intended FDE front door is present and not claimed live", () =>
   assert.ok(js.includes("api/fde-customers.php") && js.includes("not_current_customer"));
   assert.ok(js.includes("no current customers") || js.includes("No current customers"));
   assert.ok(js.includes("customerId, kind") || js.includes("customerId: f.customerId") || js.includes("customerId, kind, contactName") || js.includes("customerId, kind,"));
+  assert.ok(html.includes('id="fde-signup-form"') && html.includes('id="fde-signup-open"') && html.includes("New customer"));
+  assert.ok(html.includes("/api/fde-signup.php") && js.includes("api/fde-signup.php"));
+  assert.ok(js.includes("received, pending review"));
+  assert.ok(html.includes('name="legalName"') && !html.includes('name="keyPerson"'));
+  assert.ok(html.includes('name="keyName"') && html.includes('name="financeEmail"') && html.includes('name="signupConsent"'));
 });

@@ -191,6 +191,13 @@ form{display:grid;gap:16px}
 #fde-conversation-submit{padding:12px 22px;font-size:1rem}
 #fde-customer-work .fde-customer-items{margin:0;padding-left:20px;display:grid;gap:8px}
 #fde-customer-work .fde-customer-items li{color:var(--ink)}
+.fde-new-customer-slot{display:flex;flex-direction:column;justify-content:flex-end;gap:6px}
+#fde-signup-open,#fde-signup-back{width:fit-content}
+#fde-signup-form .fde-signup-sub{margin:8px 0 0;font-size:1rem}
+#fde-signup-status{font-weight:600}
+#fde-signup-status.error{color:var(--err)}
+#fde-signup-submit{padding:12px 22px;font-size:1rem}
+#fde-signup-back{margin:4px 0 8px}
 
 @media (max-width:900px){
   .paths,.how{grid-template-columns:1fr 1fr}
