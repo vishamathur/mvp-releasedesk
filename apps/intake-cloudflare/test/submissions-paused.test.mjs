@@ -3,7 +3,7 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import worker, * as W from "../src/worker.mjs";
-import { testEnv, jsonReq, getReq, call, count, blockNetwork, ER, ORIGIN, testKey, isRepoHostUrl, liveRepoFetch, seedStatus, seedOutbox } from "./helpers.mjs";
+import { testEnv, jsonReq, getReq, call, count, blockNetwork, ER, ORIGIN, testKey, isRepoHostUrl, liveRepoFetch } from "./helpers.mjs";
 
 const HOOK = "https://lead-webhook.invalid/hook";
 const FETCH_KEY = "f".repeat(64);
@@ -34,7 +34,7 @@ test("submissionsPaused: 1/true/yes/on (any case, trimmed) are on; anything else
   assert.equal(W.submissionsPaused({}), false);
 });
 
-test("paused: POST intake.php is gone, stores nothing and does not call the Lead webhook", async () => {
+test("paused: POST /api/intake.php is gone, stores nothing and does not call the Lead webhook", async () => {
   const env = webhookEnv(PAUSED);
   const beforeSub = count(env, "submissions");
   const beforeOut = count(env, "outbox");
@@ -54,7 +54,13 @@ test("paused: POST intake.php is gone, stores nothing and does not call the Lead
 
 test("paused: visitor-message POST is 503, stores nothing and does not call the webhook; a POST status read still works", async () => {
   const env = webhookEnv();
-  const { requestId: rid, token } = seedStatus(env);
+  const gone = await call(worker, env, jsonReq("/api/intake.php", ER));
+  assert.equal(gone.status, 410, gone.text);
+  const rid = "REQ-20261122-000901";
+  const token = "0123456789abcdef0123456789abcdef";
+  const now = Math.floor(Date.now() / 1000);
+  env.DB.raw.prepare("INSERT INTO status (request_id, pid, token_hash, status, update_ids_json, history_json, version, created_at, updated_at) VALUES (?, 'PID-ER', ?, 'received', '[]', '[]', 0, ?, ?)")
+    .run(rid, await W.sha256Hex(token), now, now);
   hookCalls.length = 0;
 
   env.INTAKE_SUBMISSIONS_PAUSED = "1";
@@ -76,9 +82,14 @@ test("paused: visitor-message POST is 503, stores nothing and does not call the 
 
 test("paused: catalogue stays viewable with the flag, and the envelope endpoint still serves existing envelopes", async () => {
   const env = webhookEnv();
-  const rid = "REQ-20261122-000088";
-  const stored = JSON.stringify({ source: "intake.vishalmathur.org", kind: "intake-card", requestId: rid, payloadJson: "{}", signature: { ts: "1", hex: "00".repeat(32) } });
-  seedOutbox(env, { requestId: rid, kind: "intake-card", state: "sent", envelopeJson: stored });
+  const gone = await call(worker, env, jsonReq("/api/intake.php", ER));
+  assert.equal(gone.status, 410);
+  const rid = "REQ-20261122-000902";
+  const now = Math.floor(Date.now() / 1000);
+  const envelope = await W.deliveryEnvelope(env, "intake-card", rid, ER, now);
+  const stored = JSON.stringify(envelope);
+  env.DB.raw.prepare("INSERT INTO outbox (id, request_id, kind, envelope_json, state, created_at, updated_at) VALUES (?, ?, 'intake-card', ?, 'sent', ?, ?)")
+    .run("env-" + rid, rid, stored, now, now);
   hookCalls.length = 0;
   env.INTAKE_SUBMISSIONS_PAUSED = "true";
 
@@ -104,14 +115,21 @@ test("paused: catalogue stays viewable with the flag, and the envelope endpoint 
 
 test("paused: a queued outbox item is not retried (LEAD_WEBHOOK_URL is never called)", async () => {
   const env = webhookEnv({ LEAD_DELIVERY: "queue" });
-  const { requestId, token } = seedStatus(env);
-  seedOutbox(env, { requestId, kind: "intake-card", state: "queued" });
-  assert.equal(env.DB.raw.prepare("SELECT state FROM outbox WHERE request_id = ?").get(requestId).state, "queued");
+  const gone = await call(worker, env, jsonReq("/api/intake.php", ER));
+  assert.equal(gone.status, 410);
+  const rid = "REQ-20261122-000903";
+  const token = "0123456789abcdef0123456789abcdef";
+  const now = Math.floor(Date.now() / 1000);
+  const envelope = await W.deliveryEnvelope(env, "intake-card", rid, ER, now);
+  env.DB.raw.prepare("INSERT INTO outbox (id, request_id, kind, envelope_json, state, created_at, updated_at) VALUES (?, ?, 'intake-card', ?, 'queued', ?, ?)")
+    .run("q-" + rid, rid, JSON.stringify(envelope), now, now);
+  env.DB.raw.prepare("INSERT INTO status (request_id, pid, token_hash, status, update_ids_json, history_json, version, created_at, updated_at) VALUES (?, 'PID-ER', ?, 'received', '[]', '[]', 0, ?, ?)")
+    .run(rid, await W.sha256Hex(token), now, now);
   env.LEAD_DELIVERY = "webhook";
   env.INTAKE_SUBMISSIONS_PAUSED = "1";
-  const r = await call(worker, env, jsonReq("/api/status.php", { ref: requestId, token }));
+  const r = await call(worker, env, jsonReq("/api/status.php", { ref: rid, token }));
   assert.equal(r.status, 200);
-  assert.equal(env.DB.raw.prepare("SELECT state FROM outbox WHERE request_id = ?").get(requestId).state, "queued");
+  assert.equal(env.DB.raw.prepare("SELECT state FROM outbox WHERE request_id = ?").get(rid).state, "queued");
   assert.equal(hookCalls.length, 0);
 });
 
@@ -148,7 +166,7 @@ test("paused: chat still applies the per-IP limit, daily cap and markup filter, 
   const pausedIntake = await call(worker, limited, jsonReq("/api/intake.php", ER, ipA));
   assert.equal(pausedIntake.status, 410);
   assert.equal(pausedIntake.json.error, "gone");
-  assert.equal(limited.DB.raw.prepare("SELECT COUNT(*) AS n FROM rate_hits WHERE bucket = ?").get(dailyKey).n, 2, "a paused intake does not charge the chat cap");
+  assert.equal(limited.DB.raw.prepare("SELECT COUNT(*) AS n FROM rate_hits WHERE bucket = ?").get(dailyKey).n, 2, "a gone intake does not charge the chat cap");
 
   const chat = testEnv({ ...PAUSED, GROK_CHAT_API_KEY: testKey() });
   globalThis.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({

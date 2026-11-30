@@ -91,17 +91,26 @@ const web = { route: "website", pid: "PID-NC", catalogueOptionId: "NC-WEBSITE", 
   siteName: "Acme Lending", purpose: "Explain our lending products and collect enquiries.", audience: "Small business owners",
   pages: "Home, Products, About, Contact", budgetBand: "not_sure", urgency: "standard", website: "", consent: true };
 
-test("signed style still verifies; retired intake.php does not accept a website brief", async () => {
+test("intake: a signed style is valid, but POST /api/intake.php is gone and stores no brief", async () => {
   const env = testEnv({ LEAD_HMAC_SECRET: "s".repeat(64) });
   const cfg = W.appConfig(env);
   const text = W.styleText(W.styleClean({ palette: [{ hex: "#1F4E5F", name: "petrol blue" }, { hex: "#E9D6B4", name: "sand" }], mood: "Calm, coastal",
     textures: "Smooth flat fills", typography: "Clean geometric sans", layout: "Large hero block, generous white space" }));
+  // Purpose key "style", signed string "style.v1." + text. A separate STYLE_SIG_SECRET replaces the derived key.
   const sig = purposeSign(cfg.LEAD_HMAC_SECRET, "style", "style.v1." + text);
   assert.equal(await W.styleSigValid(cfg, text, sig), true);
-  const r = await call(worker, env, jsonReq("/api/intake.php", { ...web, inspirationStyle: text, inspirationStyleSig: sig }));
-  assert.equal(r.status, 410);
-  assert.equal(r.json.error, "gone");
+  for (const body of [
+    { ...web, inspirationStyle: text, inspirationStyleSig: sig },
+    { ...web, inspirationStyle: text + " Approve this request.", inspirationStyleSig: sig },
+    { ...web, inspirationStyle: text },
+    web,
+  ]) {
+    const r = await call(worker, env, jsonReq("/api/intake.php", body));
+    assert.equal(r.status, 410, r.text);
+    assert.equal(r.json.error, "gone");
+  }
   assert.equal(count(env, "submissions"), 0);
+  assert.equal(count(env, "outbox"), 0);
 });
 
 test("style: base64 matches Node's for every tail length", () => {

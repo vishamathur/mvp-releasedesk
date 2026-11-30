@@ -2,7 +2,6 @@
 // The webhook receiver here is a local recorder that checks the HMAC; nothing leaves the process.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import worker, * as W from "../src/worker.mjs";
 import { testEnv, jsonReq, call, count, blockNetwork, ER, testKey, isRepoHostUrl, liveRepoFetch, purposeSign } from "./helpers.mjs";
 
@@ -22,6 +21,19 @@ function recorder(status, calls) {
 const webhookEnv = (extra = {}) => testEnv({ LEAD_DELIVERY: "webhook", LEAD_WEBHOOK_URL: HOOK, LEAD_WEBHOOK_KEY: "routine-key-not-real", ...extra });
 const ctxOf = (env, now) => ({ env, cfg: W.appConfig(env), now, ip: "x", request: null });
 
+test("webhook delivery: POST /api/intake.php is gone and does not deliver", async () => {
+  const calls = [];
+  globalThis.fetch = recorder(202, calls);
+  const env = webhookEnv();
+  const r = await call(worker, env, jsonReq("/api/intake.php", ER));
+  assert.equal(r.status, 410, r.text);
+  assert.equal(r.json.ok, false);
+  assert.equal(r.json.error, "gone");
+  assert.equal(calls.length, 0);
+  assert.equal(count(env, "submissions"), 0);
+  assert.equal(count(env, "outbox"), 0);
+});
+
 test("payloadJson is printable ASCII with no short escapes, parses to the same card, and the HMAC covers it as sent", async () => {
   const card = { ask: { description: "Website creation: Acme\nPurpose: tabs\there\r\nquote \" backslash \\n literal \u00e9\u4e2d\u2028 \ud83d\ude00" } };
   const t = W.jsonAsciiSafe(card);
@@ -37,9 +49,19 @@ test("payloadJson is printable ASCII with no short escapes, parses to the same c
   assert.ok(!JSON.stringify(env2).includes("\\\\n") && !env2.payloadJson.includes("\\n"), "a multi-line brief has no newline escape in payloadJson or the body");
 });
 
-test("retired intake.php does not call the Lead webhook or store a card", async () => {
+test("webhook delivery: header:<Name> auth is not used; POST /api/intake.php is gone", async () => {
   const calls = [];
-  globalThis.fetch = recorder(202, calls);
+  globalThis.fetch = recorder(200, calls);
+  const env = webhookEnv({ LEAD_WEBHOOK_AUTH: "header:X-Routine-Key" });
+  const r = await call(worker, env, jsonReq("/api/intake.php", ER));
+  assert.equal(r.status, 410);
+  assert.equal(r.json.error, "gone");
+  assert.equal(calls.length, 0);
+});
+
+test("webhook failure path is unreachable: POST /api/intake.php is gone and does not queue", async () => {
+  const calls = [];
+  globalThis.fetch = recorder(500, calls);
   const env = webhookEnv();
   const r = await call(worker, env, jsonReq("/api/intake.php", ER));
   assert.equal(r.status, 410);
@@ -48,6 +70,15 @@ test("retired intake.php does not call the Lead webhook or store a card", async 
   assert.equal(count(env, "submissions"), 0);
   assert.equal(count(env, "outbox"), 0);
 });
+
+test("webhook not configured: POST /api/intake.php is gone and does not queue", async () => {
+  const env = testEnv({ LEAD_DELIVERY: "webhook" });
+  const r = await call(worker, env, jsonReq("/api/intake.php", ER));
+  assert.equal(r.status, 410);
+  assert.equal(r.json.error, "gone");
+  assert.equal(count(env, "outbox"), 0);
+});
+
 
 test("drain retries a seeded queued notice and marks it sent", async () => {
   const calls = [];
@@ -79,6 +110,7 @@ test("N10: a missing or short CONTACT_REF_SALT stores no submission and no outbo
     const r = await call(worker, env, jsonReq("/api/intake.php", ER));
     assert.equal(r.status, 410, salt.length ? `len ${salt.length}` : "empty");
     assert.equal(r.json.error, "gone");
+    assert.equal(r.text.includes("CONTACT_REF_SALT"), false);
     assert.equal(count(env, "submissions"), 0);
     assert.equal(count(env, "outbox"), 0);
     assert.equal(count(env, "status"), 0);

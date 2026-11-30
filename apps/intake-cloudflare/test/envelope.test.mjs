@@ -1,10 +1,10 @@
 // Webhook notice + fetch-back (Cloudflare build only). Lead's run sees only the wake text (cut at about 5 KB), so the
 // webhook carries a small signed notice and Lead fetches the full envelope from GET api/envelope.php.
+// POST /api/intake.php is retired (410) and no longer stores a card; envelope checks that still apply use a seeded outbox row.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import worker, * as W from "../src/worker.mjs";
-import { ORIGIN, testEnv, jsonReq, getReq, call, blockNetwork, ER, isRepoHostUrl, liveRepoFetch, purposeSign, seedOutbox, seedStatus, count } from "./helpers.mjs";
+import { ORIGIN, testEnv, jsonReq, call, blockNetwork, ER, isRepoHostUrl, liveRepoFetch, purposeSign, count } from "./helpers.mjs";
 
 const HOOK = "https://lead-webhook.invalid/hook";
 const FETCH_KEY = "f".repeat(64);
@@ -22,34 +22,33 @@ afterEach(() => restore());
 const envOf = (extra = {}) => testEnv({ LEAD_DELIVERY: "webhook", LEAD_WEBHOOK_URL: HOOK, LEAD_WEBHOOK_KEY: "routine-key-not-real", LEAD_FETCH_KEY: FETCH_KEY, ...extra });
 const getEnv = (q, key = FETCH_KEY) => new Request(`${ORIGIN}/api/envelope.php?${q}`, { headers: key === null ? {} : { Authorization: `Bearer ${key}` } });
 
-function signedEnvelope(env, requestId, kind, payload) {
-  const payloadJson = JSON.stringify(payload);
-  const ts = String(Math.floor(Date.now() / 1000));
-  const hex = purposeSign(env.LEAD_HMAC_SECRET, "envelope", `envelope.v1.${ts}.${payloadJson}`);
-  return JSON.stringify({ source: "intake.vishalmathur.org", kind, requestId, to: "release-desk-lead", untrusted: true, payloadJson, signature: { alg: "HMAC-SHA256", ts, hex, over: 'envelope.v1. + ts + "." + payloadJson' } });
+async function seedEnvelope(env, { requestId, kind = "intake-card", payload = ER, createdAt, state = "sent", id } = {}) {
+  const now = createdAt ?? Math.floor(Date.now() / 1000);
+  const envelope = await W.deliveryEnvelope(env, kind, requestId, payload, now);
+  const json = JSON.stringify(envelope);
+  env.DB.raw.prepare("INSERT INTO outbox (id, request_id, kind, envelope_json, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(id ?? `${kind}-${requestId}`, requestId, kind, json, state, now, now);
+  return json;
 }
 
-
-const bigWebsite = { route: "website", pid: "PID-NC", catalogueOptionId: "NC-WEBSITE", addOns: ["ADD-NC-WEB-SITE", "ADD-NC-WEB-FORMS", "ADD-NC-WEB-AI"],
-  contactName: "Jane Doe", email: "jane@example.com", company: "Acme", legalName: "Acme Pvt Ltd", jurisdiction: "India", sponsor: "R. Rao, CFO",
-  siteName: "Acme Lending", purpose: "P\"".repeat(300), audience: "A".repeat(300), pages: "Home, \"Products\", ".repeat(30).slice(0, 600),
-  mustHaveFeatures: "F".repeat(600), brandAssets: "B".repeat(400), domainHosting: "D".repeat(300), budgetBand: "300k_plus", desiredBy: "2027-01-31",
-  title: "T".repeat(150), description: "Notes \u00e9\u4e2d\n".repeat(500).slice(0, 4000), urgency: "critical", artifactLinks: [], website: "", consent: true };
-
-test("retired intake.php does not emit a Lead notice", async () => {
+test("notice: POST /api/intake.php is gone and does not deliver a webhook notice", async () => {
   const env = envOf();
-  const r = await call(worker, env, jsonReq("/api/intake.php", bigWebsite));
-  assert.equal(r.status, 410);
+  const r = await call(worker, env, jsonReq("/api/intake.php", ER));
+  assert.equal(r.status, 410, r.text);
+  assert.equal(r.json.ok, false);
   assert.equal(r.json.error, "gone");
   assert.equal(calls.length, 0);
+  assert.equal(count(env, "submissions"), 0);
+  assert.equal(count(env, "outbox"), 0);
 });
 
-test("envelope endpoint: 401 without or with a wrong key, 404 unknown id, 200 returns the stored envelope byte for byte", async () => {
+test("envelope endpoint: 401 without or with a wrong key, 404 unknown id, 200 returns a seeded envelope byte for byte", async () => {
   const env = envOf();
-  const rid = "REQ-20261127-000042";
-  const payload = { requestId: rid, contact: { contactRef: "ab" * 32 }, requestDetails: { website: { mustHaveFeatures: "F".repeat(600) } } };
-  const stored = signedEnvelope(env, rid, "intake-card", payload);
-  seedOutbox(env, { requestId: rid, kind: "intake-card", state: "sent", envelopeJson: stored });
+  const gone = await call(worker, env, jsonReq("/api/intake.php", ER));
+  assert.equal(gone.status, 410);
+  assert.equal(calls.length, 0);
+  const rid = "REQ-20261127-000001";
+  const stored = await seedEnvelope(env, { requestId: rid });
   assert.equal((await call(worker, env, getEnv(`requestId=${rid}`, null))).status, 401);
   assert.equal((await call(worker, env, getEnv(`requestId=${rid}`, "wrong"))).status, 401);
   assert.equal((await call(worker, env, getEnv(`requestId=${rid}`, FETCH_KEY + "x"))).status, 401);
@@ -60,24 +59,28 @@ test("envelope endpoint: 401 without or with a wrong key, 404 unknown id, 200 re
   assert.equal(ok.text, stored);
   const envl = JSON.parse(ok.text);
   assert.equal(envl.signature.hex, purposeSign(env.LEAD_HMAC_SECRET, "envelope", `envelope.v1.${envl.signature.ts}.${envl.payloadJson}`));
+  assert.equal(envl.signature.over, 'envelope.v1. + ts + "." + payloadJson');
   assert.ok(!("leadBotId" in envl));
-  assert.equal(JSON.parse(envl.payloadJson).requestDetails.website.mustHaveFeatures, "F".repeat(600), "nothing trimmed");
   assert.equal(ok.headers.get("X-Content-Type-Options"), "nosniff");
   assert.ok(ok.headers.get("Content-Security-Policy").includes("default-src 'self'"));
   assert.equal((await call(worker, env, new Request(`${ORIGIN}/api/envelope.php?requestId=${rid}`, { method: "POST", headers: { Authorization: `Bearer ${FETCH_KEY}` } }))).status, 405);
   assert.ok(!JSON.stringify(env.DB.raw.prepare("SELECT event_json FROM events").all()).includes(FETCH_KEY));
 });
 
-test("envelope endpoint: kind and payloadSha256 pick the right message when a request has several", async () => {
+test("envelope endpoint: kind and payloadSha256 pick the right seeded message when a request has several", async () => {
   const env = envOf();
-  const rid = "REQ-20261127-000043";
-  const card = signedEnvelope(env, rid, "intake-card", { requestId: rid, kind: "intake-card" });
-  const visitor = signedEnvelope(env, rid, "visitor-message", { requestId: rid, message: "Any update?" });
-  seedOutbox(env, { requestId: rid, kind: "intake-card", state: "sent", envelopeJson: card, createdAt: Math.floor(Date.now() / 1000) - 10 });
-  seedOutbox(env, { requestId: rid, kind: "visitor-message", state: "sent", envelopeJson: visitor });
+  const gone = await call(worker, env, jsonReq("/api/intake.php", ER));
+  assert.equal(gone.status, 410);
+  assert.equal(calls.length, 0);
+  const rid = "REQ-20261127-000002";
+  const cardJson = await seedEnvelope(env, { requestId: rid, kind: "intake-card", id: "card-" + rid, payload: ER });
+  const visitorPayload = { v: 1, kind: "visitor-message", requestId: rid, message: "Any update?" };
+  const visitorJson = await seedEnvelope(env, { requestId: rid, kind: "visitor-message", id: "msg-" + rid, payload: visitorPayload });
+  const visitor = JSON.parse(visitorJson);
+  const visitorSha = await W.sha256Hex(visitor.payloadJson);
   const byKind = JSON.parse((await call(worker, env, getEnv(`requestId=${rid}&kind=intake-card`))).text);
   assert.equal(byKind.kind, "intake-card");
-  const visitorSha = createHash("sha256").update(JSON.parse(visitor).payloadJson).digest("hex");
+  assert.equal(byKind.payloadJson, JSON.parse(cardJson).payloadJson);
   const bySha = JSON.parse((await call(worker, env, getEnv(`requestId=${rid}&payloadSha256=${visitorSha}`))).text);
   assert.equal(bySha.kind, "visitor-message"); assert.equal(JSON.parse(bySha.payloadJson).message, "Any update?");
   assert.equal((await call(worker, env, getEnv(`requestId=${rid}&payloadSha256=${"0".repeat(64)}`))).status, 404);
@@ -85,8 +88,10 @@ test("envelope endpoint: kind and payloadSha256 pick the right message when a re
 
 test("envelope endpoint: envelopes expire after 24 h (query cutoff) and cleanup deletes them", async () => {
   const env = envOf();
-  const rid = "REQ-20261127-000044";
-  seedOutbox(env, { requestId: rid, kind: "intake-card", state: "sent", envelopeJson: signedEnvelope(env, rid, "intake-card", { requestId: rid }) });
+  const gone = await call(worker, env, jsonReq("/api/intake.php", ER));
+  assert.equal(gone.status, 410);
+  const rid = "REQ-20261127-000003";
+  await seedEnvelope(env, { requestId: rid });
   assert.equal((await call(worker, env, getEnv(`requestId=${rid}`))).status, 200);
   const old = Math.floor(Date.now() / 1000) - W.ENVELOPE_TTL_SEC - 5;
   env.DB.raw.prepare("UPDATE outbox SET created_at = ?, updated_at = ? WHERE request_id = ?").run(old, old, rid);

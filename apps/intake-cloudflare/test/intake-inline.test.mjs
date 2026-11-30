@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtempSync, writeFileSync, readdirSync, rmSync, existsSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, rmSync, existsSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,10 +29,18 @@ function adapt(handler) {
   });
 }
 const listen = (s) => new Promise((r) => s.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${s.address().port}`)));
+function closeServer(s) {
+  if (!s || !s.listening) return Promise.resolve();
+  return new Promise((resolve) => {
+    if (typeof s.closeAllConnections === "function") s.closeAllConnections();
+    s.close(() => resolve());
+  });
+}
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "intake-inline-"));
   inbox = join(dir, "inbox");
+  mkdirSync(inbox);
   env = testEnv({ LEAD_FETCH_KEY: FETCH_KEY });
   site = adapt(async (req, body) => {
     const headers = { "CF-Connecting-IP": "203.0.113.7", Origin: ORIGIN };
@@ -44,7 +52,11 @@ before(async () => {
   });
   siteUrl = await listen(site);
 });
-after(() => { site.close(); sink?.close(); rmSync(dir, { recursive: true, force: true }); });
+after(async () => {
+  await closeServer(site);
+  await closeServer(sink);
+  if (dir) rmSync(dir, { recursive: true, force: true });
+});
 
 const childEnv = (extra = {}) => {
   const e = {
@@ -95,6 +107,7 @@ async function noticeFor(rid, { ts = String(Math.floor(Date.now() / 1000)), key 
 test("retired intake.php is gone on the loopback site", async () => {
   const r = await local("/api/intake.php", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ER) });
   assert.equal(r.status, 410);
+  assert.equal(r.json().ok, false);
   assert.equal(r.json().error, "gone");
 });
 
@@ -172,6 +185,7 @@ test("e2e script: reports the intake.php path retired and does not post", async 
   assert.notEqual(r.code, 0, r.out);
   assert.equal(r.json.result, "FAIL");
   assert.equal(r.json.error, "retired");
+  assert.ok(!r.out.includes(env.LEAD_HMAC_SECRET) && !r.out.includes(FETCH_KEY) && !r.out.includes("sink-key-for-test"), "no secret in output");
   assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM outbox").get().n, before);
 });
 

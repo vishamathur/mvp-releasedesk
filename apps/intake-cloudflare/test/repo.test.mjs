@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import worker, * as W from "../src/worker.mjs";
-import { testEnv, jsonReq, getReq, call, count, blockNetwork, ER, purposeSign } from "./helpers.mjs";
+import { testEnv, jsonReq, getReq, call, count, blockNetwork, ER } from "./helpers.mjs";
 
 let restore;
 beforeEach(() => { restore = blockNetwork(); });
@@ -98,11 +98,74 @@ test("POST /api/repo-check.php: verified, pending, bad input, origin and rate li
 
 const submit = (env, body, headers) => call(worker, env, jsonReq("/api/intake.php", body, headers));
 
-test("retired intake.php does not accept an enhancement submission, even with a verified repository", async () => {
-  const env = testEnv({ LEAD_DELIVERY: "webhook", LEAD_WEBHOOK_URL: "https://hooks.example/intake", LEAD_WEBHOOK_KEY: "k" });
-  const r = await call(worker, env, jsonReq("/api/intake.php", { ...ER, hasRepo: true, repoHost: "github", repo: "octocat/Hello-World" }));
-  assert.equal(r.status, 410);
+test("submit: no repository: POST /api/intake.php is gone and stores nothing", async () => {
+  const env = testEnv();
+  for (const body of [{ ...ER, hasRepo: false }, { ...ER, hasRepo: undefined }, { ...ER, hasRepo: "true" }, { route: "er", pid: "PID-ER", hasRepo: false }]) {
+    const r = await submit(env, body);
+    assert.equal(r.status, 410, r.text);
+    assert.equal(r.json.ok, false);
+    assert.equal(r.json.error, "gone");
+  }
+  assert.equal(count(env, "submissions"), 0); assert.equal(count(env, "outbox"), 0);
+});
+
+test("submit: unverifiable repository: POST /api/intake.php is gone and does not call a code host", async () => {
+  const env = testEnv();
+  const r = await submit(env, { ...ER, repo: `octocat/${missingName()}` });
+  assert.equal(r.status, 410, r.text);
   assert.equal(r.json.error, "gone");
+  const g = await submit(env, { ...ER, repoHost: "gitlab", repo: `https://gitlab.com/no-such-group-${randomBytes(5).toString("hex")}/${missingName()}` });
+  assert.equal(g.status, 410); assert.equal(g.json.error, "gone");
+  assert.equal(count(env, "submissions"), 0); assert.equal(count(env, "outbox"), 0); assert.equal(count(env, "status"), 0);
+});
+
+test("submit: missing or malformed repository details: POST /api/intake.php is gone", async () => {
+  const env = testEnv();
+  let r = await submit(env, { ...ER, repo: "", repoStack: "short", repoContact: "", repoDefaultBranch: "bad branch name", repoHost: "svn" });
+  assert.equal(r.status, 410); assert.equal(r.json.error, "gone");
+  r = await submit(env, { ...ER, repoHost: "gitlab", repo: PUBLIC_GH });
+  assert.equal(r.status, 410); assert.equal(r.json.error, "gone");
+  assert.equal(count(env, "submissions"), 0);
+  assert.equal(count(env, "outbox"), 0);
+});
+
+test("submit: verified repository: POST /api/intake.php is gone and does not store an envelope", async () => {
+  const env = testEnv({ LEAD_DELIVERY: "queue" });
+  const r = await submit(env, ER);
+  assert.equal(r.status, 410, r.text);
+  assert.equal(r.json.error, "gone");
+  assert.equal(count(env, "submissions"), 0);
+  assert.equal(count(env, "outbox"), 0);
+});
+
+test("submit: other host: POST /api/intake.php is gone and does not reach the host", async () => {
+  const env = testEnv();
+  const r = await submit(env, { ...ER, repoHost: "gitlab", repo: "https://gitlab.com/gitlab-org/gitlab", repoDefaultBranch: "master" });
+  assert.equal(r.status, 410, r.text);
+  assert.equal(r.json.error, "gone");
+  assert.equal(count(env, "submissions"), 0);
+  assert.equal(count(env, "outbox"), 0);
+});
+
+test("submit: every catalogue enhancement option: POST /api/intake.php is gone, including new builds", async () => {
+  const cat = W.cataloguePublic();
+  const ids = cat.enhancements.flatMap((a) => a.options.map((o) => o.id));
+  assert.ok(ids.length >= 3, "several enhancement options exist: " + ids.join(","));
+  const env = testEnv({ RATE_LIMIT_MAX: "100" });
+  for (const id of ids) {
+    const r = await submit(env, { ...ER, catalogueOptionId: id, hasRepo: false });
+    assert.equal(r.status, 410, id); assert.equal(r.json.error, "gone", id);
+    const bad = await submit(env, { ...ER, catalogueOptionId: id, repo: `octocat/${missingName()}` });
+    assert.equal(bad.status, 410, id); assert.equal(bad.json.error, "gone", id);
+  }
+  assert.equal(count(env, "submissions"), 0);
+  let r = await submit(env, { ...ER, route: "new_customer", pid: "PID-NC", legalName: "Acme Pvt Ltd", jurisdiction: "India", intendedProduct: "App", sponsor: "R. Rao, CFO" });
+  assert.equal(r.status, 410); assert.equal(r.json.error, "gone");
+  r = await submit(env, { ...ER, route: "new_customer", pid: "PID-ER", legalName: "Acme Pvt Ltd", jurisdiction: "India", intendedProduct: "App", sponsor: "R. Rao, CFO" });
+  assert.equal(r.status, 410);
+  const nc = { route: "new_customer", pid: "PID-NC", catalogueOptionId: "NC-KYC", addOns: [], contactName: "Jane Doe", email: "jane@example.com", company: "Acme", legalName: "Acme Pvt Ltd",
+    jurisdiction: "India", intendedProduct: "Lending", sponsor: "R. Rao, CFO", title: "KYC onboarding", description: "Onboard retail customers with KYC checks.", urgency: "standard", artifactLinks: [], website: "", consent: true };
+  r = await submit(env, nc); assert.equal(r.status, 410, r.text); assert.equal(r.json.error, "gone");
   assert.equal(count(env, "submissions"), 0);
   assert.equal(count(env, "outbox"), 0);
 });
