@@ -2,7 +2,6 @@
 // The webhook receiver here is a local recorder that checks the HMAC; nothing leaves the process.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import worker, * as W from "../src/worker.mjs";
 import { testEnv, jsonReq, call, count, blockNetwork, ER, testKey, isRepoHostUrl, liveRepoFetch, purposeSign } from "./helpers.mjs";
 
@@ -22,27 +21,17 @@ function recorder(status, calls) {
 const webhookEnv = (extra = {}) => testEnv({ LEAD_DELIVERY: "webhook", LEAD_WEBHOOK_URL: HOOK, LEAD_WEBHOOK_KEY: "routine-key-not-real", ...extra });
 const ctxOf = (env, now) => ({ env, cfg: W.appConfig(env), now, ip: "x", request: null });
 
-test("webhook delivery: bearer auth, signed envelope, outbox marked sent", async () => {
+test("webhook delivery: POST /api/intake.php is gone and does not deliver", async () => {
   const calls = [];
   globalThis.fetch = recorder(202, calls);
   const env = webhookEnv();
   const r = await call(worker, env, jsonReq("/api/intake.php", ER));
-  assert.equal(r.status, 200, r.text);
-  assert.equal(calls.length, 1);
-  const { headers, body, hasTimeout } = calls[0];
-  assert.equal(headers.Authorization, "Bearer routine-key-not-real"); assert.ok(hasTimeout);
-  // The webhook carries only a small signed notice; the full envelope is fetched from api/envelope.php.
-  assert.deepEqual(Object.keys(body), ["source", "kind", "requestId", "ts", "payloadSha256", "sig"]);
-  assert.equal(body.kind, "intake-card"); assert.equal(body.requestId, r.json.referenceId); assert.equal(body.source, "intake.vishalmathur.org");
-  const stored = JSON.parse(env.DB.raw.prepare("SELECT envelope_json FROM outbox").get().envelope_json);
-  assert.equal(body.payloadSha256, createHash("sha256").update(stored.payloadJson).digest("hex"));
-  assert.equal(body.sig, purposeSign(env.LEAD_HMAC_SECRET, "notice", `notice.v1.${body.ts}.${body.requestId}.${body.payloadSha256}`));
-  assert.equal(stored.signature.hex, purposeSign(env.LEAD_HMAC_SECRET, "envelope", `envelope.v1.${stored.signature.ts}.${stored.payloadJson}`));
-  assert.ok(!("payload" in stored), "the payload travels once, as payloadJson");
-  const payload = JSON.parse(stored.payloadJson);
-  assert.equal(payload.humanGate, null); assert.equal(payload.finance.gate.decidedBy, null);
-  const row = env.DB.raw.prepare("SELECT state, attempts FROM outbox").get();
-  assert.deepEqual({ ...row }, { state: "sent", attempts: 1 });
+  assert.equal(r.status, 410, r.text);
+  assert.equal(r.json.ok, false);
+  assert.equal(r.json.error, "gone");
+  assert.equal(calls.length, 0);
+  assert.equal(count(env, "submissions"), 0);
+  assert.equal(count(env, "outbox"), 0);
 });
 
 test("payloadJson is printable ASCII with no short escapes, parses to the same card, and the HMAC covers it as sent", async () => {
@@ -60,40 +49,34 @@ test("payloadJson is printable ASCII with no short escapes, parses to the same c
   assert.ok(!JSON.stringify(env2).includes("\\\\n") && !env2.payloadJson.includes("\\n"), "a multi-line brief has no newline escape in payloadJson or the body");
 });
 
-test("webhook delivery: header:<Name> auth style", async () => {
+test("webhook delivery: header:<Name> auth is not used; POST /api/intake.php is gone", async () => {
   const calls = [];
   globalThis.fetch = recorder(200, calls);
   const env = webhookEnv({ LEAD_WEBHOOK_AUTH: "header:X-Routine-Key" });
-  assert.equal((await call(worker, env, jsonReq("/api/intake.php", ER))).status, 200);
-  assert.equal(calls[0].headers["X-Routine-Key"], "routine-key-not-real"); assert.ok(!("Authorization" in calls[0].headers));
+  const r = await call(worker, env, jsonReq("/api/intake.php", ER));
+  assert.equal(r.status, 410);
+  assert.equal(r.json.error, "gone");
+  assert.equal(calls.length, 0);
 });
 
-test("webhook failure is a real error, the card is kept, and a later drain retries it", async () => {
+test("webhook failure path is unreachable: POST /api/intake.php is gone and does not queue", async () => {
   const calls = [];
   globalThis.fetch = recorder(500, calls);
   const env = webhookEnv();
   const r = await call(worker, env, jsonReq("/api/intake.php", ER));
-  assert.equal(r.status, 500); assert.equal(r.json.error, "server_error");
-  assert.equal(count(env, "submissions"), 1);
-  let row = env.DB.raw.prepare("SELECT id, state, attempts, last_error FROM outbox").get();
-  assert.equal(row.state, "queued"); assert.equal(row.attempts, 1); assert.equal(row.last_error, "webhook_500");
-  const ev = env.DB.raw.prepare("SELECT event_json FROM events").all().map((x) => JSON.parse(x.event_json));
-  assert.ok(ev.some((e) => e.event === "unhandled" && e.reason.includes("Lead delivery failed (webhook_500)")));
-  // Too soon: the 5-minute drain marker was claimed by the request above, so nothing happens.
-  const now = Math.floor(Date.now() / 1000);
-  assert.deepEqual(await W.drainOutbox(ctxOf(env, now + 10)), []);
-  globalThis.fetch = recorder(200, calls);
-  const done = await W.drainOutbox(ctxOf(env, now + 400));
-  assert.deepEqual(done, [[row.id, "webhook_200"]]);
-  row = env.DB.raw.prepare("SELECT state, attempts FROM outbox").get();
-  assert.deepEqual({ ...row }, { state: "sent", attempts: 2 });
+  assert.equal(r.status, 410);
+  assert.equal(r.json.error, "gone");
+  assert.equal(calls.length, 0);
+  assert.equal(count(env, "submissions"), 0);
+  assert.equal(count(env, "outbox"), 0);
 });
 
-test("webhook not configured is a real error, not a silent queue", async () => {
+test("webhook not configured: POST /api/intake.php is gone and does not queue", async () => {
   const env = testEnv({ LEAD_DELIVERY: "webhook" });
   const r = await call(worker, env, jsonReq("/api/intake.php", ER));
-  assert.equal(r.status, 500);
-  assert.equal(env.DB.raw.prepare("SELECT last_error FROM outbox").get().last_error, "webhook_not_configured");
+  assert.equal(r.status, 410);
+  assert.equal(r.json.error, "gone");
+  assert.equal(count(env, "outbox"), 0);
 });
 
 test("drain moves a message to dead after 50 attempts", async () => {
@@ -108,9 +91,8 @@ test("N10: a missing or short CONTACT_REF_SALT stores no submission and no outbo
   for (const salt of ["", "x".repeat(21), "x".repeat(31)]) {
     const env = testEnv({ CONTACT_REF_SALT: salt, LEAD_DELIVERY: "webhook", LEAD_WEBHOOK_URL: HOOK, LEAD_WEBHOOK_KEY: "routine-key-not-real" });
     const r = await call(worker, env, jsonReq("/api/intake.php", ER));
-    assert.equal(r.status, 503, salt.length ? `len ${salt.length}` : "empty");
-    assert.equal(r.json.error, "not_configured");
-    assert.equal(r.json.message, W.PUBLIC_UNAVAILABLE_MESSAGE);
+    assert.equal(r.status, 410, salt.length ? `len ${salt.length}` : "empty");
+    assert.equal(r.json.error, "gone");
     assert.equal(r.text.includes("CONTACT_REF_SALT"), false);
     assert.equal(count(env, "submissions"), 0);
     assert.equal(count(env, "outbox"), 0);

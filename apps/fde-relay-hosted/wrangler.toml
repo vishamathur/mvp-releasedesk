@@ -1,0 +1,18 @@
+# Deploy target: existing Worker releasedesk-fde.
+# NO SECRETS IN THIS FILE.
+# Set FDE_ROUTINE_WEBHOOK_SECRET (and LEAD_WEBHOOK_KEY for Pages-to-relay auth) with:
+#   printf %s "$VAR" | wrangler secret put NAME --name releasedesk-fde
+name = "releasedesk-fde"
+main = "worker.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+# Hosted FDE on-customer-conversation routine webhook (not a Lead URL).
+FDE_ROUTINE_WEBHOOK_URL = "https://api2.cursor.sh/automations/webhook/a840d092-13d8-5357-88a7-f24dc664ce90"
+
+# Public current-customer directory (id + name only). Created 30 Nov 2026.
+[[kv_namespaces]]
+binding = "CUSTOMERS_KV"
+id = "e220696c68614c7f86a9a9f80dc8e076"
