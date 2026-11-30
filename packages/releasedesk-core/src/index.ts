@@ -48,6 +48,26 @@ export {
 } from "./grok-telemetry.js";
 
 export {
+  QUOTE_GROK_STEPS,
+  QUOTE_GROK_STEP_STATUSES,
+  QUOTE_GROK_TOTAL_KINDS,
+  buildQuoteGrokCost,
+  buildTwoPartQuote,
+  formatTwoPartQuote,
+  formatUsdAmount,
+  sanitizeQuoteGrokCost,
+  type BuilderTokenReport,
+  type HumanEffortQuote,
+  type QuoteGrokCost,
+  type QuoteGrokStep,
+  type QuoteGrokStepDef,
+  type QuoteGrokStepId,
+  type QuoteGrokStepStatus,
+  type QuoteGrokTotalKind,
+  type TwoPartQuote,
+} from "./quote-cost.js";
+
+export {
   MOCK_NOTE_PREFIX,
   MockMetaSchema,
   isMockNote,

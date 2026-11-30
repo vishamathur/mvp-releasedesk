@@ -260,6 +260,15 @@ t('status: Lead update validation (gate owner, approval wording, quote)', functi
     ok(status_validate_update(['message' => 'Your request is approved.'] + $u)[0] !== [], 'unnamed approval');
     ok(status_validate_update(['message' => 'Finance approved by Vishal on 22 Nov.'] + $u)[0] === [], 'named approval');
     ok(status_validate_update(['from' => 'change-analyst'] + $u)[0] === ['from'], 'from');
+    ok(($c['quote']['totalInr'] ?? null) === 187000 && !isset($c['quote']['grokCost']), 'legacy quote has no grokCost');
+    $grokCost = ['currency' => 'USD', 'steps' => [
+        ['id' => 'fde-baseline', 'label' => 'FDE baseline', 'status' => 'billed', 'tokens' => 200, 'billedUsd' => 0.0038, 'estUsd' => null, 'model' => 'grok-4.3', 'note' => 'billed'],
+        ['id' => 'builder-cloud-agent', 'label' => 'Builder cloud-agent', 'status' => 'price-unknown', 'tokens' => 12000, 'billedUsd' => null, 'estUsd' => null, 'model' => null, 'note' => 'price unknown'],
+    ], 'billedTotalUsd' => 0.0038, 'estTotalUsd' => null, 'totalUsd' => 0.0038, 'totalKind' => 'price-unknown',
+        'priceTableSource' => 'https://docs.x.ai/developers/pricing', 'priceTableChecked' => '2026-11-30', 'note' => 'Estimates are not a bill.'];
+    [$e2, $c2] = status_validate_update(['quote' => $u['quote'] + ['grokCost' => $grokCost]] + $u);
+    ok($e2 === [] && $c2['quote']['totalInr'] === 187000 && $c2['quote']['grokCost']['steps'][0]['billedUsd'] === 0.0038, json_encode($e2));
+    ok(status_validate_update(['quote' => $u['quote'] + ['grokCost' => ['currency' => 'USD', 'steps' => [], 'totalKind' => 'invented']]] + $u)[0] === ['quote.grokCost'], 'bad grokCost');
 });
 t('cleanup keeps the daily chat limiter for 24 h and drops other buckets after 2 h', function () use ($cfg) {
     $dir = $cfg['DATA_DIR'] . '/ratelimit';

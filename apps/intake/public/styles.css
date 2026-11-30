@@ -164,7 +164,7 @@ form{display:grid;gap:16px}
 .steps li.done{background:var(--ok-soft);color:var(--ok);border-color:#b9dfc7}
 .steps li.done::before{content:"✓ "}
 .steps li.current{background:var(--accent);color:#fff;border-color:var(--accent)}
-.quote table{width:100%;border-collapse:collapse}.quote td,.quote th{text-align:left;padding:8px 0;border-bottom:1px solid var(--line)}.quote .num{text-align:right}
+.quote table{width:100%;border-collapse:collapse}.quote td,.quote th{text-align:left;padding:8px 0;border-bottom:1px solid var(--line)}.quote .num{text-align:right}.quote h4{margin:16px 0 8px;font-size:1rem}
 .messages{list-style:none;padding:0;margin:0;display:grid;gap:8px}.messages li{background:var(--bg);padding:12px;border-radius:var(--r-sm)}
 .chat-input{display:flex;gap:8px}.chat-input input{flex:1}
 

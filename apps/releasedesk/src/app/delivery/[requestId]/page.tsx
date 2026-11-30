@@ -41,6 +41,49 @@ function Summary({ r }: { r: DeliveryReport }) {
   );
 }
 
+function GrokQuote({ r }: { r: DeliveryReport }) {
+  const g = r.consumption.grokCost;
+  if (!g) return null;
+  return (
+    <section className="mt-8 rounded-2xl border border-rd-fog bg-white p-5">
+      <h2 className="font-display text-2xl text-rd-ink">Quote · Grok API token cost</h2>
+      <p className="mt-1 text-sm text-rd-forest/70">
+        Part 2 of the quote (USD). Human effort (catalogue INR) stays on the public status quote and is not converted.
+      </p>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="text-rd-forest/60">
+              {["Step", "Status", "Tokens", "Model", "Billed", "Estimate", "Note"].map((h) => (
+                <th key={h} className="py-1 pr-3">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {g.steps.map((s) => (
+              <tr key={s.id} className="border-t border-rd-fog">
+                <td className="py-1 pr-3">{s.label}</td>
+                <td className="pr-3">{s.status}</td>
+                <td className="pr-3">{s.status === "not-run" ? "not run" : n(s.tokens)}</td>
+                <td className="pr-3">{s.model ?? "—"}</td>
+                <td className="pr-3">{s.billedUsd === null ? "—" : usd(s.billedUsd)}</td>
+                <td className="pr-3">{s.estUsd === null ? "—" : `${usd(s.estUsd)} est.`}</td>
+                <td className="pr-3">{s.note}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-3 text-sm text-rd-ink">
+        Total {g.totalUsd === null ? "n/a" : usd(g.totalUsd)} ({g.totalKind}
+        {g.billedTotalUsd !== null ? ` · billed ${usd(g.billedTotalUsd)}` : ""}
+        {g.estTotalUsd !== null ? ` · estimate ${usd(g.estTotalUsd)}` : ""})
+      </p>
+      <p className="text-xs text-rd-forest/60">Prices: {g.priceTableSource} (checked {g.priceTableChecked}). Estimates are not a bill.</p>
+    </section>
+  );
+}
+
 function Consumption({ r }: { r: DeliveryReport }) {
   const c = r.consumption;
   const m = c.management;
@@ -115,6 +158,7 @@ export default async function DeliveryPage({ params }: { params: Promise<{ reque
               <p key={w} className="text-xs text-rd-canopy">{w}</p>
             ))}
             <Summary r={result.report} />
+            <GrokQuote r={result.report} />
             <Consumption r={result.report} />
           </div>
         ) : (

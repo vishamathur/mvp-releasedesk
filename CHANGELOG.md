@@ -8,6 +8,7 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 - Retired the Intake bot as a runtime dependency. FDE is the public front door. `/api/intake.php` stays a 410 stub. Handoff no longer accepts `intake` as an actor or the `intake-request` / `public-status` kinds. The Lead-owned process stage is still named intake.
 
 ### Added
+- Quotes show two parts: unchanged catalogue human effort (INR) and Grok API token cost (USD). Billed cost is used when reported; otherwise a labelled estimate from the public price table at https://docs.x.ai/developers/pricing (checked 2026-11-30). A step with no recorded tokens is shown as not run. Existing posted quotes are not re-priced.
 - Collections search accepts `--query-file` so visitor or FDE text is never placed on a Shell command line. The live form path still must not `knowledge:search` the card's ask (F1).
 
 ### Changed

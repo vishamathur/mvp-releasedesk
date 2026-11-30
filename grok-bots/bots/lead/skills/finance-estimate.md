@@ -14,5 +14,5 @@ Model rules (deterministic, Grok can only make it stricter):
 - reject-suggested: no catalogue match, total > INR 50,00,000, or stated budget < half the low band.
 - review: any new customer, ER above INR 5,00,000, a high-risk service, critical urgency, mapping not high-confidence, budget below expected, or suspected prompt injection.
 - approve-recommended: everything else (small, clear, low-risk ER).
-Use: put artifactRef in artifactRefs and "INR <expected> (bands <low>/<expected>/<high>, excl. GST, EXAMPLE catalogue); finance recommendation <x>" in the summary of the handoff to change-analyst. Change Analyst raises the finance-approval gate; Vishal (Finance partner) decides.
+Use: put artifactRef in artifactRefs and "INR <expected> (bands <low>/<expected>/<high>, excl. GST, EXAMPLE catalogue); finance recommendation <x>" in the summary of the handoff to change-analyst. When posting the public quote, keep those human-effort figures unchanged and attach grokCost (USD) from recorded token usage via buildTwoPartQuote; do not convert USD to INR and do not re-price a quote already posted. Change Analyst raises the finance-approval gate; Vishal (Finance partner) decides.
 If the call fails, say so and hand off without a number; never invent one.
