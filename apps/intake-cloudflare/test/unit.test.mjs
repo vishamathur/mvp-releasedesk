@@ -274,6 +274,31 @@ test("status: Lead update validation (gate owner, approval wording, quote)", () 
   assert.notDeepEqual(W.statusValidateUpdate({ ...u, message: "Your request is approved." })[0], []);
   assert.deepEqual(W.statusValidateUpdate({ ...u, message: "Finance approved by Vishal on 22 Nov." })[0], []);
   assert.deepEqual(W.statusValidateUpdate({ ...u, from: "change-analyst" })[0], ["from"]);
+  // Existing human-effort quotes stay valid without grokCost (no re-price).
+  assert.equal(c.quote.totalInr, 187000);
+  assert.equal(c.quote.grokCost, undefined);
+  const grokCost = {
+    currency: "USD",
+    steps: [
+      { id: "fde-baseline", label: "FDE baseline", status: "billed", tokens: 200, billedUsd: 0.0038, estUsd: null, model: "grok-4.3", note: "billed cost from usage.cost_in_usd_ticks" },
+      { id: "builder-cloud-agent", label: "Builder cloud-agent", status: "price-unknown", tokens: 12000, billedUsd: null, estUsd: null, model: null, note: "price unknown" },
+    ],
+    billedTotalUsd: 0.0038,
+    estTotalUsd: null,
+    totalUsd: 0.0038,
+    totalKind: "price-unknown",
+    priceTableSource: "https://docs.x.ai/developers/pricing",
+    priceTableChecked: "2026-11-30",
+    note: "Estimates are not a bill.",
+  };
+  const [e2, c2] = W.statusValidateUpdate({ ...u, quote: { ...u.quote, grokCost } });
+  assert.deepEqual(e2, []);
+  assert.equal(c2.quote.totalInr, 187000);
+  assert.equal(c2.quote.grokCost.currency, "USD");
+  assert.equal(c2.quote.grokCost.steps[0].billedUsd, 0.0038);
+  assert.equal(c2.quote.grokCost.steps[1].status, "price-unknown");
+  const [e3] = W.statusValidateUpdate({ ...u, quote: { ...u.quote, grokCost: { currency: "USD", steps: [], totalKind: "invented" } } });
+  assert.deepEqual(e3, ["quote.grokCost"]);
 });
 
 test("php helpers: trim, round, number_format, (int), is_numeric, app_clean", () => {

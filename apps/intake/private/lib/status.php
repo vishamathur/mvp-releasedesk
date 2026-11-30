@@ -46,6 +46,69 @@ function status_allowed_transition(string $from, string $to): bool {
 }
 
 /** Pure validator for a Lead update body. Returns [errors[], cleanUpdate]. */
+
+function status_sanitize_usd($v) {
+    if ($v === null) return null;
+    if (!is_numeric($v) || (float)$v < 0) return false;
+    return (float)$v;
+}
+
+/** @return array<string,mixed>|null */
+function status_sanitize_quote_grok_cost(mixed $raw): ?array {
+    $statuses = ['not-run' => true, 'zero' => true, 'billed' => true, 'estimated' => true, 'mixed' => true, 'price-unknown' => true];
+    $kinds = ['none' => true, 'billed' => true, 'estimated' => true, 'mixed' => true, 'price-unknown' => true];
+    if (!is_array($raw)) return null;
+    if (array_key_exists('currency', $raw) && ($raw['currency'] ?? null) !== 'USD') return null;
+    $stepsIn = array_slice((array)($raw['steps'] ?? []), 0, 17);
+    if (count($stepsIn) > 16) return null;
+    $steps = [];
+    foreach ($stepsIn as $s) {
+        if (!is_array($s)) return null;
+        $id = app_clean($s['id'] ?? '', 64);
+        $label = app_clean($s['label'] ?? '', 120);
+        $status = is_string($s['status'] ?? null) ? $s['status'] : '';
+        if ($id === '' || $label === '' || !isset($statuses[$status])) return null;
+        if (array_key_exists('tokens', $s) && $s['tokens'] !== null && (!is_int($s['tokens']) || $s['tokens'] < 0)) return null;
+        $billed = array_key_exists('billedUsd', $s) ? status_sanitize_usd($s['billedUsd']) : null;
+        if (array_key_exists('billedUsd', $s) && $s['billedUsd'] !== null && $billed === false) return null;
+        $est = array_key_exists('estUsd', $s) ? status_sanitize_usd($s['estUsd']) : null;
+        if (array_key_exists('estUsd', $s) && $s['estUsd'] !== null && $est === false) return null;
+        $model = null;
+        if (array_key_exists('model', $s) && $s['model'] !== null) {
+            $model = app_clean((string)$s['model'], 120);
+            if ($model === '') return null;
+        }
+        $steps[] = [
+            'id' => $id, 'label' => $label, 'status' => $status,
+            'tokens' => array_key_exists('tokens', $s) && $s['tokens'] !== null ? $s['tokens'] : 0,
+            'billedUsd' => array_key_exists('billedUsd', $s) ? ($billed === false ? null : $billed) : null,
+            'estUsd' => array_key_exists('estUsd', $s) ? ($est === false ? null : $est) : null,
+            'model' => $model,
+            'note' => app_clean($s['note'] ?? '', 500),
+        ];
+    }
+    $totalKind = is_string($raw['totalKind'] ?? null) && isset($kinds[$raw['totalKind']]) ? $raw['totalKind'] : null;
+    if ($totalKind === null) return null;
+    $totalUsd = array_key_exists('totalUsd', $raw) ? status_sanitize_usd($raw['totalUsd']) : null;
+    if (array_key_exists('totalUsd', $raw) && $raw['totalUsd'] !== null && $totalUsd === false) return null;
+    $billedTotal = array_key_exists('billedTotalUsd', $raw) ? status_sanitize_usd($raw['billedTotalUsd']) : null;
+    if (array_key_exists('billedTotalUsd', $raw) && $raw['billedTotalUsd'] !== null && $billedTotal === false) return null;
+    $estTotal = array_key_exists('estTotalUsd', $raw) ? status_sanitize_usd($raw['estTotalUsd']) : null;
+    if (array_key_exists('estTotalUsd', $raw) && $raw['estTotalUsd'] !== null && $estTotal === false) return null;
+    $src = app_clean($raw['priceTableSource'] ?? '', 200);
+    return [
+        'currency' => 'USD',
+        'steps' => $steps,
+        'billedTotalUsd' => array_key_exists('billedTotalUsd', $raw) ? ($billedTotal === false ? null : $billedTotal) : null,
+        'estTotalUsd' => array_key_exists('estTotalUsd', $raw) ? ($estTotal === false ? null : $estTotal) : null,
+        'totalUsd' => array_key_exists('totalUsd', $raw) ? ($totalUsd === false ? null : $totalUsd) : null,
+        'totalKind' => $totalKind,
+        'priceTableSource' => $src !== '' ? $src : 'https://docs.x.ai/developers/pricing',
+        'priceTableChecked' => app_clean($raw['priceTableChecked'] ?? '', 16),
+        'note' => app_clean($raw['note'] ?? '', 800),
+    ];
+}
+
 function status_validate_update(array $b): array {
     $e = [];
     $rid = (string)($b['requestId'] ?? ''); if (!app_valid_request_id($rid)) $e[] = 'requestId';
@@ -71,6 +134,11 @@ function status_validate_update(array $b): array {
             foreach (array_slice((array)($q['lines'] ?? []), 0, 12) as $l) $lines[] = ['serviceId' => app_clean($l['serviceId'] ?? '', 20), 'name' => app_clean($l['name'] ?? '', 80), 'qty' => (int)($l['qty'] ?? 0), 'lineTotalInr' => (int)($l['lineTotalInr'] ?? 0)];
             $quote = ['totalInr' => $q['totalInr'], 'budgetBandsInr' => ['low' => $bands['low'], 'expected' => (int)($bands['expected'] ?? $q['totalInr']), 'high' => $bands['high']],
                 'lines' => $lines, 'note' => 'Indicative, EXAMPLE catalogue prices, excl. GST. Not an offer until finance approval by a person.'];
+            if (isset($q['grokCost'])) {
+                $grokCost = status_sanitize_quote_grok_cost($q['grokCost']);
+                if ($grokCost === null) $e[] = 'quote.grokCost';
+                else $quote['grokCost'] = $grokCost;
+            }
         }
     }
     return [$e, ['requestId' => $rid, 'updateId' => $uid, 'status' => $status, 'message' => $msg, 'nextGate' => $gate, 'quote' => $quote]];

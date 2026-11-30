@@ -3,6 +3,7 @@
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
+  const usd = (n) => (n < 0.01 ? "$" + Number(n).toFixed(4) : "$" + Number(n).toFixed(2));
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
   const post = async (url, body) => {
     const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -812,9 +813,26 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
     if (d.status === "rejected") ol.appendChild(el("li", "Closed - not going ahead", "current"));
     const q = d.quote; $("#st-quote").hidden = !q;
     if (q) {
-      $("#st-quote-lines").replaceChildren(...q.lines.map((l) => { const tr = document.createElement("tr"); tr.append(el("td", `${l.name || l.serviceId} × ${l.qty}`), el("td", inr(l.lineTotalInr), "num")); return tr; }),
+      $("#st-quote-lines").replaceChildren(...(q.lines || []).map((l) => { const tr = document.createElement("tr"); tr.append(el("td", `${l.name || l.serviceId} × ${l.qty}`), el("td", inr(l.lineTotalInr), "num")); return tr; }),
         (() => { const tr = document.createElement("tr"); tr.append(el("th", "Total (expected)"), el("th", inr(q.totalInr), "num")); return tr; })());
-      $("#st-quote-note").textContent = `Range ${inr(q.budgetBandsInr.low)} – ${inr(q.budgetBandsInr.high)}. ${q.note}`;
+      $("#st-quote-note").textContent = `Range ${inr(q.budgetBandsInr.low)} – ${inr(q.budgetBandsInr.high)}. ${q.note || ""}`;
+      const g = q.grokCost; const grokBox = $("#st-quote-grok");
+      if (grokBox) grokBox.hidden = !g;
+      if (g && $("#st-quote-grok-lines")) {
+        const rows = (g.steps || []).map((s) => {
+          const tr = document.createElement("tr");
+          const amount = s.status === "not-run" ? "not run"
+            : s.status === "price-unknown" && s.billedUsd == null && s.estUsd == null ? `${Number(s.tokens || 0).toLocaleString("en-IN")} tokens, price unknown`
+            : [s.billedUsd != null ? `billed ${usd(s.billedUsd)}` : "", s.estUsd != null && s.status !== "billed" ? `estimate ${usd(s.estUsd)} (not a bill)` : ""].filter(Boolean).join(", ") || `${Number(s.tokens || 0).toLocaleString("en-IN")} tokens`;
+          tr.append(el("td", s.label || s.id), el("td", amount, "num"));
+          return tr;
+        });
+        const totalTr = document.createElement("tr");
+        const totalLabel = g.totalKind === "none" ? "none (no priced steps)" : `${g.totalUsd == null ? "n/a" : usd(g.totalUsd)} (${g.totalKind})`;
+        totalTr.append(el("th", "Total (USD)"), el("th", totalLabel, "num"));
+        $("#st-quote-grok-lines").replaceChildren(...rows, totalTr);
+        $("#st-quote-grok-note").textContent = `Prices: ${g.priceTableSource || ""} (checked ${g.priceTableChecked || ""}). ${g.note || "Estimates are not a bill."}`;
+      }
     }
     $("#st-messages").replaceChildren(...d.messages.slice().reverse().map((m) => {
       const li = el("li"); li.append(el("span", new Date(m.at).toLocaleString(), "hint"), el("strong", m.from === "lead" ? " Release Desk Lead: " : " "), el("span", m.message)); return li;

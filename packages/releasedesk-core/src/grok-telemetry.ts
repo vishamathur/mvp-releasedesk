@@ -11,8 +11,8 @@
  * `usage.input_tokens_details.cached_tokens` on the Responses API).
  */
 
-export const GROK_PRICE_TABLE_SOURCE = "https://docs.x.ai/developers/models";
-export const GROK_PRICE_TABLE_CHECKED = "2026-11-26";
+export const GROK_PRICE_TABLE_SOURCE = "https://docs.x.ai/developers/pricing";
+export const GROK_PRICE_TABLE_CHECKED = "2026-11-30";
 /** Requests whose prompt reaches this many tokens bill every token at the long-context rate. */
 export const GROK_LONG_CONTEXT_PROMPT_TOKENS = 200_000;
 /** xAI cost ticks. https://docs.x.ai/developers/cost-tracking */
@@ -22,20 +22,24 @@ export const BILLED_COST_NOT_REPORTED = "billed cost not reported";
 export type GrokPrice = {
   /** USD per 1M input tokens below the long-context threshold. */
   inputPerMTok: number;
+  /** USD per 1M cached input tokens below the long-context threshold. */
+  cachedPerMTok: number;
   /** USD per 1M output tokens below the long-context threshold. */
   outputPerMTok: number;
   longInputPerMTok: number;
+  longCachedPerMTok: number;
   longOutputPerMTok: number;
 };
 
-/** USD per 1M tokens, from the xAI models and pricing pages. Cached-input discounts are not applied. */
+/** USD per 1M tokens, from https://docs.x.ai/developers/pricing (checked 2026-11-30). Cached rates are applied only when cached prompt tokens were reported. */
 export const GROK_PRICE_TABLE: Readonly<Record<string, GrokPrice>> = {
-  "grok-4.7": { inputPerMTok: 2, outputPerMTok: 6, longInputPerMTok: 4, longOutputPerMTok: 12 },
-  "grok-4.6": { inputPerMTok: 2, outputPerMTok: 6, longInputPerMTok: 4, longOutputPerMTok: 12 },
-  "grok-4.5": { inputPerMTok: 2, outputPerMTok: 6, longInputPerMTok: 4, longOutputPerMTok: 12 },
-  "grok-4.3": { inputPerMTok: 1.25, outputPerMTok: 2.5, longInputPerMTok: 2.5, longOutputPerMTok: 5 },
-  "grok-4.20-0309-reasoning": { inputPerMTok: 1.25, outputPerMTok: 2.5, longInputPerMTok: 2.5, longOutputPerMTok: 5 },
-  "grok-4.20-0309-non-reasoning": { inputPerMTok: 1.25, outputPerMTok: 2.5, longInputPerMTok: 2.5, longOutputPerMTok: 5 },
+  "grok-4.7": { inputPerMTok: 2, cachedPerMTok: 0.5, outputPerMTok: 6, longInputPerMTok: 4, longCachedPerMTok: 1, longOutputPerMTok: 12 },
+  "grok-4.6": { inputPerMTok: 2, cachedPerMTok: 0.5, outputPerMTok: 6, longInputPerMTok: 4, longCachedPerMTok: 1, longOutputPerMTok: 12 },
+  "grok-4.5": { inputPerMTok: 2, cachedPerMTok: 0.3, outputPerMTok: 6, longInputPerMTok: 4, longCachedPerMTok: 0.6, longOutputPerMTok: 12 },
+  "grok-4.3": { inputPerMTok: 1.25, cachedPerMTok: 0.2, outputPerMTok: 2.5, longInputPerMTok: 2.5, longCachedPerMTok: 0.4, longOutputPerMTok: 5 },
+  "grok-4.20-0309-reasoning": { inputPerMTok: 1.25, cachedPerMTok: 0.2, outputPerMTok: 2.5, longInputPerMTok: 2.5, longCachedPerMTok: 0.4, longOutputPerMTok: 5 },
+  "grok-4.20-0309-non-reasoning": { inputPerMTok: 1.25, cachedPerMTok: 0.2, outputPerMTok: 2.5, longInputPerMTok: 2.5, longCachedPerMTok: 0.4, longOutputPerMTok: 5 },
+  "grok-4.20-multi-agent-0309": { inputPerMTok: 1.25, cachedPerMTok: 0.2, outputPerMTok: 2.5, longInputPerMTok: 2.5, longCachedPerMTok: 0.4, longOutputPerMTok: 5 },
 };
 
 export type GrokUsage = {
@@ -140,8 +144,12 @@ export function estimateGrokCostUsd(
   const output = Math.max(usage.completionTokens ?? 0, fromTotal);
   const long = prompt >= GROK_LONG_CONTEXT_PROMPT_TOKENS;
   const inRate = long ? price.longInputPerMTok : price.inputPerMTok;
+  const cachedRate = long ? price.longCachedPerMTok : price.cachedPerMTok;
   const outRate = long ? price.longOutputPerMTok : price.outputPerMTok;
-  const usd = (prompt * inRate + output * outRate) / 1_000_000;
+  const cached = usage.cachedPromptTokens;
+  const cachedCount = cached !== null && cached > 0 ? Math.min(cached, prompt) : 0;
+  const uncached = prompt - cachedCount;
+  const usd = (uncached * inRate + cachedCount * cachedRate + output * outRate) / 1_000_000;
   return {
     estUsd: Math.round(usd * 1_000_000) / 1_000_000,
     note: `estimate from the public price table of ${GROK_PRICE_TABLE_CHECKED}, not a bill`,
