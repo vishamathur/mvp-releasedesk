@@ -16,7 +16,7 @@
   <div class="wrap top-inner">
     <a class="brand" href="#main" aria-label="Release Desk home"><span class="brand-mark" aria-hidden="true">RD</span><span>Release Desk</span></a>
     <nav aria-label="Main">
-      <a href="#catalogue">Catalogue</a><a href="#paths" class="hide-sm">Start a request</a><a href="#track">Track<span class="hide-sm"> a request</span></a>
+      <a href="#front-door">Talk to FDE</a><a href="#catalogue" class="legacy-intake">Catalogue</a><a href="#paths" class="hide-sm legacy-intake">Start a request</a><a href="#track">Track<span class="hide-sm"> a request</span></a>
     </nav>
   </div>
 </header>
@@ -24,11 +24,12 @@
 <main id="main">
   <section class="hero">
     <div class="wrap">
-      <p class="eyebrow">Delivery requests</p>
+      <p class="eyebrow">Release Desk</p>
       <h1>Change an application you already have, or build something new.</h1>
-      <p class="lede">Choose a path, pick an item from the catalogue and tell us what you need. Release Desk Lead routes it through estimation, finance and security review. A person approves every gate.</p>
+      <p class="lede">Start with a conversation with FDE, our Functional Design Engineer. Tell FDE what you need in your own words; FDE turns it into a hashed requirements baseline, and a person approves every gate.</p>
+      <p><a class="button" href="#front-door">Talk to FDE</a></p>
 
-      <div class="paths" id="paths" role="radiogroup" aria-label="Request type">
+      <div class="paths legacy-intake" id="paths" role="radiogroup" aria-label="Request type">
         <article class="path">
           <header class="path-head">
             <span class="pid">PID-ER</span>
@@ -59,16 +60,97 @@
         </article>
       </div>
 
-      <ol class="how" aria-label="How it works">
+      <p class="live-label legacy-intake">Request form</p>
+      <ol class="how legacy-intake" aria-label="How the request form works">
         <li><span>1</span><div><strong>Choose</strong> a path or a catalogue item</div></li>
-        <li><span>2</span><div><strong>Describe</strong> the request; the assistant can help</div></li>
-        <li><span>3</span><div><strong>Review</strong>: estimate, finance and security, each approved by a person</div></li>
+        <li><span>2</span><div><strong>Describe</strong> the request; the assistant can help fill the form</div></li>
+        <li><span>3</span><div><strong>Submit</strong> to this site; a signed notice goes to Intake's webhook</div></li>
         <li><span>4</span><div><strong>Track</strong> progress with your reference and status key</div></li>
       </ol>
     </div>
   </section>
 
-  <section id="catalogue" class="section" aria-labelledby="catalogue-title">
+
+  <section id="front-door" class="section" aria-labelledby="front-door-title">
+    <div class="wrap">
+      <div class="front-door-card">
+        <div class="form-head">
+          <p class="eyebrow">Front door</p>
+          <h2 id="front-door-title">Talk to FDE</h2>
+          <p class="hint" id="front-door-live-note">This path is not live. The site's destination is still Intake's webhook. Use the request form below.</p>
+        </div>
+        <p>Every request starts as a conversation with the Functional Design Engineer (FDE). FDE produces a hashed seven-area functional and technical requirements baseline. Collections sits beside FDE for customer knowledge.</p>
+        <ol class="front-door-steps">
+          <li>You describe what you need to FDE.</li>
+          <li>FDE produces the hashed seven-area baseline.</li>
+          <li>For financial work, the chain is FDE to Lead, Lead to Change Analyst, Change Analyst back to Lead, and Lead back to FDE.</li>
+          <li>The request then proceeds through the Release Desk harness, with a person approving every gate.</li>
+        </ol>
+        <form id="fde-conversation-form" novalidate>
+          <fieldset class="step">
+            <legend>Tell FDE what you need</legend>
+            <div class="grid">
+              <label>Current customer<select name="customerId" id="fde-customer"><option value="">No current customers</option></select></label>
+              <div class="fde-new-customer-slot">
+                <button type="button" id="fde-signup-open" class="secondary">New customer</button>
+                <p class="hint" id="fde-signup-open-hint">New organisations can request to be listed. A person reviews every request.</p>
+              </div>
+              <label>What to start<select name="kind" id="fde-kind"><option value="">Select one</option><option value="er">Enhancement request (ER)</option><option value="nc">New application</option></select></label>
+              <div id="fde-customer-work" class="wide" hidden></div>
+              <label>Your name<input name="contactName" maxlength="120" autocomplete="name" /></label>
+              <label>Email<input name="email" type="email" maxlength="200" autocomplete="email" /></label>
+              <label class="wide">Company or organisation (optional)<input name="company" maxlength="200" autocomplete="organization" /></label>
+              <label class="wide">What you need<textarea name="need" rows="5" maxlength="4000" placeholder="Describe the change or the new application in your own words."></textarea></label>
+            </div>
+            <label class="consent"><input type="checkbox" name="consent" />
+              <span>I agree that these details will be stored and processed, including by an AI model, so FDE can prepare a requirements baseline. I won't include passwords or confidential data.</span></label>
+            <div class="submit-row">
+              <button type="submit" id="fde-conversation-submit" class="not-live" disabled>Start with FDE (not live)</button>
+              <p class="hint" id="fde-conversation-hint">This form is wired only to /api/fde-conversation.php, which is not live and is not the site's destination. It will not send a request until that endpoint exists, is reviewed, and the front-door switch is changed from intake-webhook.</p>
+            </div>
+            <p id="fde-conversation-status" role="status" aria-live="polite"></p>
+          </fieldset>
+        </form>
+        <form id="fde-signup-form" hidden novalidate>
+          <fieldset class="step">
+            <legend>New customer</legend>
+            <p class="hint">Request to be listed as a current customer. A person reviews every request before anything else can start. You will only see a confirmation, not whether a name is already listed.</p>
+            <button type="button" id="fde-signup-back" class="secondary">Back to current customer</button>
+            <div class="grid">
+              <label class="wide">Legal name<input name="legalName" id="fde-signup-name" maxlength="200" autocomplete="organization" /></label>
+              <label class="wide">Address line 1<input name="line1" id="fde-signup-line1" maxlength="200" autocomplete="address-line1" /></label>
+              <label class="wide">Address line 2 (optional)<input name="line2" id="fde-signup-line2" maxlength="200" autocomplete="address-line2" /></label>
+              <label>City<input name="city" id="fde-signup-city" maxlength="120" autocomplete="address-level2" /></label>
+              <label>Region (optional)<input name="region" id="fde-signup-region" maxlength="120" autocomplete="address-level1" /></label>
+              <label>Postal code<input name="postalCode" id="fde-signup-postal" maxlength="32" autocomplete="postal-code" /></label>
+              <label>Country<input name="country" id="fde-signup-country" maxlength="80" autocomplete="country-name" /></label>
+            </div>
+            <h3 class="fde-signup-sub">Key person</h3>
+            <div class="grid">
+              <label>Name<input name="keyName" id="fde-signup-key-name" maxlength="120" autocomplete="name" /></label>
+              <label>Role<input name="keyRole" id="fde-signup-key-role" maxlength="80" /></label>
+              <label>Email<input name="keyEmail" id="fde-signup-key-email" type="email" maxlength="200" autocomplete="email" /></label>
+              <label>Phone (optional)<input name="keyPhone" id="fde-signup-key-phone" maxlength="40" autocomplete="tel" /></label>
+            </div>
+            <h3 class="fde-signup-sub">Finance approver</h3>
+            <div class="grid">
+              <label>Name<input name="financeName" id="fde-signup-finance-name" maxlength="120" /></label>
+              <label>Email<input name="financeEmail" id="fde-signup-finance-email" type="email" maxlength="200" autocomplete="email" /></label>
+            </div>
+            <label class="consent"><input type="checkbox" name="signupConsent" id="fde-signup-consent" />
+              <span>I agree that these details will be stored and processed, including by an AI model, so this request can be reviewed. I won't include passwords or confidential data.</span></label>
+            <div class="submit-row">
+              <button type="submit" id="fde-signup-submit" class="not-live" disabled>Submit for review (not live)</button>
+              <p class="hint" id="fde-signup-hint">This form posts only to /api/fde-signup.php. It is not live until the FDE front door is live.</p>
+            </div>
+            <p id="fde-signup-status" role="status" aria-live="polite"></p>
+          </fieldset>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section id="catalogue" class="section legacy-intake" aria-labelledby="catalogue-title">
     <div class="wrap">
       <div class="section-head">
         <div>
@@ -93,7 +175,7 @@
     </div>
   </section>
 
-  <section id="start" class="section section-alt" hidden aria-labelledby="form-title">
+  <section id="start" class="section section-alt legacy-intake" hidden aria-labelledby="form-title">
     <div class="wrap">
       <div class="form-card">
         <div class="form-head">
@@ -237,8 +319,8 @@
               <span>I agree that these details are stored for 24 hours and processed, including by an AI model, so Release Desk can review and respond. I won't include passwords or confidential data.</span></label>
             <p id="assistant-filled" class="hint" hidden>These fields were filled in by the assistant. Check them before submitting.</p>
             <div class="submit-row">
-              <button type="submit" id="submit">Submit to Release Desk Lead</button>
-              <p class="hint">The submitted price is calculated on the server. Nothing here is an offer or an approval.</p>
+              <button type="submit" id="submit">Submit request</button>
+              <p class="hint">The request is stored here and a signed notice is sent to Intake's webhook. The submitted price is calculated on the server. Nothing here is an offer or an approval.</p>
             </div>
             <p id="form-status" role="status" aria-live="polite"></p>
           </fieldset>
@@ -292,7 +374,7 @@
     <button type="button" class="icon-btn" id="assistant-close" aria-label="Close the assistant">×</button>
   </div>
   <div id="chat-log" class="chat-log" aria-live="polite"></div>
-  <p class="hint chat-empty" id="chat-empty">Choose a path or a catalogue item first, then describe what you need. This is an automated AI assistant. It cannot approve, price or send anything. It only helps fill the form. A person on the Release Desk team reviews every request you submit. Don't type passwords, account numbers or ID numbers here.</p>
+  <p class="hint chat-empty" id="chat-empty">Choose a path or a catalogue item first, then describe what you need. This is an automated AI assistant for the live request form. It is not the FDE conversation front door. It cannot approve, price or send anything. It only helps fill the form. A person on the Release Desk team reviews every request you submit. Don't type passwords, account numbers or ID numbers here.</p>
   <form id="chat-form" class="chat-input">
     <label class="sr-only" for="chat-text">Message to the assistant</label>
     <input id="chat-text" maxlength="1500" placeholder="Describe what you need…" autocomplete="off" />

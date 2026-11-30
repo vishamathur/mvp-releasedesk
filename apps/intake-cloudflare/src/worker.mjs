@@ -1226,57 +1226,8 @@ export function submissionsPausedResponse() {
 }
 
 async function apiIntake(c) {
-  if (submissionsPaused(c.cfg)) return submissionsPausedResponse();
-  if (!contactRefSaltOk(c.cfg.CONTACT_REF_SALT)) return respondUnavailable(c, "not_configured", "CONTACT_REF_SALT is not set. Refusing to store a card.");
-  const [body, err] = await appReadJson(c);
-  if (err) return respond(...err);
-  const [ok, retry] = await appRateLimit(c, "intake", phpInt(c.cfg.RATE_LIMIT_MAX ?? 5), phpInt(c.cfg.RATE_LIMIT_WINDOW_SEC ?? 600));
-  if (!ok) return respond(429, { ok: false, error: "rate_limited", message: "Too many submissions. Please try again later." }, { "Retry-After": String(retry) });
-  if (appClean(body.website ?? "") !== "") return respond(200, { ok: true, referenceId: appRequestId(c.now), statusToken: randomHex(16), message: "Thanks. Your request has been received." });
-  // Enhancements need an existing repository or codebase. Say so first, whatever else the form holds.
-  if (body.route === "er" && body.hasRepo !== true) {
-    return respond(422, { ok: false, error: "repo_required", reason: "no_repository", message: REPO_NONE_MESSAGE, suggestedRoutes: ["new_customer", "website"] });
-  }
-  const [errors, d] = intakeValidate(body);
-  if ((d.inspirationStyle ?? "") !== "" && !errors.includes("inspirationStyle") && !(await styleSigValid(c.cfg, d.inspirationStyle, d.inspirationStyleSig))) errors.push("inspirationStyle");
-  if (errors.length) return respond(400, { ok: false, error: "validation", fields: errors });
-  if (d.route === "er") {
-    const v = await repoVerify(c.cfg, d.repoParsed, c.now);
-    if (v.state === "check-unavailable") return respond(503, { ok: false, error: "repo_check_unavailable", reason: v.reason, state: v.state, message: repoMessage(v, c.cfg) });
-    if (!REPO_ACCEPTED_STATES.includes(v.state)) {
-      return respond(422, { ok: false, error: "repo_not_verified", reason: v.reason ?? v.state, state: v.state, fields: ["repo"], message: repoMessage(v, c.cfg) });
-    }
-    d.repository = repoCardRecord(d, v);
-  }
-
-  const db = c.env.DB;
-  let requestId = appRequestId(c.now);
-  for (let i = 0; i < 5 && (await db.prepare("SELECT 1 AS x FROM submissions WHERE request_id = ?1").bind(requestId).first()); i++) requestId = appRequestId(c.now);
-  const submittedAt = gmdate.iso(c.now);
-  let fin;
-  try {
-    fin = await financeAssess(c.cfg, { pid: d.pid, text: d.title + "\n" + d.description, urgency: d.urgency,
-      customerBudgetInr: d.customerBudgetInr, requestId, catalogueOptionId: d.catalogueOptionId, addOns: d.addOns });
-  } catch (e) {
-    if (!(e instanceof RuntimeError)) throw e;
-    if (finIsCatalogueError(e)) return respond(400, { ok: false, error: "validation", fields: ["catalogueOptionId"], message: e.message });
-    return respondUnavailable(c, "grok_unavailable", e.message);
-  }
-  const card = intakeBuildCard(c.cfg, requestId, d, fin, submittedAt);
-  const token = randomHex(16);
-  // The card and its status row are written in one batch before delivery, as the PHP writes both files first.
-  await db.batch([
-    db.prepare("INSERT INTO submissions (request_id, pid, card_json, created_at) VALUES (?1, ?2, ?3, ?4)").bind(requestId, card.pid, JSON.stringify(card), c.now),
-    statusCreateStmt(db, requestId, card.pid, await sha256Hex(token), c.now),
-  ]);
-  const delivery = await deliverySend(c, "intake-card", requestId, card);
-  await appLog(c, { event: "intake", requestId, pid: card.pid, finance: fin.source, rec: fin.recommendation, delivery });
-  await intakeCleanup(c);
-  const first = d.contactName.split(" ")[0];
-  return respond(200, {
-    ok: true, referenceId: requestId, statusToken: token,
-    message: `Thanks, ${first}. Release Desk Lead has your ${(card.requestType ?? "") === "website-creation" ? "website creation request" : (card.pid === "PID-ER" ? "enhancement request" : "new-customer request")}. Reference ${requestId}. Keep this page's status link: Lead posts updates, cost estimates and the next approval step there.`,
-  });
+  // The public Intake webhook is paused and removed from live. Old handler remains in git history (36e6bcc and earlier).
+  return respond(410, { ok: false, error: "gone", message: "This intake webhook is no longer in use." });
 }
 
 /**
@@ -1905,6 +1856,411 @@ async function apiChat(c) {
     missingFields: injected ? [] : phpArrayValues(out.missingFields).filter((f) => CHAT_DRAFT_FIELDS.includes(f)), readyToSubmit: injected ? false : !phpEmpty(out.readyToSubmit), suggestedServices: injected ? [] : services });
 }
 
+
+// ---------------------------------------------------------------- V2 front door (reviewable; default remains Intake webhook)
+// The live site posts a signed notice to Intake's webhook (LEAD_WEBHOOK_URL / LEAD_DELIVERY).
+// The intended V2 entry is a customer conversation with FDE at /api/fde-conversation.php.
+// That path is not live in this change: it never stores a card and never delivers a notice.
+// FRONT_DOOR_MODE defaults to intake-webhook. Setting it to fde-conversation does not
+// enable delivery; a later reviewed change must implement the real FDE endpoint first.
+export const FRONT_DOOR_INTAKE_WEBHOOK = "intake-webhook";
+export const FRONT_DOOR_FDE_CONVERSATION = "fde-conversation";
+export const FDE_CONVERSATION_PATH_DEFAULT = "/api/fde-conversation.php";
+export const FDE_CONVERSATION_NOT_LIVE = "fde_conversation_not_live";
+export const FDE_CONVERSATION_NOT_LIVE_MESSAGE = "The FDE conversation front door is not live. This site still posts to Intake's webhook. Use the request form.";
+
+export function frontDoorMode(cfg) {
+  const v = String(cfg?.FRONT_DOOR_MODE ?? FRONT_DOOR_INTAKE_WEBHOOK).trim().toLowerCase();
+  return v === FRONT_DOOR_FDE_CONVERSATION ? FRONT_DOOR_FDE_CONVERSATION : FRONT_DOOR_INTAKE_WEBHOOK;
+}
+
+export function fdeConversationPath(cfg) {
+  const v = String(cfg?.FDE_CONVERSATION_PATH ?? FDE_CONVERSATION_PATH_DEFAULT).trim();
+  return /^\/api\/[A-Za-z0-9._-]+$/.test(v) ? v : FDE_CONVERSATION_PATH_DEFAULT;
+}
+
+/** Bearer the site presents to the FDE endpoint: INTAKE_WEBHOOK_KEY if set, else LEAD_WEBHOOK_KEY. */
+export function fdeConversationBearer(cfg) {
+  const intake = String(cfg?.INTAKE_WEBHOOK_KEY ?? "").trim();
+  return intake || String(cfg?.LEAD_WEBHOOK_KEY ?? "").trim();
+}
+
+/**
+ * The FDE conversation base URL (https, no query). Refused when it is empty, not https,
+ * or looks like a Lead destination (the Lead webhook URL or anything naming the Lead bot id).
+ */
+export function fdeConversationUrl(cfg) {
+  const raw = String(cfg?.FDE_CONVERSATION_URL ?? "").trim().replace(/\/+$/, "");
+  if (!raw) return "";
+  let u;
+  try { u = new URL(raw); } catch { return ""; }
+  if (u.protocol !== "https:" || u.search || u.hash || u.username || u.password) return "";
+  const lead = String(cfg?.LEAD_WEBHOOK_URL ?? "").trim().replace(/\/+$/, "");
+  const leadBot = String(cfg?.LEAD_BOT_ID ?? "").trim().toLowerCase();
+  if (lead && raw === lead) return "";
+  if (leadBot && raw.toLowerCase().includes(leadBot)) return "";
+  if (/public-intake/i.test(raw)) return "";
+  return raw;
+}
+
+/** Live only when the switch is fde-conversation, an FDE https URL is configured, and a bearer exists. */
+export function fdeConversationLive(cfg) {
+  return frontDoorMode(cfg) === FRONT_DOOR_FDE_CONVERSATION && fdeConversationUrl(cfg) !== "" && fdeConversationBearer(cfg) !== "";
+}
+
+export function frontDoorPublic(cfg) {
+  return {
+    mode: frontDoorMode(cfg),
+    liveDestination: fdeConversationLive(cfg) ? FRONT_DOOR_FDE_CONVERSATION : FRONT_DOOR_INTAKE_WEBHOOK,
+    fdeConversationPath: fdeConversationPath(cfg),
+    fdeConversationLive: fdeConversationLive(cfg),
+    // Documented finance chain for the reviewable V2 path; not live bot behaviour.
+    financeChain: ["fde", "lead", "change-analyst", "lead", "fde"],
+  };
+}
+
+
+// Current-customer list for the FDE skin. Same rules as the FDE customer-conversation skill:
+// FileCustomerStore document {version:1, customers, requests}; a current customer is a status:active non-demo row.
+// Missing status, pending, suspended, demo, empty, unset, or unreadable => not current. Do not seed. Do not invent customers.
+// The Pages worker cannot read the box file path; it uses optional env CUSTOMER_STORE_JSON (the document as a string).
+export const FDE_CUSTOMER_ID_RE = /^cust_[a-z0-9][a-z0-9_-]*$/;
+export const FDE_NOT_CURRENT_CUSTOMER = "not_current_customer";
+export const FDE_SIGNUP_TYPE = "customer-signup.v1";
+export const FDE_SIGNUP_PATH = "/api/fde-signup.php";
+export const FDE_SIGNUP_RELAY_PATH = "/v1/signup";
+export const FDE_SIGNUP_PENDING_MESSAGE = "received, pending review";
+export const FDE_SIGNUP_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const FDE_SIGNUP_ONBOARDED_BY = "public-signup";
+const EMPTY_CUSTOMER_STORE = { version: 1, customers: [], requests: [] };
+
+export function isDemoOrSeedCustomer(row) {
+  if (!row || typeof row !== "object") return true;
+  if (row.demo === true) return true;
+  const md = row.metadata;
+  if (!md || typeof md !== "object") return false;
+  if (md.demo === true) return true;
+  const bits = [md.source, md.note, md.seed, md.origin];
+  for (const b of bits) {
+    const s = typeof b === "string" ? b : "";
+    if (/DEMO_PORTFOLIO/i.test(s) || /^DEMO\b/i.test(s) || /seeded from DEMO/i.test(s)) return true;
+  }
+  return false;
+}
+
+export function parseCustomerStore(json) {
+  if (json == null || json === "") return { version: 1, customers: [], requests: [] };
+  let raw = json;
+  if (typeof json === "string") {
+    const t = json.trim();
+    if (!t) return { version: 1, customers: [], requests: [] };
+    try { raw = JSON.parse(t); } catch { return { version: 1, customers: [], requests: [] }; }
+  }
+  if (!raw || raw.version !== 1 || !Array.isArray(raw.customers) || !Array.isArray(raw.requests)) {
+    return { version: 1, customers: [], requests: [] };
+  }
+  return { version: 1, customers: raw.customers, requests: raw.requests };
+}
+
+export function customerStoreFromCfg(cfg) {
+  return parseCustomerStore(cfg?.CUSTOMER_STORE_JSON);
+}
+
+export function isCurrentCustomerRow(row) {
+  if (!row || typeof row !== "object") return false;
+  if (row.status !== "active") return false;
+  if (!FDE_CUSTOMER_ID_RE.test(String(row.customerId ?? ""))) return false;
+  return !isDemoOrSeedCustomer(row);
+}
+
+export function isCurrentCustomerId(store, customerId) {
+  const id = typeof customerId === "string" ? customerId.trim() : "";
+  if (!FDE_CUSTOMER_ID_RE.test(id)) return false;
+  const row = (store?.customers ?? []).find((c) => c && c.customerId === id);
+  if (!row) return false;
+  return isCurrentCustomerRow(row);
+}
+
+export function listCurrentCustomersPublic(store) {
+  const rows = (store?.customers ?? []).filter((c) => isCurrentCustomerRow(c));
+  rows.sort((a, b) => String(a.customerId).localeCompare(String(b.customerId)));
+  return rows.map((c) => ({
+    customerId: c.customerId,
+    name: typeof c.name === "string" && c.name ? c.name : c.customerId,
+  }));
+}
+
+export function listCurrentCustomerRequestsPublic(store, customerId) {
+  if (!isCurrentCustomerId(store, customerId)) return [];
+  const id = customerId.trim();
+  const rows = (store?.requests ?? []).filter((r) => r && r.customerId === id);
+  rows.sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")) || String(a.id ?? "").localeCompare(String(b.id ?? "")));
+  return rows.map((r) => ({
+    id: r.id,
+    title: typeof r.title === "string" ? r.title : "",
+    summary: typeof r.summary === "string" ? r.summary : "",
+  }));
+}
+
+export function isFdeProbeBody(body) {
+  if (!body || typeof body !== "object") return false;
+  const id = typeof body.requestId === "string" ? body.requestId.trim() : "";
+  if (id.startsWith("REQ-PROBE")) return true;
+  if (typeof body.need === "string" && body.need.trimStart().startsWith("PROBE-E2E")) return true;
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  for (const m of messages) {
+    if (m && typeof m.text === "string" && m.text.startsWith("PROBE-E2E")) return true;
+  }
+  return false;
+}
+
+export function isFdeConversationShaped(body) {
+  return !!(body && typeof body === "object" && typeof body.requestId === "string" && Array.isArray(body.messages));
+}
+
+async function apiFrontDoor(c) {
+  if (c.request.method !== "GET") return respond(405, { ok: false, error: "method_not_allowed" });
+  const paused = submissionsPaused(c.cfg);
+  return respond(200, { ok: true, submissionsPaused: paused, ...frontDoorPublic(c.cfg) }, { "Cache-Control": paused ? "no-store" : "public, max-age=60" });
+}
+
+/** Fetch the public directory (id + name only) from the FDE relay. Null on miss or error. */
+export async function loadPublicCustomerDirectory(cfg) {
+  const base = fdeConversationUrl(cfg);
+  if (!base) return null;
+  try {
+    const r = await fetch(base + "/v1/customers", { headers: { accept: "application/json" } });
+    if (!r.ok) return null;
+    const d = await r.json();
+    if (!d || d.ok !== true || !Array.isArray(d.customers)) return null;
+    return d.customers
+      .filter((row) => row && FDE_CUSTOMER_ID_RE.test(String(row.customerId ?? "")))
+      .map((row) => ({
+        customerId: row.customerId,
+        name: typeof row.name === "string" && row.name.trim() ? row.name.trim().slice(0, 200) : row.customerId,
+      }))
+      .sort((a, b) => a.customerId.localeCompare(b.customerId));
+  } catch {
+    return null;
+  }
+}
+
+async function apiFdeCustomers(c) {
+  if (c.request.method !== "GET") return respond(405, { ok: false, error: "method_not_allowed" });
+  const store = customerStoreFromCfg(c.cfg);
+  const fromRelay = await loadPublicCustomerDirectory(c.cfg);
+  const customers = fromRelay ?? listCurrentCustomersPublic(store);
+  const currentIds = new Set(customers.map((row) => row.customerId));
+  const url = new URL(c.request.url);
+  const customerId = (url.searchParams.get("customerId") ?? "").trim();
+  const body = { ok: true, customers };
+  if (customerId) {
+    body.customerId = customerId;
+    body.current = currentIds.has(customerId);
+    body.requests = body.current ? listCurrentCustomerRequestsPublic(store, customerId) : [];
+  }
+  return respond(200, body, { "Cache-Control": "no-store" });
+}
+
+async function deliverFdeConversation(c, payload, requestId) {
+  let r, d = {};
+  try {
+    r = await fetch(fdeConversationUrl(c.cfg) + "/v1/conversation", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + fdeConversationBearer(c.cfg) },
+      body: JSON.stringify(payload),
+    });
+    try { d = await r.json(); } catch { d = {}; }
+  } catch (e) {
+    await appLog(c, { event: "fde_conversation_failed", reason: "unreachable" });
+    return respond(502, { ok: false, error: "fde_unreachable", message: "FDE could not be reached. Please try again shortly." });
+  }
+  const accepted = r.ok && (d?.ok === true || d?.success === true);
+  if (!accepted) {
+    await appLog(c, { event: "fde_conversation_failed", reason: "status_" + r.status });
+    return respond(502, { ok: false, error: "fde_rejected", status: r.status, message: "FDE did not accept the message. Please try again shortly." });
+  }
+  await appLog(c, { event: "fde_conversation_delivered", requestId });
+  return respond(200, { ok: true, requestId, destination: FRONT_DOOR_FDE_CONVERSATION, message: `Sent to FDE. Your reference is ${requestId}. FDE will prepare a requirements baseline; a person approves every gate.` });
+}
+
+async function apiFdeConversation(c) {
+  if (submissionsPaused(c.cfg)) return submissionsPausedResponse();
+  const [body, err] = await appReadJson(c);
+  if (err) return respond(...err);
+  const [ok, retry] = await appRateLimit(c, "fde-conversation", phpInt(c.cfg.RATE_LIMIT_MAX ?? 5), phpInt(c.cfg.RATE_LIMIT_WINDOW_SEC ?? 600));
+  if (!ok) return respond(429, { ok: false, error: "rate_limited", message: "Too many submissions. Please try again later." }, { "Retry-After": String(retry) });
+  if (!fdeConversationLive(c.cfg)) {
+    // Fail closed: do not store visitor text, do not deliver to Intake, Lead, or any FDE endpoint.
+    await appLog(c, { event: "fde_conversation_rejected", reason: "not_live", mode: frontDoorMode(c.cfg) });
+    return respond(503, { ok: false, error: FDE_CONVERSATION_NOT_LIVE, message: FDE_CONVERSATION_NOT_LIVE_MESSAGE, liveDestination: FRONT_DOOR_INTAKE_WEBHOOK });
+  }
+  const probe = isFdeProbeBody(body);
+  const store = customerStoreFromCfg(c.cfg);
+  if (isFdeConversationShaped(body)) {
+    const requestId = String(body.requestId).trim();
+    if (!/^REQ-[A-Za-z0-9-]+$/.test(requestId)) return respond(400, { ok: false, error: "validation", fields: ["requestId"] });
+    if (!probe) {
+      const customerId = typeof body.customerId === "string" ? body.customerId.trim() : "";
+      if (!isCurrentCustomerId(store, customerId)) {
+        await appLog(c, { event: "fde_conversation_rejected", reason: FDE_NOT_CURRENT_CUSTOMER, requestId });
+        return respond(403, { ok: false, error: FDE_NOT_CURRENT_CUSTOMER, message: "Only a current customer can start an enhancement or a new application." });
+      }
+      if (body.kind != null && body.kind !== "" && body.kind !== "er" && body.kind !== "nc") {
+        return respond(400, { ok: false, error: "validation", fields: ["kind"] });
+      }
+    }
+    return deliverFdeConversation(c, body, requestId);
+  }
+  const str = (k, max) => (typeof body?.[k] === "string" ? body[k].trim().slice(0, max) : "");
+  const contactName = str("contactName", 120), email = str("email", 200), company = str("company", 200), need = str("need", 4000);
+  const customerId = str("customerId", 80), kind = str("kind", 8);
+  const fields = [];
+  if (!contactName) fields.push("contactName");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fields.push("email");
+  if (need.length < 10) fields.push("need");
+  if (body?.consent !== true) fields.push("consent");
+  if (fields.length) return respond(400, { ok: false, error: "validation", fields });
+  if (!probe) {
+    if (!isCurrentCustomerId(store, customerId)) {
+      await appLog(c, { event: "fde_conversation_rejected", reason: FDE_NOT_CURRENT_CUSTOMER });
+      return respond(403, { ok: false, error: FDE_NOT_CURRENT_CUSTOMER, message: "Only a current customer can start an enhancement or a new application." });
+    }
+    if (kind !== "er" && kind !== "nc") return respond(400, { ok: false, error: "validation", fields: ["kind"] });
+  }
+  const rand = new Uint8Array(6); crypto.getRandomValues(rand);
+  const requestId = (probe ? "REQ-PROBE-FDE-" : "REQ-FDE-") + new Date().toISOString().slice(0, 10).replace(/-/g, "") + "-" + [...rand].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const text = (probe && need.trimStart().startsWith("PROBE-E2E"))
+    ? need
+    : [`Customer: ${contactName}`, `Email: ${email}`, company ? `Company: ${company}` : "", "", need].filter((l, i) => l !== "" || i === 3).join("\n");
+  const payload = { requestId, messages: [{ role: "customer", text, at: new Date().toISOString() }] };
+  if (!probe) { payload.customerId = customerId; payload.kind = kind; }
+  return deliverFdeConversation(c, payload, requestId);
+}
+
+
+const signupStr = (body, key, max) => (typeof body?.[key] === "string" ? body[key].trim().slice(0, max) : "");
+
+/** Derive cust_* from a legal name. Empty string if the name cannot form a valid id. */
+export function proposeCustomerId(legalName) {
+  const raw = signupStr({ legalName }, "legalName", 200)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 48);
+  const id = "cust_" + raw;
+  return FDE_CUSTOMER_ID_RE.test(id) ? id : "";
+}
+
+export function isFdeSignupProbe(body) {
+  if (!body || typeof body !== "object") return false;
+  const walk = (v) => {
+    if (typeof v === "string" && v.trimStart().startsWith("PROBE-E2E")) return true;
+    if (v && typeof v === "object") {
+      for (const item of Array.isArray(v) ? v : Object.values(v)) {
+        if (walk(item)) return true;
+      }
+    }
+    return false;
+  };
+  return walk(body);
+}
+
+/**
+ * Validate a public signup form body. Never takes status or customerId from the client.
+ * Does not consult the customer store (that would leak whether an id exists).
+ */
+export function parseCustomerSignupInput(body) {
+  const fields = [];
+  if (!body || typeof body !== "object") return { ok: false, fields: ["legalName"] };
+  const legalName = signupStr(body, "legalName", 200);
+  const line1 = signupStr(body, "line1", 200);
+  const line2 = signupStr(body, "line2", 200);
+  const city = signupStr(body, "city", 120);
+  const region = signupStr(body, "region", 120);
+  const postalCode = signupStr(body, "postalCode", 32);
+  const country = signupStr(body, "country", 80);
+  const keyName = signupStr(body, "keyName", 120);
+  const keyRole = signupStr(body, "keyRole", 80);
+  const keyEmail = signupStr(body, "keyEmail", 200);
+  const keyPhone = signupStr(body, "keyPhone", 40);
+  const financeName = signupStr(body, "financeName", 120);
+  const financeEmail = signupStr(body, "financeEmail", 200);
+  if (!legalName) fields.push("legalName");
+  if (!line1) fields.push("line1");
+  if (!city) fields.push("city");
+  if (!postalCode) fields.push("postalCode");
+  if (!country) fields.push("country");
+  if (!keyName) fields.push("keyName");
+  if (!keyRole) fields.push("keyRole");
+  if (!FDE_SIGNUP_EMAIL_RE.test(keyEmail)) fields.push("keyEmail");
+  if (!financeName) fields.push("financeName");
+  if (!FDE_SIGNUP_EMAIL_RE.test(financeEmail)) fields.push("financeEmail");
+  if (body.signupConsent !== true) fields.push("signupConsent");
+  const customerId = proposeCustomerId(legalName);
+  if (legalName && !customerId) fields.push("legalName");
+  if (fields.length) return { ok: false, fields };
+  const address = { line1, city, postalCode, country };
+  if (line2) address.line2 = line2;
+  if (region) address.region = region;
+  const keyPerson = { name: keyName, role: keyRole, email: keyEmail };
+  if (keyPhone) keyPerson.phone = keyPhone;
+  const record = {
+    type: FDE_SIGNUP_TYPE,
+    customerId,
+    name: legalName,
+    address,
+    keyPerson,
+    financeApprover: { name: financeName, email: financeEmail },
+    status: "pending",
+    onboardedBy: FDE_SIGNUP_ONBOARDED_BY,
+    submittedAt: new Date().toISOString(),
+  };
+  return { ok: true, record };
+}
+
+async function deliverFdeSignup(c, payload) {
+  let r, d = {};
+  try {
+    r = await fetch(fdeConversationUrl(c.cfg) + FDE_SIGNUP_RELAY_PATH, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + fdeConversationBearer(c.cfg) },
+      body: JSON.stringify(payload),
+    });
+    try { d = await r.json(); } catch { d = {}; }
+  } catch (e) {
+    await appLog(c, { event: "fde_signup_failed", reason: "unreachable" });
+    return respond(502, { ok: false, error: "fde_unreachable", message: "We could not complete this just now. Please try again later." });
+  }
+  const accepted = r.ok && (d?.ok === true || d?.success === true);
+  if (!accepted) {
+    await appLog(c, { event: "fde_signup_failed", reason: "status_" + r.status });
+    return respond(502, { ok: false, error: "fde_rejected", message: "We could not complete this just now. Please try again later." });
+  }
+  await appLog(c, { event: "fde_signup_delivered" });
+  return respond(200, { ok: true, message: FDE_SIGNUP_PENDING_MESSAGE });
+}
+
+async function apiFdeSignup(c) {
+  if (c.request.method !== "POST") return respond(405, { ok: false, error: "method_not_allowed" });
+  if (submissionsPaused(c.cfg)) return submissionsPausedResponse();
+  const [body, err] = await appReadJson(c);
+  if (err) return respond(...err);
+  const [ok, retry] = await appRateLimit(c, "fde-signup", phpInt(c.cfg.RATE_LIMIT_MAX ?? 5), phpInt(c.cfg.RATE_LIMIT_WINDOW_SEC ?? 600));
+  if (!ok) return respond(429, { ok: false, error: "rate_limited", message: "Too many submissions. Please try again later." }, { "Retry-After": String(retry) });
+  if (!fdeConversationLive(c.cfg)) {
+    await appLog(c, { event: "fde_signup_rejected", reason: "not_live", mode: frontDoorMode(c.cfg) });
+    return respond(503, { ok: false, error: FDE_CONVERSATION_NOT_LIVE, message: FDE_CONVERSATION_NOT_LIVE_MESSAGE, liveDestination: FRONT_DOOR_INTAKE_WEBHOOK });
+  }
+  const parsed = parseCustomerSignupInput(body);
+  if (!parsed.ok) return respond(400, { ok: false, error: "validation", fields: parsed.fields });
+  if (isFdeSignupProbe(body)) {
+    const probePayload = { ...parsed.record, probe: true };
+    return deliverFdeSignup(c, probePayload);
+  }
+  return deliverFdeSignup(c, parsed.record);
+}
+
 // ---------------------------------------------------------------- router (bootstrap.php + .htaccess)
 
 export const ROUTES = {
@@ -1917,6 +2273,10 @@ export const ROUTES = {
   "/api/style.php": apiStyle, // Cloudflare build only (inspiration photo style); the PHP build has no equivalent
   "/api/repo-check.php": apiRepoCheck, // Cloudflare build only: live repository check for enhancement requests
   "/api/envelope.php": apiEnvelope, // Cloudflare build only: Lead fetches the full envelope named in a webhook notice
+  "/api/front-door.php": apiFrontDoor, // Cloudflare build only: public front-door mode; default remains Intake webhook
+  "/api/fde-customers.php": apiFdeCustomers, // Cloudflare build only: current-customer list for the FDE skin; empty when the store is empty
+  "/api/fde-conversation.php": apiFdeConversation, // Cloudflare build only: FDE entry; non-probe posts require a current customerId
+  "/api/fde-signup.php": apiFdeSignup, // Cloudflare build only: public new-customer signup; posts customer-signup.v1 via the FDE relay
 };
 
 /** Non-secret settings come from wrangler.toml [vars]; secrets from `wrangler pages secret put`. */
@@ -1948,6 +2308,14 @@ export function appConfig(env) {
     INTAKE_SUBMISSIONS_PAUSED: v("INTAKE_SUBMISSIONS_PAUSED", ""),
     GITHUB_REPO_CHECK_TOKEN: v("GITHUB_REPO_CHECK_TOKEN", ""), // optional Pages secret: read access to private repos the account was invited to
     REPO_RATE_LIMIT_MAX: v("REPO_RATE_LIMIT_MAX", 20),
+    // Front-door switch. Default is the live Intake webhook. Do not set this to fde-conversation in production.
+    FRONT_DOOR_MODE: v("FRONT_DOOR_MODE", FRONT_DOOR_INTAKE_WEBHOOK),
+    FDE_CONVERSATION_PATH: v("FDE_CONVERSATION_PATH", FDE_CONVERSATION_PATH_DEFAULT),
+    FDE_CONVERSATION_URL: v("FDE_CONVERSATION_URL", ""), // public https base of the FDE conversation endpoint (not Lead)
+    INTAKE_WEBHOOK_KEY: v("INTAKE_WEBHOOK_KEY", ""), // optional; falls back to LEAD_WEBHOOK_KEY as the FDE bearer
+    // Optional FileCustomerStore document as a JSON string. Unset or invalid => empty current-customer list.
+    // Not a webhook secret. Do not put ROUTINE_WEBHOOK_* or other keys here. Not set in wrangler.toml by this change.
+    CUSTOMER_STORE_JSON: v("CUSTOMER_STORE_JSON", ""),
   };
 }
 
@@ -1962,7 +2330,7 @@ export async function appRun(handler, request, env, ctx) {
     try { await appLog(c, { event: "unhandled", handler: handler.name, reason: String(e?.message ?? e).slice(0, 160) }); } catch { /* the 500 below is the real error */ }
     res = respond(500, { ok: false, error: "server_error", message: "Something went wrong. Please try again later." });
   }
-  if (handler !== apiCatalogue && ctx && typeof ctx.waitUntil === "function") {
+  if (handler !== apiCatalogue && handler !== apiFrontDoor && handler !== apiFdeCustomers && ctx && typeof ctx.waitUntil === "function") {
     // Pause stops delivery of new and queued cards. Retention, including the 24 h daily chat bucket, still runs.
     if (!submissionsPaused(c.cfg)) ctx.waitUntil(drainOutbox({ ...c, now: nowSec() }).catch(() => {}));
     ctx.waitUntil(intakeCleanup({ ...c, now: nowSec() }).catch(() => {}));
