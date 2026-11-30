@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   BOT_CATEGORIES,
+  COMMON_STANDARDS_CATEGORIES,
   COLLECTIONS_ENV,
+  categoryFilter,
   COLLECTIONS_SEARCH_URL,
   CollectionsError,
   MAX_CHARS_PER_CHUNK,
@@ -73,7 +75,10 @@ describe("collections knowledge", () => {
     const sent = JSON.parse(String(calls[0]!.init.body));
     expect(sent.source.collection_ids).toEqual([ORG, ACME]);
     expect(sent.source.collection_ids).not.toContain(GLOBEX);
-    expect(sent.filter).toBe('category = "customer-context"');
+    // FDE has 9 categories; documents/search allows at most 8 WHERE clauses, so the API filter is omitted.
+    expect(BOT_CATEGORIES.fde.length).toBeGreaterThan(8);
+    expect(sent.filter).toBeUndefined();
+    expect(categoryFilter(BOT_CATEGORIES.fde).split(" OR ")).toHaveLength(BOT_CATEGORIES.fde.length);
     expect(sent.limit).toBeLessThanOrEqual(MAX_MATCHES_LIMIT);
     expect((calls[0]!.init.headers as Record<string, string>).Authorization).toBe("Bearer test-search-key");
   });
@@ -97,9 +102,38 @@ describe("collections knowledge", () => {
     expect(e.reason).toContain("org collection only");
   });
 
+  it("omits the API category filter when a bot has more than 8 categories, and still drops off-category chunks", async () => {
+    expect(BOT_CATEGORIES.fde.length).toBeGreaterThan(8);
+    const calls: Call[] = [];
+    const e = await searchKnowledge({
+      ...base, bot: "fde", customerId: "acme", env: ON,
+      fetchImpl: fakeFetch(200, { matches: [
+        match(ACME, "customer-context", "acme uses kyc v2"),
+        match(ORG, "Engineering", "RD-ENG-001 is binding"),
+        match(ORG, "previous-releases", "should drop"),
+      ] }, calls),
+    });
+    expect(JSON.parse(String(calls[0]!.init.body)).filter).toBeUndefined();
+    expect(e.filter).toBeNull();
+    expect(e.matches.map((m) => m.text)).toEqual(["acme uses kyc v2", "RD-ENG-001 is binding"]);
+    expect(e.droppedOutOfScope).toBe(1);
+  });
+
   it("each bot only gets its categories; off-category chunks are dropped", async () => {
-    expect(BOT_CATEGORIES.security).toEqual(["security-compliance"]);
-    expect(BOT_CATEGORIES.builder).toEqual(["delivery-constraints"]);
+    expect(BOT_CATEGORIES.security).toEqual([
+      "security-compliance",
+      "Application security",
+      "Data protection",
+      "AI governance",
+      "Testing",
+    ]);
+    expect(BOT_CATEGORIES.builder).toEqual([
+      "delivery-constraints",
+      "Engineering",
+      "Architecture",
+      "Testing",
+      "Release governance",
+    ]);
     const e = await searchKnowledge({
       ...base, bot: "security", customerId: "acme", env: ON,
       fetchImpl: fakeFetch(200, { matches: [match(ORG, "previous-releases", "old ER"), match(ORG, "security-compliance", "PII must be encrypted")] }),
