@@ -1226,57 +1226,8 @@ export function submissionsPausedResponse() {
 }
 
 async function apiIntake(c) {
-  if (submissionsPaused(c.cfg)) return submissionsPausedResponse();
-  if (!contactRefSaltOk(c.cfg.CONTACT_REF_SALT)) return respondUnavailable(c, "not_configured", "CONTACT_REF_SALT is not set. Refusing to store a card.");
-  const [body, err] = await appReadJson(c);
-  if (err) return respond(...err);
-  const [ok, retry] = await appRateLimit(c, "intake", phpInt(c.cfg.RATE_LIMIT_MAX ?? 5), phpInt(c.cfg.RATE_LIMIT_WINDOW_SEC ?? 600));
-  if (!ok) return respond(429, { ok: false, error: "rate_limited", message: "Too many submissions. Please try again later." }, { "Retry-After": String(retry) });
-  if (appClean(body.website ?? "") !== "") return respond(200, { ok: true, referenceId: appRequestId(c.now), statusToken: randomHex(16), message: "Thanks. Your request has been received." });
-  // Enhancements need an existing repository or codebase. Say so first, whatever else the form holds.
-  if (body.route === "er" && body.hasRepo !== true) {
-    return respond(422, { ok: false, error: "repo_required", reason: "no_repository", message: REPO_NONE_MESSAGE, suggestedRoutes: ["new_customer", "website"] });
-  }
-  const [errors, d] = intakeValidate(body);
-  if ((d.inspirationStyle ?? "") !== "" && !errors.includes("inspirationStyle") && !(await styleSigValid(c.cfg, d.inspirationStyle, d.inspirationStyleSig))) errors.push("inspirationStyle");
-  if (errors.length) return respond(400, { ok: false, error: "validation", fields: errors });
-  if (d.route === "er") {
-    const v = await repoVerify(c.cfg, d.repoParsed, c.now);
-    if (v.state === "check-unavailable") return respond(503, { ok: false, error: "repo_check_unavailable", reason: v.reason, state: v.state, message: repoMessage(v, c.cfg) });
-    if (!REPO_ACCEPTED_STATES.includes(v.state)) {
-      return respond(422, { ok: false, error: "repo_not_verified", reason: v.reason ?? v.state, state: v.state, fields: ["repo"], message: repoMessage(v, c.cfg) });
-    }
-    d.repository = repoCardRecord(d, v);
-  }
-
-  const db = c.env.DB;
-  let requestId = appRequestId(c.now);
-  for (let i = 0; i < 5 && (await db.prepare("SELECT 1 AS x FROM submissions WHERE request_id = ?1").bind(requestId).first()); i++) requestId = appRequestId(c.now);
-  const submittedAt = gmdate.iso(c.now);
-  let fin;
-  try {
-    fin = await financeAssess(c.cfg, { pid: d.pid, text: d.title + "\n" + d.description, urgency: d.urgency,
-      customerBudgetInr: d.customerBudgetInr, requestId, catalogueOptionId: d.catalogueOptionId, addOns: d.addOns });
-  } catch (e) {
-    if (!(e instanceof RuntimeError)) throw e;
-    if (finIsCatalogueError(e)) return respond(400, { ok: false, error: "validation", fields: ["catalogueOptionId"], message: e.message });
-    return respondUnavailable(c, "grok_unavailable", e.message);
-  }
-  const card = intakeBuildCard(c.cfg, requestId, d, fin, submittedAt);
-  const token = randomHex(16);
-  // The card and its status row are written in one batch before delivery, as the PHP writes both files first.
-  await db.batch([
-    db.prepare("INSERT INTO submissions (request_id, pid, card_json, created_at) VALUES (?1, ?2, ?3, ?4)").bind(requestId, card.pid, JSON.stringify(card), c.now),
-    statusCreateStmt(db, requestId, card.pid, await sha256Hex(token), c.now),
-  ]);
-  const delivery = await deliverySend(c, "intake-card", requestId, card);
-  await appLog(c, { event: "intake", requestId, pid: card.pid, finance: fin.source, rec: fin.recommendation, delivery });
-  await intakeCleanup(c);
-  const first = d.contactName.split(" ")[0];
-  return respond(200, {
-    ok: true, referenceId: requestId, statusToken: token,
-    message: `Thanks, ${first}. Release Desk Lead has your ${(card.requestType ?? "") === "website-creation" ? "website creation request" : (card.pid === "PID-ER" ? "enhancement request" : "new-customer request")}. Reference ${requestId}. Keep this page's status link: Lead posts updates, cost estimates and the next approval step there.`,
-  });
+  // The public Intake webhook is paused and removed from live. Old handler remains in git history (36e6bcc and earlier).
+  return respond(410, { ok: false, error: "gone", message: "This intake webhook is no longer in use." });
 }
 
 /**
@@ -1961,7 +1912,6 @@ export function frontDoorPublic(cfg) {
   return {
     mode: frontDoorMode(cfg),
     liveDestination: fdeConversationLive(cfg) ? FRONT_DOOR_FDE_CONVERSATION : FRONT_DOOR_INTAKE_WEBHOOK,
-    rollbackPath: "/api/intake.php",
     fdeConversationPath: fdeConversationPath(cfg),
     fdeConversationLive: fdeConversationLive(cfg),
     // Documented finance chain for the reviewable V2 path; not live bot behaviour.
@@ -2123,12 +2073,12 @@ async function deliverFdeConversation(c, payload, requestId) {
     try { d = await r.json(); } catch { d = {}; }
   } catch (e) {
     await appLog(c, { event: "fde_conversation_failed", reason: "unreachable" });
-    return respond(502, { ok: false, error: "fde_unreachable", message: "FDE could not be reached. Please try again shortly.", rollbackPath: "/api/intake.php" });
+    return respond(502, { ok: false, error: "fde_unreachable", message: "FDE could not be reached. Please try again shortly." });
   }
   const accepted = r.ok && (d?.ok === true || d?.success === true);
   if (!accepted) {
     await appLog(c, { event: "fde_conversation_failed", reason: "status_" + r.status });
-    return respond(502, { ok: false, error: "fde_rejected", status: r.status, message: "FDE did not accept the message. Please try again shortly.", rollbackPath: "/api/intake.php" });
+    return respond(502, { ok: false, error: "fde_rejected", status: r.status, message: "FDE did not accept the message. Please try again shortly." });
   }
   await appLog(c, { event: "fde_conversation_delivered", requestId });
   return respond(200, { ok: true, requestId, destination: FRONT_DOOR_FDE_CONVERSATION, message: `Sent to FDE. Your reference is ${requestId}. FDE will prepare a requirements baseline; a person approves every gate.` });
@@ -2280,12 +2230,12 @@ async function deliverFdeSignup(c, payload) {
     try { d = await r.json(); } catch { d = {}; }
   } catch (e) {
     await appLog(c, { event: "fde_signup_failed", reason: "unreachable" });
-    return respond(502, { ok: false, error: "fde_unreachable", message: "We could not complete this just now. Please try again later.", rollbackPath: "/api/intake.php" });
+    return respond(502, { ok: false, error: "fde_unreachable", message: "We could not complete this just now. Please try again later." });
   }
   const accepted = r.ok && (d?.ok === true || d?.success === true);
   if (!accepted) {
     await appLog(c, { event: "fde_signup_failed", reason: "status_" + r.status });
-    return respond(502, { ok: false, error: "fde_rejected", message: "We could not complete this just now. Please try again later.", rollbackPath: "/api/intake.php" });
+    return respond(502, { ok: false, error: "fde_rejected", message: "We could not complete this just now. Please try again later." });
   }
   await appLog(c, { event: "fde_signup_delivered" });
   return respond(200, { ok: true, message: FDE_SIGNUP_PENDING_MESSAGE });

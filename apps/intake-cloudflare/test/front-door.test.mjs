@@ -55,19 +55,18 @@ test("front door: POST /api/fde-conversation.php is 503 not live, stores nothing
   assert.ok(!JSON.stringify(events).includes(fdeBody.need.slice(0, 20)), "visitor text must not be logged");
 });
 
-test("front door: FRONT_DOOR_MODE=fde-conversation still fail-closes and leaves intake.php working", async () => {
+test("front door: FRONT_DOOR_MODE=fde-conversation still fail-closes and intake.php is gone", async () => {
   const env = testEnv({ FRONT_DOOR_MODE: "fde-conversation", CONTACT_REF_SALT: "a".repeat(32) });
   const preview = await call(worker, env, getReq("/api/front-door.php"));
   assert.equal(preview.json.mode, "fde-conversation");
-  assert.equal(preview.json.liveDestination, "intake-webhook");
   assert.equal(preview.json.fdeConversationLive, false);
+  assert.notEqual(preview.json.rollbackPath, "/api/intake.php");
   const blocked = await call(worker, env, jsonReq("/api/fde-conversation.php", fdeBody));
   assert.equal(blocked.status, 503);
   assert.equal(blocked.json.error, W.FDE_CONVERSATION_NOT_LIVE);
   const intake = await call(worker, env, jsonReq("/api/intake.php", ER));
-  assert.equal(intake.status, 200);
-  assert.equal(intake.json.ok, true);
-  assert.ok(intake.json.referenceId);
+  assert.equal(intake.status, 410);
+  assert.equal(intake.json.error, "gone");
 });
 
 test("front door: FDE POST rejects a foreign origin and shares the intake rate limit", async () => {
@@ -141,13 +140,13 @@ test("front door live: empty store rejects a non-probe form without a current cu
   assert.equal(seen.length, 0);
 });
 
-test("front door live: FDE failure returns 502 with the intake.php rollback named", async () => {
+test("front door live: FDE failure returns 502 and does not advertise intake.php", async () => {
   const real = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ ok: false }), { status: 401 });
   try {
     const r = await call(worker, liveEnv({ CUSTOMER_STORE_JSON: tempStoreJson() }), jsonReq("/api/fde-conversation.php", { ...fdeBody, customerId: "cust_temp_a", kind: "er" }));
     assert.equal(r.status, 502);
     assert.equal(r.json.error, "fde_rejected");
-    assert.equal(r.json.rollbackPath, "/api/intake.php");
+    assert.equal(r.json.rollbackPath, undefined);
   } finally { globalThis.fetch = real; }
 });
