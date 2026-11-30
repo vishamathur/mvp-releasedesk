@@ -16,9 +16,11 @@ const AT = "2026-11-01T00:00:00.000Z";
 const TEMP_STORE = {
   version: 1,
   customers: [
-    { customerId: "cust_temp_a", name: "Temp A", weight: 1, createdAt: AT, updatedAt: AT },
-    { customerId: "cust_temp_b", name: "Temp B", weight: 1, createdAt: AT, updatedAt: AT },
-    { customerId: "cust_temp_demo", name: "Temp Demo", weight: 1, createdAt: AT, updatedAt: AT, metadata: { demo: true, source: "DEMO_PORTFOLIO" } },
+    { customerId: "cust_temp_a", name: "Temp A", weight: 1, status: "active", createdAt: AT, updatedAt: AT },
+    { customerId: "cust_temp_b", name: "Temp B", weight: 1, status: "active", createdAt: AT, updatedAt: AT },
+    { customerId: "cust_temp_pending", name: "Temp Pending", weight: 1, status: "pending", createdAt: AT, updatedAt: AT },
+    { customerId: "cust_temp_legacy", name: "Temp Legacy", weight: 1, createdAt: AT, updatedAt: AT },
+    { customerId: "cust_temp_demo", name: "Temp Demo", weight: 1, status: "active", createdAt: AT, updatedAt: AT, metadata: { demo: true, source: "DEMO_PORTFOLIO" } },
   ],
   requests: [
     { id: "creq_temp_a1", customerId: "cust_temp_a", title: "Temp A item 1", summary: "Only A should see this", requestedBy: "tester", createdAt: AT, updatedAt: AT },
@@ -63,7 +65,7 @@ test("customer store: unset, empty, or invalid JSON is an empty current list", (
   }
 });
 
-test("customer store: temp file lists only non-demo current customers; each sees only their requests", () => {
+test("customer store: temp file lists only active non-demo current customers; each sees only their requests", () => {
   const dir = mkdtempSync(join(tmpdir(), "fde-skin-"));
   const file = join(dir, "customers.json");
   try {
@@ -72,7 +74,11 @@ test("customer store: temp file lists only non-demo current customers; each sees
     const listed = W.listCurrentCustomersPublic(store);
     assert.deepEqual(listed.map((c) => c.customerId), ["cust_temp_a", "cust_temp_b"]);
     assert.equal(listed.some((c) => c.customerId === "cust_temp_demo"), false);
+    assert.equal(listed.some((c) => c.customerId === "cust_temp_pending"), false);
+    assert.equal(listed.some((c) => c.customerId === "cust_temp_legacy"), false);
     assert.equal(W.isCurrentCustomerId(store, "cust_temp_a"), true);
+    assert.equal(W.isCurrentCustomerId(store, "cust_temp_pending"), false);
+    assert.equal(W.isCurrentCustomerId(store, "cust_temp_legacy"), false);
     assert.equal(W.isCurrentCustomerId(store, "cust_temp_demo"), false);
     assert.equal(W.isCurrentCustomerId(store, "cust_probe"), false);
     const a = W.listCurrentCustomerRequestsPublic(store, "cust_temp_a");
@@ -101,6 +107,9 @@ test("GET /api/fde-customers.php: temp store scopes requests to the selected cur
   assert.equal(a.json.current, true);
   assert.deepEqual(a.json.requests.map((r) => r.id), ["creq_temp_a1"]);
   assert.equal(a.json.requests.some((r) => r.id === "creq_temp_b1"), false);
+  const pending = await call(worker, env, getReq("/api/fde-customers.php?customerId=cust_temp_pending"));
+  assert.equal(pending.json.current, false);
+  assert.deepEqual(pending.json.requests, []);
   const demo = await call(worker, env, getReq("/api/fde-customers.php?customerId=cust_temp_demo"));
   assert.equal(demo.json.current, false);
   assert.deepEqual(demo.json.requests, []);
@@ -118,11 +127,13 @@ test("POST live: empty store rejects non-probe without current customerId; does 
   assert.equal(seen.length, 0);
 });
 
-test("POST live: demo or unknown customerId is rejected", async () => {
+test("POST live: pending, demo, or unknown customerId is rejected", async () => {
   const env = liveEnv({ CUSTOMER_STORE_JSON: JSON.stringify(TEMP_STORE) });
   const seen = await withDelivered(async () => {
     const demo = await call(worker, env, jsonReq("/api/fde-conversation.php", form({ customerId: "cust_temp_demo", kind: "er" })));
     assert.equal(demo.status, 403);
+    const pending = await call(worker, env, jsonReq("/api/fde-conversation.php", form({ customerId: "cust_temp_pending", kind: "er" })));
+    assert.equal(pending.status, 403);
     const unknown = await call(worker, env, jsonReq("/api/fde-conversation.php", form({ customerId: "cust_unknown", kind: "nc" })));
     assert.equal(unknown.status, 403);
   });

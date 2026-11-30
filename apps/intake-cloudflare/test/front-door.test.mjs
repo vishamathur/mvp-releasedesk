@@ -103,9 +103,10 @@ function tempStoreJson() {
   return JSON.stringify({
     version: 1,
     customers: [
-      { customerId: "cust_temp_a", name: "Temp A", weight: 1, createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" },
-      { customerId: "cust_temp_b", name: "Temp B", weight: 1, createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" },
-      { customerId: "cust_temp_demo", name: "Temp Demo", weight: 1, createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z", metadata: { demo: true, source: "DEMO_PORTFOLIO" } },
+      { customerId: "cust_temp_a", name: "Temp A", weight: 1, status: "active", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" },
+      { customerId: "cust_temp_b", name: "Temp B", weight: 1, status: "active", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" },
+      { customerId: "cust_temp_pending", name: "Temp Pending", weight: 1, status: "pending", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" },
+      { customerId: "cust_temp_demo", name: "Temp Demo", weight: 1, status: "active", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z", metadata: { demo: true, source: "DEMO_PORTFOLIO" } },
     ],
     requests: [
       { id: "creq_temp_a1", customerId: "cust_temp_a", title: "Temp A item 1", summary: "Only A should see this", requestedBy: "tester", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" },

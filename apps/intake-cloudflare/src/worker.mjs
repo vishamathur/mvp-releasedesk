@@ -1971,8 +1971,8 @@ export function frontDoorPublic(cfg) {
 
 
 // Current-customer list for the FDE skin. Same rules as the FDE customer-conversation skill:
-// FileCustomerStore document {version:1, customers, requests}; a current customer is a non-demo row.
-// Empty, unset, or unreadable => empty list and ER/NC creation is not usable. Do not seed. Do not invent customers.
+// FileCustomerStore document {version:1, customers, requests}; a current customer is a status:active non-demo row.
+// Missing status, pending, suspended, demo, empty, unset, or unreadable => not current. Do not seed. Do not invent customers.
 // The Pages worker cannot read the box file path; it uses optional env CUSTOMER_STORE_JSON (the document as a string).
 export const FDE_CUSTOMER_ID_RE = /^cust_[a-z0-9][a-z0-9_-]*$/;
 export const FDE_NOT_CURRENT_CUSTOMER = "not_current_customer";
@@ -2010,16 +2010,23 @@ export function customerStoreFromCfg(cfg) {
   return parseCustomerStore(cfg?.CUSTOMER_STORE_JSON);
 }
 
+export function isCurrentCustomerRow(row) {
+  if (!row || typeof row !== "object") return false;
+  if (row.status !== "active") return false;
+  if (!FDE_CUSTOMER_ID_RE.test(String(row.customerId ?? ""))) return false;
+  return !isDemoOrSeedCustomer(row);
+}
+
 export function isCurrentCustomerId(store, customerId) {
   const id = typeof customerId === "string" ? customerId.trim() : "";
   if (!FDE_CUSTOMER_ID_RE.test(id)) return false;
   const row = (store?.customers ?? []).find((c) => c && c.customerId === id);
   if (!row) return false;
-  return !isDemoOrSeedCustomer(row);
+  return isCurrentCustomerRow(row);
 }
 
 export function listCurrentCustomersPublic(store) {
-  const rows = (store?.customers ?? []).filter((c) => c && FDE_CUSTOMER_ID_RE.test(String(c.customerId ?? "")) && !isDemoOrSeedCustomer(c));
+  const rows = (store?.customers ?? []).filter((c) => isCurrentCustomerRow(c));
   rows.sort((a, b) => String(a.customerId).localeCompare(String(b.customerId)));
   return rows.map((c) => ({
     customerId: c.customerId,
