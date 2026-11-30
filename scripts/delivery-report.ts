@@ -9,6 +9,10 @@
  * delivery-<id>.json and delivery-<id>.md there and prints the Markdown.
  * Does nothing unless RELEASEDESK_DELIVERY_REPORT=1. The optional xAI Management API
  * reconciliation (RELEASEDESK_XAI_USAGE_RECONCILE=1) never blocks the report.
+ *
+ * Lead runs this after status is already done. If the report cannot be produced
+ * (missing log dir, no lines, unexpected error), this prints
+ * "Delivery report not produced: …" and exits 0 so delivery is not blocked.
  */
 import { pathToFileURL } from "node:url";
 import { loadProcessDefinitionsSync } from "../packages/releasedesk-core/src/handoff/processes.ts";
@@ -24,26 +28,36 @@ import {
 export async function runDeliveryReport(argv: readonly string[], env = process.env): Promise<string> {
   if (!deliveryReportEnabled(env)) return `Delivery report skipped: ${DELIVERY_REPORT_FLAG} is not 1.`;
   const requestId = argv.find((a) => a.startsWith("REQ-"));
-  if (!requestId) throw new Error("usage: report:delivery -- REQ-…");
+  if (!requestId) return "Delivery report not produced: usage: report:delivery -- REQ-…";
   const logDir = env.RELEASEDESK_LOG_DIR?.trim();
-  if (!logDir) throw new Error("Set RELEASEDESK_LOG_DIR to the Release Desk Log folder.");
-  const dataDir = env[REPORT_DATA_DIR_ENV]?.trim() || null;
-  const result = await loadDeliveryReport({ requestId, logDir, dataDir, processes: loadProcessDefinitionsSync(process.cwd()), env });
-  if (!result.ok) throw new Error(result.error);
-  const written = dataDir ? writeDeliveryReport(dataDir, result.report) : null;
-  return [
-    renderDeliveryReportMarkdown(result.report),
-    ...result.warnings.map((w) => `Warning: ${w}`),
-    written ? `Written: ${written.json}` : `Not written: ${REPORT_DATA_DIR_ENV} is not set.`,
-  ].join("\n");
+  if (!logDir) return "Delivery report not produced: Set RELEASEDESK_LOG_DIR to the Release Desk Log folder.";
+  try {
+    const dataDir = env[REPORT_DATA_DIR_ENV]?.trim() || null;
+    const result = await loadDeliveryReport({
+      requestId,
+      logDir,
+      dataDir,
+      processes: loadProcessDefinitionsSync(process.cwd()),
+      env,
+    });
+    if (!result.ok) return `Delivery report not produced: ${result.error}`;
+    const written = dataDir ? writeDeliveryReport(dataDir, result.report) : null;
+    return [
+      renderDeliveryReportMarkdown(result.report),
+      ...result.warnings.map((w) => `Warning: ${w}`),
+      written ? `Written: ${written.json}` : `Not written: ${REPORT_DATA_DIR_ENV} is not set.`,
+    ].join("\n");
+  } catch (err: unknown) {
+    return `Delivery report not produced: ${err instanceof Error ? err.message : String(err)}`;
+  }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   runDeliveryReport(process.argv.slice(2)).then(
     (out) => console.log(out),
     (err: unknown) => {
-      console.error(err instanceof Error ? err.message : String(err));
-      process.exit(1);
+      // Still exit 0: Lead has already marked delivery done.
+      console.error(`Delivery report not produced: ${err instanceof Error ? err.message : String(err)}`);
     },
   );
 }

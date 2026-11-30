@@ -3,6 +3,7 @@ import type { ProcessDefinition } from "./process-defs.js";
 
 export type { ProcessDefinition } from "./process-defs.js";
 import { validateHandoffMessage, type HandoffCode } from "./schema.js";
+import { adaptLiveLogRecord } from "./live-log.js";
 
 export const LOG_EVENTS = [
   "sent",
@@ -100,7 +101,7 @@ export function parseJsonl(
       });
       return;
     }
-    const result = LogLineSchema.safeParse(parsed);
+    const result = LogLineSchema.safeParse(adaptLiveLogRecord(parsed));
     if (!result.success) {
       malformed.push({
         file,
