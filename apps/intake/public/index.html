@@ -16,7 +16,7 @@
   <div class="wrap top-inner">
     <a class="brand" href="#main" aria-label="Release Desk home"><span class="brand-mark" aria-hidden="true">RD</span><span>Release Desk</span></a>
     <nav aria-label="Main">
-      <a href="#front-door">Front door</a><a href="#catalogue">Catalogue</a><a href="#paths" class="hide-sm">Start a request</a><a href="#track">Track<span class="hide-sm"> a request</span></a>
+      <a href="#front-door">Talk to FDE</a><a href="#catalogue" class="legacy-intake">Catalogue</a><a href="#paths" class="hide-sm legacy-intake">Start a request</a><a href="#track">Track<span class="hide-sm"> a request</span></a>
     </nav>
   </div>
 </header>
@@ -24,11 +24,12 @@
 <main id="main">
   <section class="hero">
     <div class="wrap">
-      <p class="eyebrow">Delivery requests</p>
+      <p class="eyebrow">Release Desk</p>
       <h1>Change an application you already have, or build something new.</h1>
-      <p class="lede">Choose a path, pick an item from the catalogue and tell us what you need. Today a submitted request is stored here and a signed notice is sent to Intake's webhook. The intended front door is a conversation with FDE, which is not live yet. A person approves every gate.</p>
+      <p class="lede">Start with a conversation with FDE, our Functional Design Engineer. Tell FDE what you need in your own words; FDE turns it into a hashed requirements baseline, and a person approves every gate.</p>
+      <p><a class="button" href="#front-door">Talk to FDE</a></p>
 
-      <div class="paths" id="paths" role="radiogroup" aria-label="Request type">
+      <div class="paths legacy-intake" id="paths" role="radiogroup" aria-label="Request type">
         <article class="path">
           <header class="path-head">
             <span class="pid">PID-ER</span>
@@ -59,8 +60,8 @@
         </article>
       </div>
 
-      <p class="live-label">Live request form</p>
-      <ol class="how" aria-label="How it works today">
+      <p class="live-label legacy-intake">Request form</p>
+      <ol class="how legacy-intake" aria-label="How the request form works">
         <li><span>1</span><div><strong>Choose</strong> a path or a catalogue item</div></li>
         <li><span>2</span><div><strong>Describe</strong> the request; the assistant can help fill the form</div></li>
         <li><span>3</span><div><strong>Submit</strong> to this site; a signed notice goes to Intake's webhook</div></li>
@@ -74,21 +75,20 @@
     <div class="wrap">
       <div class="front-door-card">
         <div class="form-head">
-          <p class="eyebrow">Intended V2 front door</p>
-          <h2 id="front-door-title">A conversation with FDE</h2>
+          <p class="eyebrow">Front door</p>
+          <h2 id="front-door-title">Talk to FDE</h2>
           <p class="hint" id="front-door-live-note">This path is not live. The site's destination is still Intake's webhook. Use the request form below.</p>
         </div>
-        <p>The intended entry is a customer conversation with the Functional Design Engineer (FDE). FDE produces a hashed seven-area functional and technical requirements baseline. Collections sits beside FDE for customer knowledge.</p>
+        <p>Every request starts as a conversation with the Functional Design Engineer (FDE). FDE produces a hashed seven-area functional and technical requirements baseline. Collections sits beside FDE for customer knowledge.</p>
         <ol class="front-door-steps">
           <li>You describe what you need to FDE.</li>
           <li>FDE produces the hashed seven-area baseline.</li>
-          <li>For financial work, the intended chain is FDE to Lead, Lead to Change Analyst, Change Analyst back to Lead, and Lead back to FDE. That chain is documented here only; it is not live bot behaviour.</li>
+          <li>For financial work, the chain is FDE to Lead, Lead to Change Analyst, Change Analyst back to Lead, and Lead back to FDE.</li>
           <li>The request then proceeds through the Release Desk harness, with a person approving every gate.</li>
         </ol>
-        <p class="hint">Cutover order: first the FDE conversation endpoint must exist and be reviewed; then the site can be switched from Intake's webhook to that endpoint; then Intake can be removed. The site will not be left without a posting target, and it will not be pointed at Lead.</p>
         <form id="fde-conversation-form" novalidate>
           <fieldset class="step">
-            <legend>Start with FDE when this path is live</legend>
+            <legend>Tell FDE what you need</legend>
             <div class="grid">
               <label>Your name<input name="contactName" maxlength="120" autocomplete="name" /></label>
               <label>Email<input name="email" type="email" maxlength="200" autocomplete="email" /></label>
@@ -96,7 +96,7 @@
               <label class="wide">What you need<textarea name="need" rows="5" maxlength="4000" placeholder="Describe the change or the new application in your own words."></textarea></label>
             </div>
             <label class="consent"><input type="checkbox" name="consent" />
-              <span>I agree that these details would be stored and processed, including by an AI model, so FDE can prepare a requirements baseline. I won't include passwords or confidential data.</span></label>
+              <span>I agree that these details will be stored and processed, including by an AI model, so FDE can prepare a requirements baseline. I won't include passwords or confidential data.</span></label>
             <div class="submit-row">
               <button type="submit" id="fde-conversation-submit" class="not-live" disabled>Start with FDE (not live)</button>
               <p class="hint" id="fde-conversation-hint">This form is wired only to /api/fde-conversation.php, which is not live and is not the site's destination. It will not send a request until that endpoint exists, is reviewed, and the front-door switch is changed from intake-webhook.</p>
@@ -108,7 +108,7 @@
     </div>
   </section>
 
-  <section id="catalogue" class="section" aria-labelledby="catalogue-title">
+  <section id="catalogue" class="section legacy-intake" aria-labelledby="catalogue-title">
     <div class="wrap">
       <div class="section-head">
         <div>
@@ -133,7 +133,7 @@
     </div>
   </section>
 
-  <section id="start" class="section section-alt" hidden aria-labelledby="form-title">
+  <section id="start" class="section section-alt legacy-intake" hidden aria-labelledby="form-title">
     <div class="wrap">
       <div class="form-card">
         <div class="form-head">

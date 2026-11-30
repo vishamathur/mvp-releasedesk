@@ -95,3 +95,51 @@ test("front door: path override must stay an /api/ name; anything else falls bac
   assert.equal(W.fdeConversationPath({ FDE_CONVERSATION_PATH: "https://evil.example/x" }), "/api/fde-conversation.php");
   assert.equal(W.fdeConversationPath({ FDE_CONVERSATION_PATH: "/lead" }), "/api/fde-conversation.php");
 });
+
+// ---- live FDE delivery (FRONT_DOOR_MODE=fde-conversation + FDE_CONVERSATION_URL + existing bearer)
+const FDE_URL = "https://releasedesk-fde.example.workers.dev";
+const liveEnv = (o = {}) => testEnv({ FRONT_DOOR_MODE: "fde-conversation", FDE_CONVERSATION_URL: FDE_URL, LEAD_WEBHOOK_KEY: "lead-key-for-tests", LEAD_WEBHOOK_URL: "https://hooks.example/intake-routine", ...o });
+
+test("front door live: refuses Lead-looking or non-https FDE URLs", () => {
+  const base = { FRONT_DOOR_MODE: "fde-conversation", LEAD_WEBHOOK_KEY: "k", LEAD_BOT_ID: "46e50097-0409-4972-9be0-6ade37563135", LEAD_WEBHOOK_URL: "https://hooks.example/x" };
+  assert.equal(W.fdeConversationLive({ ...base, FDE_CONVERSATION_URL: FDE_URL }), true);
+  assert.equal(W.fdeConversationLive({ ...base, FDE_CONVERSATION_URL: "http://insecure.example" }), false);
+  assert.equal(W.fdeConversationLive({ ...base, FDE_CONVERSATION_URL: "https://hooks.example/x" }), false);
+  assert.equal(W.fdeConversationLive({ ...base, FDE_CONVERSATION_URL: "https://x.example/46e50097-0409-4972-9be0-6ade37563135" }), false);
+  assert.equal(W.fdeConversationLive({ ...base, FDE_CONVERSATION_URL: "https://x.example/routines/public-intake" }), false);
+  assert.equal(W.fdeConversationLive({ ...base, LEAD_WEBHOOK_KEY: "", FDE_CONVERSATION_URL: FDE_URL }), false);
+  assert.equal(W.fdeConversationBearer({ INTAKE_WEBHOOK_KEY: "i", LEAD_WEBHOOK_KEY: "l" }), "i");
+  assert.equal(W.fdeConversationBearer({ LEAD_WEBHOOK_KEY: "l" }), "l");
+  assert.equal(W.frontDoorPublic({ ...base, FDE_CONVERSATION_URL: FDE_URL }).liveDestination, "fde-conversation");
+});
+
+test("front door live: posts to FDE /v1/conversation with the existing bearer, never Lead", async () => {
+  const seen = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    seen.push({ url: String(url), auth: init?.headers?.authorization, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, requestId: JSON.parse(init.body).requestId }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const r = await call(worker, liveEnv(), jsonReq("/api/fde-conversation.php", fdeBody));
+    assert.equal(r.status, 200);
+    assert.equal(r.json.ok, true);
+    assert.equal(r.json.destination, "fde-conversation");
+    assert.match(r.json.requestId, /^REQ-FDE-\d{8}-[0-9a-f]{12}$/);
+  } finally { globalThis.fetch = real; }
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, FDE_URL + "/v1/conversation");
+  assert.equal(seen[0].auth, "Bearer lead-key-for-tests");
+  assert.equal(seen[0].body.messages[0].role, "customer");
+});
+
+test("front door live: FDE failure returns 502 with the intake.php rollback named", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ ok: false }), { status: 401 });
+  try {
+    const r = await call(worker, liveEnv(), jsonReq("/api/fde-conversation.php", fdeBody));
+    assert.equal(r.status, 502);
+    assert.equal(r.json.error, "fde_rejected");
+    assert.equal(r.json.rollbackPath, "/api/intake.php");
+  } finally { globalThis.fetch = real; }
+});

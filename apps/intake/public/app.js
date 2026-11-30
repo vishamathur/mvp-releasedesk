@@ -477,13 +477,15 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
     const btn = $("#fde-conversation-submit");
     const note = $("#front-door-live-note");
     const hint = $("#fde-conversation-hint");
+    document.body.classList.toggle("fde-live", !!live);
     if (document.body.classList.contains("submissions-paused")) return;
     if (!btn) return;
     if (live) {
       btn.disabled = false;
       btn.classList.remove("not-live");
-      btn.textContent = "Start with FDE";
-      if (note) note.textContent = "This path would post only to the named FDE conversation endpoint, not to Intake's webhook and not to Lead.";
+      btn.textContent = "Send to FDE";
+      if (note) note.textContent = "Live: your message goes to FDE's conversation endpoint.";
+      if (hint) hint.textContent = "FDE turns your message into a hashed requirements baseline. A person approves every gate.";
     } else {
       btn.disabled = true;
       btn.classList.add("not-live");
@@ -506,7 +508,9 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
       const path = String(frontDoor.fdeConversationPath || "/api/fde-conversation.php").replace(/^\//, "");
       const [r, d] = await post(path, { contactName: f.contactName.value, email: f.email.value, company: f.company.value, need: f.need.value, consent: f.consent.checked });
       if (d.error === "submissions_paused") { applyPause(true); st.className = "error"; st.textContent = d.message || PAUSE_MSG; return; }
+      if (r.ok && d.ok) { st.className = ""; st.textContent = d.message || ("Sent to FDE. Your reference is " + d.requestId + "."); e.target.reset(); return; }
       if (d.error === "fde_conversation_not_live") { setFrontDoorLive(false); st.className = "error"; st.textContent = d.message || FDE_NOT_LIVE_MSG; return; }
+      if (d.error === "validation") { st.className = "error"; st.textContent = "Please check: " + (d.fields || []).join(", ") + "."; return; }
       st.className = "error";
       st.textContent = r.status === 429 ? "Too many submissions. Please try again later." : (d.message || "The FDE conversation front door is not live. Use the request form.");
     } catch { st.className = "error"; st.textContent = "Network error. Please try again."; }

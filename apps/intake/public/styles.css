@@ -229,3 +229,6 @@ form{display:grid;gap:16px}
 .repo-actions{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 0}
 #repo-status.ok{color:var(--ok)}
 #repo-status.error{color:var(--err)}
+
+/* FDE front door live: hide the older request-form page. /api/intake.php stays as rollback. */
+body.fde-live .legacy-intake { display: none !important; }

@@ -1928,15 +1928,40 @@ export function fdeConversationPath(cfg) {
   return /^\/api\/[A-Za-z0-9._-]+$/.test(v) ? v : FDE_CONVERSATION_PATH_DEFAULT;
 }
 
-/** Always false in this change. The named path must not become the live destination. */
-export function fdeConversationLive(_cfg) {
-  return false;
+/** Bearer the site presents to the FDE endpoint: INTAKE_WEBHOOK_KEY if set, else LEAD_WEBHOOK_KEY. */
+export function fdeConversationBearer(cfg) {
+  const intake = String(cfg?.INTAKE_WEBHOOK_KEY ?? "").trim();
+  return intake || String(cfg?.LEAD_WEBHOOK_KEY ?? "").trim();
+}
+
+/**
+ * The FDE conversation base URL (https, no query). Refused when it is empty, not https,
+ * or looks like a Lead destination (the Lead webhook URL or anything naming the Lead bot id).
+ */
+export function fdeConversationUrl(cfg) {
+  const raw = String(cfg?.FDE_CONVERSATION_URL ?? "").trim().replace(/\/+$/, "");
+  if (!raw) return "";
+  let u;
+  try { u = new URL(raw); } catch { return ""; }
+  if (u.protocol !== "https:" || u.search || u.hash || u.username || u.password) return "";
+  const lead = String(cfg?.LEAD_WEBHOOK_URL ?? "").trim().replace(/\/+$/, "");
+  const leadBot = String(cfg?.LEAD_BOT_ID ?? "").trim().toLowerCase();
+  if (lead && raw === lead) return "";
+  if (leadBot && raw.toLowerCase().includes(leadBot)) return "";
+  if (/public-intake/i.test(raw)) return "";
+  return raw;
+}
+
+/** Live only when the switch is fde-conversation, an FDE https URL is configured, and a bearer exists. */
+export function fdeConversationLive(cfg) {
+  return frontDoorMode(cfg) === FRONT_DOOR_FDE_CONVERSATION && fdeConversationUrl(cfg) !== "" && fdeConversationBearer(cfg) !== "";
 }
 
 export function frontDoorPublic(cfg) {
   return {
     mode: frontDoorMode(cfg),
-    liveDestination: FRONT_DOOR_INTAKE_WEBHOOK,
+    liveDestination: fdeConversationLive(cfg) ? FRONT_DOOR_FDE_CONVERSATION : FRONT_DOOR_INTAKE_WEBHOOK,
+    rollbackPath: "/api/intake.php",
     fdeConversationPath: fdeConversationPath(cfg),
     fdeConversationLive: fdeConversationLive(cfg),
     // Documented finance chain for the reviewable V2 path; not live bot behaviour.
@@ -1956,9 +1981,41 @@ async function apiFdeConversation(c) {
   if (err) return respond(...err);
   const [ok, retry] = await appRateLimit(c, "fde-conversation", phpInt(c.cfg.RATE_LIMIT_MAX ?? 5), phpInt(c.cfg.RATE_LIMIT_WINDOW_SEC ?? 600));
   if (!ok) return respond(429, { ok: false, error: "rate_limited", message: "Too many submissions. Please try again later." }, { "Retry-After": String(retry) });
-  // Fail closed: do not store visitor text, do not deliver to Intake, Lead, or any FDE endpoint.
-  await appLog(c, { event: "fde_conversation_rejected", reason: "not_live", mode: frontDoorMode(c.cfg) });
-  return respond(503, { ok: false, error: FDE_CONVERSATION_NOT_LIVE, message: FDE_CONVERSATION_NOT_LIVE_MESSAGE, liveDestination: FRONT_DOOR_INTAKE_WEBHOOK });
+  if (!fdeConversationLive(c.cfg)) {
+    // Fail closed: do not store visitor text, do not deliver to Intake, Lead, or any FDE endpoint.
+    await appLog(c, { event: "fde_conversation_rejected", reason: "not_live", mode: frontDoorMode(c.cfg) });
+    return respond(503, { ok: false, error: FDE_CONVERSATION_NOT_LIVE, message: FDE_CONVERSATION_NOT_LIVE_MESSAGE, liveDestination: FRONT_DOOR_INTAKE_WEBHOOK });
+  }
+  const str = (k, max) => (typeof body?.[k] === "string" ? body[k].trim().slice(0, max) : "");
+  const contactName = str("contactName", 120), email = str("email", 200), company = str("company", 200), need = str("need", 4000);
+  const fields = [];
+  if (!contactName) fields.push("contactName");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fields.push("email");
+  if (need.length < 10) fields.push("need");
+  if (body?.consent !== true) fields.push("consent");
+  if (fields.length) return respond(400, { ok: false, error: "validation", fields });
+  const rand = new Uint8Array(6); crypto.getRandomValues(rand);
+  const requestId = "REQ-FDE-" + new Date().toISOString().slice(0, 10).replace(/-/g, "") + "-" + [...rand].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const text = [`Customer: ${contactName}`, `Email: ${email}`, company ? `Company: ${company}` : "", "", need].filter((l, i) => l !== "" || i === 3).join("\n");
+  const payload = { requestId, messages: [{ role: "customer", text, at: new Date().toISOString() }] };
+  let r, d = {};
+  try {
+    r = await fetch(fdeConversationUrl(c.cfg) + "/v1/conversation", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + fdeConversationBearer(c.cfg) },
+      body: JSON.stringify(payload),
+    });
+    try { d = await r.json(); } catch { d = {}; }
+  } catch (e) {
+    await appLog(c, { event: "fde_conversation_failed", reason: "unreachable" });
+    return respond(502, { ok: false, error: "fde_unreachable", message: "FDE could not be reached. Please try again shortly.", rollbackPath: "/api/intake.php" });
+  }
+  if (!r.ok || d?.ok !== true) {
+    await appLog(c, { event: "fde_conversation_failed", reason: "status_" + r.status });
+    return respond(502, { ok: false, error: "fde_rejected", status: r.status, message: "FDE did not accept the message. Please try again shortly.", rollbackPath: "/api/intake.php" });
+  }
+  await appLog(c, { event: "fde_conversation_delivered", requestId });
+  return respond(200, { ok: true, requestId, destination: FRONT_DOOR_FDE_CONVERSATION, message: `Sent to FDE. Your reference is ${requestId}. FDE will prepare a requirements baseline; a person approves every gate.` });
 }
 
 // ---------------------------------------------------------------- router (bootstrap.php + .htaccess)
@@ -2009,6 +2066,8 @@ export function appConfig(env) {
     // Front-door switch. Default is the live Intake webhook. Do not set this to fde-conversation in production.
     FRONT_DOOR_MODE: v("FRONT_DOOR_MODE", FRONT_DOOR_INTAKE_WEBHOOK),
     FDE_CONVERSATION_PATH: v("FDE_CONVERSATION_PATH", FDE_CONVERSATION_PATH_DEFAULT),
+    FDE_CONVERSATION_URL: v("FDE_CONVERSATION_URL", ""), // public https base of the FDE conversation endpoint (not Lead)
+    INTAKE_WEBHOOK_KEY: v("INTAKE_WEBHOOK_KEY", ""), // optional; falls back to LEAD_WEBHOOK_KEY as the FDE bearer
   };
 }
 
