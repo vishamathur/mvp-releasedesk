@@ -10,6 +10,7 @@ import {
   type ConsumptionSurface,
   type UsageRecord,
 } from "./usage.js";
+import { buildQuoteGrokCost, type QuoteGrokCost } from "../quote-cost.js";
 
 /**
  * delivery-report.v1: Lead's delivery completion report for one PID-ER or PID-NC request.
@@ -82,6 +83,8 @@ export type DeliveryReport = {
     budget: { tokenBudget: number; used: number; pct: number; basis: string } | null;
     management: ManagementUsageResult | null;
     notes: string[];
+    /** Grok/token half of a two-part quote, built from the same recorded usage. */
+    grokCost: QuoteGrokCost;
   };
 };
 
@@ -378,7 +381,19 @@ export function buildDeliveryReport(input: {
     approvals,
     finalPr,
     finalCommitSha: finalSha,
-    consumption: { lines, bySurface, total, remediation, budget, management: input.management ?? null, notes },
+    consumption: {
+      lines,
+      bySurface,
+      total,
+      remediation,
+      budget,
+      management: input.management ?? null,
+      notes,
+      grokCost: buildQuoteGrokCost({
+        usage: kept,
+        builderTokens: [...build.values()].map((tokensUsed) => ({ tokensUsed })),
+      }),
+    },
   };
 }
 
@@ -404,6 +419,14 @@ export function renderDeliveryReportMarkdown(r: DeliveryReport): string {
   }
   const t = r.consumption.total;
   out.push("", `Approximate AI consumption: ${n(t.measured)} measured + ${n(t.estimated)} estimated tokens; billed ${usd(t.billedUsd)}; estimate ${t.estUsd === null ? "n/a" : usd(t.estUsd)} (not a bill). Remediation: ${n(r.consumption.remediation)}.`);
+  const gc = r.consumption.grokCost;
+  if (gc) {
+    out.push("", "Grok API token cost (quote part, USD):");
+    for (const s of gc.steps) {
+      out.push(`- ${s.label}: ${s.status === "not-run" ? "not run" : `${n(s.tokens)} tokens, ${s.status}${s.billedUsd !== null ? `, billed ${usd(s.billedUsd)}` : ""}${s.estUsd !== null ? `, estimate ${usd(s.estUsd)}` : ""}`}`);
+    }
+    out.push(`Total: ${gc.totalUsd === null ? "n/a" : usd(gc.totalUsd)} (${gc.totalKind}). Prices: ${gc.priceTableSource} (checked ${gc.priceTableChecked}).`);
+  }
   if (r.consumption.budget) out.push(`Budget: ${n(r.consumption.budget.used)} of ${n(r.consumption.budget.tokenBudget)} (${r.consumption.budget.pct}%), ${r.consumption.budget.basis}.`);
   const m = r.consumption.management;
   if (m) out.push(m.status === "ok" ? `xAI Management API (team-wide window ${m.window.startTime} to ${m.window.endTime} ${m.window.timezone}, not request-attributed): ${n(m.totalTokenUnits)} token units, ${usd(m.totalUsd)}.` : `xAI Management API: ${m.status} (${m.reason}).`);

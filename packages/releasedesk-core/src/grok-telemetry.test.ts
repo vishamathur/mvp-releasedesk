@@ -117,8 +117,26 @@ describe("estimateGrokCostUsd", () => {
       completionTokens: 1000,
       reasoningTokens: null,
       totalTokens: 201_000,
+      cachedPromptTokens: null,
+      costInUsdTicks: null,
     });
     expect(r.estUsd).toBeCloseTo((200_000 * 4 + 1000 * 12) / 1_000_000, 6);
+  });
+
+  it("applies the verified cached-input rate only when cached tokens were reported", () => {
+    const usage = {
+      promptTokens: 10_000,
+      completionTokens: 1_000,
+      reasoningTokens: null,
+      totalTokens: 11_000,
+      cachedPromptTokens: 4_000,
+      costInUsdTicks: null,
+    };
+    const r = estimateGrokCostUsd("grok-4.3", usage);
+    // uncached 6000 * 1.25 + cached 4000 * 0.20 + output 1000 * 2.50
+    expect(r.estUsd).toBeCloseTo((6000 * 1.25 + 4000 * 0.2 + 1000 * 2.5) / 1_000_000, 8);
+    const full = estimateGrokCostUsd("grok-4.3", { ...usage, cachedPromptTokens: null });
+    expect(full.estUsd).toBeCloseTo((10_000 * 1.25 + 1000 * 2.5) / 1_000_000, 8);
   });
 
   it("is null, with a reason, when usage is missing or the model has no listed price", () => {
@@ -135,6 +153,7 @@ describe("lookupGrokPrice", () => {
   it("matches a dated variant of a listed slug but not a different model", () => {
     expect(lookupGrokPrice("grok-4.3-0415")).toBe(lookupGrokPrice("grok-4.3"));
     expect(lookupGrokPrice("grok-4.20-0309-non-reasoning")).not.toBeNull();
+    expect(lookupGrokPrice("grok-4.20-multi-agent-0309")).not.toBeNull();
     expect(lookupGrokPrice("grok-3")).toBeNull();
     expect(lookupGrokPrice("grok-4.30")).toBeNull();
   });

@@ -1302,6 +1302,69 @@ export function statusAllowedTransition(from, to) {
 }
 
 /** Pure validator for a Lead update body. Returns [errors[], cleanUpdate]. */
+
+const QUOTE_GROK_STEP_STATUSES = { "not-run": 1, zero: 1, billed: 1, estimated: 1, mixed: 1, "price-unknown": 1 };
+const QUOTE_GROK_TOTAL_KINDS = { none: 1, billed: 1, estimated: 1, mixed: 1, "price-unknown": 1 };
+
+function sanitizeUsdAmount(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0) return undefined;
+  return v;
+}
+
+/** Optional grokCost on a Lead quote. Invalid shape returns undefined (caller treats as a quote error). */
+export function sanitizeQuoteGrokCost(raw) {
+  if (!isPhpArray(raw)) return undefined;
+  if (isset(raw, "currency") && raw.currency !== "USD") return undefined;
+  const stepsIn = phpArrayValues(raw.steps ?? []);
+  if (stepsIn.length > 16) return undefined;
+  const steps = [];
+  for (const s of stepsIn) {
+    if (!isPhpArray(s)) return undefined;
+    const id = appClean(s.id ?? "", 64);
+    const label = appClean(s.label ?? "", 120);
+    const status = typeof s.status === "string" ? s.status : "";
+    if (!id || !label || !hasOwn(QUOTE_GROK_STEP_STATUSES, status)) return undefined;
+    if (isset(s, "tokens") && s.tokens !== null && !(Number.isInteger(s.tokens) && s.tokens >= 0)) return undefined;
+    const billedUsd = sanitizeUsdAmount(s.billedUsd);
+    if (isset(s, "billedUsd") && s.billedUsd !== null && billedUsd === undefined) return undefined;
+    const estUsd = sanitizeUsdAmount(s.estUsd);
+    if (isset(s, "estUsd") && s.estUsd !== null && estUsd === undefined) return undefined;
+    let model = null;
+    if (isset(s, "model") && s.model !== null) {
+      model = appClean(s.model, 120);
+      if (!model) return undefined;
+    }
+    steps.push({
+      id, label, status,
+      tokens: isset(s, "tokens") && s.tokens !== null ? s.tokens : 0,
+      billedUsd: isset(s, "billedUsd") ? billedUsd : null,
+      estUsd: isset(s, "estUsd") ? estUsd : null,
+      model,
+      note: appClean(s.note ?? "", 500),
+    });
+  }
+  const totalKind = typeof raw.totalKind === "string" && hasOwn(QUOTE_GROK_TOTAL_KINDS, raw.totalKind) ? raw.totalKind : null;
+  if (!totalKind) return undefined;
+  const totalUsd = sanitizeUsdAmount(raw.totalUsd);
+  if (isset(raw, "totalUsd") && raw.totalUsd !== null && totalUsd === undefined) return undefined;
+  const billedTotalUsd = sanitizeUsdAmount(raw.billedTotalUsd);
+  if (isset(raw, "billedTotalUsd") && raw.billedTotalUsd !== null && billedTotalUsd === undefined) return undefined;
+  const estTotalUsd = sanitizeUsdAmount(raw.estTotalUsd);
+  if (isset(raw, "estTotalUsd") && raw.estTotalUsd !== null && estTotalUsd === undefined) return undefined;
+  return {
+    currency: "USD",
+    steps,
+    billedTotalUsd: isset(raw, "billedTotalUsd") ? billedTotalUsd : null,
+    estTotalUsd: isset(raw, "estTotalUsd") ? estTotalUsd : null,
+    totalUsd: isset(raw, "totalUsd") ? totalUsd : null,
+    totalKind,
+    priceTableSource: appClean(raw.priceTableSource ?? "", 200) || "https://docs.x.ai/developers/pricing",
+    priceTableChecked: appClean(raw.priceTableChecked ?? "", 16),
+    note: appClean(raw.note ?? "", 800),
+  };
+}
+
 export function statusValidateUpdate(b) {
   const e = [];
   const str = (v) => (v === undefined || v === null ? "" : typeof v === "boolean" ? (v ? "1" : "") : String(v));
@@ -1331,6 +1394,11 @@ export function statusValidateUpdate(b) {
       });
       quote = { totalInr: q.totalInr, budgetBandsInr: { low: bands.low, expected: phpInt(bands.expected ?? q.totalInr), high: bands.high },
         lines, note: "Indicative, EXAMPLE catalogue prices, excl. GST. Not an offer until finance approval by a person." };
+      if (isset(q, "grokCost")) {
+        const grokCost = sanitizeQuoteGrokCost(q.grokCost);
+        if (!grokCost) e.push("quote.grokCost");
+        else quote.grokCost = grokCost;
+      }
     }
   }
   return [e, { requestId: rid, updateId: uid, status, message: msg, nextGate: gate, quote }];
