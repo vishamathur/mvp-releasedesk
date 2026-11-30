@@ -35,7 +35,7 @@ LEAD_DELIVERY = "webhook"
 LEAD_WEBHOOK_AUTH = "bearer"
 # Front door: the FDE customer conversation. The worker posts to FDE_CONVERSATION_URL + /v1/conversation
 # with the existing bearer (INTAKE_WEBHOOK_KEY if set, else LEAD_WEBHOOK_KEY). Never a Lead URL.
-# Rollback: set FRONT_DOOR_MODE = "intake-webhook" and redeploy; /api/intake.php (Intake's webhook) stays in place.
+# /api/intake.php is a 410 stub. Intake is retired. Do not set FRONT_DOOR_MODE back to intake-webhook.
 FRONT_DOOR_MODE = "fde-conversation"
 FDE_CONVERSATION_PATH = "/api/fde-conversation.php"
 FDE_CONVERSATION_URL = "https://releasedesk-fde.vishalmathur.workers.dev"

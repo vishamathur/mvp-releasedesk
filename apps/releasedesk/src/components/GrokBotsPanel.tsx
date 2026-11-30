@@ -24,7 +24,7 @@ type BotPack = {
   memoryNotes: string[];
 };
 
-const ORDER = ["intake", "lead", "change-analyst", "standards", "security", "builder"];
+const ORDER = ["lead", "change-analyst", "standards", "security", "builder"];
 
 export function GrokBotsPanel({ deepDiveId = "security" }: { deepDiveId?: string }) {
   const [bots, setBots] = useState<BotPack[]>([]);

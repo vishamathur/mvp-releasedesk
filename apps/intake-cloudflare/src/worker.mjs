@@ -1857,21 +1857,20 @@ async function apiChat(c) {
 }
 
 
-// ---------------------------------------------------------------- V2 front door (reviewable; default remains Intake webhook)
-// The live site posts a signed notice to Intake's webhook (LEAD_WEBHOOK_URL / LEAD_DELIVERY).
-// The intended V2 entry is a customer conversation with FDE at /api/fde-conversation.php.
-// That path is not live in this change: it never stores a card and never delivers a notice.
-// FRONT_DOOR_MODE defaults to intake-webhook. Setting it to fde-conversation does not
-// enable delivery; a later reviewed change must implement the real FDE endpoint first.
+// ---------------------------------------------------------------- V2 front door
+// The live site posts to FDE at /api/fde-conversation.php (and /api/fde-signup.php).
+// /api/intake.php is a 410 stub. Intake is retired. Never post to Lead.
+// FRONT_DOOR_MODE defaults to fde-conversation.
 export const FRONT_DOOR_INTAKE_WEBHOOK = "intake-webhook";
 export const FRONT_DOOR_FDE_CONVERSATION = "fde-conversation";
 export const FDE_CONVERSATION_PATH_DEFAULT = "/api/fde-conversation.php";
 export const FDE_CONVERSATION_NOT_LIVE = "fde_conversation_not_live";
-export const FDE_CONVERSATION_NOT_LIVE_MESSAGE = "The FDE conversation front door is not live. This site still posts to Intake's webhook. Use the request form.";
+export const FDE_CONVERSATION_NOT_LIVE_MESSAGE = "The FDE conversation front door is not live. The retired Intake webhook is not a fallback. Try again later.";
 
 export function frontDoorMode(cfg) {
-  const v = String(cfg?.FRONT_DOOR_MODE ?? FRONT_DOOR_INTAKE_WEBHOOK).trim().toLowerCase();
-  return v === FRONT_DOOR_FDE_CONVERSATION ? FRONT_DOOR_FDE_CONVERSATION : FRONT_DOOR_INTAKE_WEBHOOK;
+  const v = String(cfg?.FRONT_DOOR_MODE ?? FRONT_DOOR_FDE_CONVERSATION).trim().toLowerCase();
+  if (v === FRONT_DOOR_INTAKE_WEBHOOK) return FRONT_DOOR_INTAKE_WEBHOOK; // retired; kept only so a mis-set env is visible
+  return FRONT_DOOR_FDE_CONVERSATION;
 }
 
 export function fdeConversationPath(cfg) {
@@ -1911,7 +1910,7 @@ export function fdeConversationLive(cfg) {
 export function frontDoorPublic(cfg) {
   return {
     mode: frontDoorMode(cfg),
-    liveDestination: fdeConversationLive(cfg) ? FRONT_DOOR_FDE_CONVERSATION : FRONT_DOOR_INTAKE_WEBHOOK,
+    liveDestination: fdeConversationLive(cfg) ? FRONT_DOOR_FDE_CONVERSATION : null,
     fdeConversationPath: fdeConversationPath(cfg),
     fdeConversationLive: fdeConversationLive(cfg),
     // Documented finance chain for the reviewable V2 path; not live bot behaviour.
@@ -2093,7 +2092,7 @@ async function apiFdeConversation(c) {
   if (!fdeConversationLive(c.cfg)) {
     // Fail closed: do not store visitor text, do not deliver to Intake, Lead, or any FDE endpoint.
     await appLog(c, { event: "fde_conversation_rejected", reason: "not_live", mode: frontDoorMode(c.cfg) });
-    return respond(503, { ok: false, error: FDE_CONVERSATION_NOT_LIVE, message: FDE_CONVERSATION_NOT_LIVE_MESSAGE, liveDestination: FRONT_DOOR_INTAKE_WEBHOOK });
+    return respond(503, { ok: false, error: FDE_CONVERSATION_NOT_LIVE, message: FDE_CONVERSATION_NOT_LIVE_MESSAGE, liveDestination: null });
   }
   const probe = isFdeProbeBody(body);
   const store = customerStoreFromCfg(c.cfg);
@@ -2250,7 +2249,7 @@ async function apiFdeSignup(c) {
   if (!ok) return respond(429, { ok: false, error: "rate_limited", message: "Too many submissions. Please try again later." }, { "Retry-After": String(retry) });
   if (!fdeConversationLive(c.cfg)) {
     await appLog(c, { event: "fde_signup_rejected", reason: "not_live", mode: frontDoorMode(c.cfg) });
-    return respond(503, { ok: false, error: FDE_CONVERSATION_NOT_LIVE, message: FDE_CONVERSATION_NOT_LIVE_MESSAGE, liveDestination: FRONT_DOOR_INTAKE_WEBHOOK });
+    return respond(503, { ok: false, error: FDE_CONVERSATION_NOT_LIVE, message: FDE_CONVERSATION_NOT_LIVE_MESSAGE, liveDestination: null });
   }
   const parsed = parseCustomerSignupInput(body);
   if (!parsed.ok) return respond(400, { ok: false, error: "validation", fields: parsed.fields });
@@ -2273,7 +2272,7 @@ export const ROUTES = {
   "/api/style.php": apiStyle, // Cloudflare build only (inspiration photo style); the PHP build has no equivalent
   "/api/repo-check.php": apiRepoCheck, // Cloudflare build only: live repository check for enhancement requests
   "/api/envelope.php": apiEnvelope, // Cloudflare build only: Lead fetches the full envelope named in a webhook notice
-  "/api/front-door.php": apiFrontDoor, // Cloudflare build only: public front-door mode; default remains Intake webhook
+  "/api/front-door.php": apiFrontDoor, // Cloudflare build only: public front-door mode; default is FDE conversation
   "/api/fde-customers.php": apiFdeCustomers, // Cloudflare build only: current-customer list for the FDE skin; empty when the store is empty
   "/api/fde-conversation.php": apiFdeConversation, // Cloudflare build only: FDE entry; non-probe posts require a current customerId
   "/api/fde-signup.php": apiFdeSignup, // Cloudflare build only: public new-customer signup; posts customer-signup.v1 via the FDE relay
@@ -2308,8 +2307,8 @@ export function appConfig(env) {
     INTAKE_SUBMISSIONS_PAUSED: v("INTAKE_SUBMISSIONS_PAUSED", ""),
     GITHUB_REPO_CHECK_TOKEN: v("GITHUB_REPO_CHECK_TOKEN", ""), // optional Pages secret: read access to private repos the account was invited to
     REPO_RATE_LIMIT_MAX: v("REPO_RATE_LIMIT_MAX", 20),
-    // Front-door switch. Default is the live Intake webhook. Do not set this to fde-conversation in production.
-    FRONT_DOOR_MODE: v("FRONT_DOOR_MODE", FRONT_DOOR_INTAKE_WEBHOOK),
+    // Front-door switch. Default is the FDE conversation. /api/intake.php stays a 410 stub.
+    FRONT_DOOR_MODE: v("FRONT_DOOR_MODE", FRONT_DOOR_FDE_CONVERSATION),
     FDE_CONVERSATION_PATH: v("FDE_CONVERSATION_PATH", FDE_CONVERSATION_PATH_DEFAULT),
     FDE_CONVERSATION_URL: v("FDE_CONVERSATION_URL", ""), // public https base of the FDE conversation endpoint (not Lead)
     INTAKE_WEBHOOK_KEY: v("INTAKE_WEBHOOK_KEY", ""), // optional; falls back to LEAD_WEBHOOK_KEY as the FDE bearer

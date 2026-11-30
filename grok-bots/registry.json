@@ -1,18 +1,8 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-22T10:30:00.000Z",
-  "note": "Created in the Grok Bot app on 2026-11-18 as teammates. grokBotAppAgentId is a Grok Bot app agent id, not an xAI Agents API id. liveBotId stays null. App bots do not take API keys. Prior xAI POST /v1/agents errors (403/401/fetch failed) are cleared; they are not the current provision state.",
+  "updatedAt": "2026-11-30T00:00:00.000Z",
+  "note": "Created in the Grok Bot app on 2026-11-18 as teammates. grokBotAppAgentId is a Grok Bot app agent id, not an xAI Agents API id. liveBotId stays null. App bots do not take API keys. Prior xAI POST /v1/agents errors (403/401/fetch failed) are cleared; they are not the current provision state. Intake (ce1f6670-8b51-4478-8f61-42911ea3be41) is retired and removed from the roster. FDE is the public front door.",
   "entries": [
-    {
-      "definitionId": "intake",
-      "host": "grok-bot-app",
-      "grokBotAppAgentId": "ce1f6670-8b51-4478-8f61-42911ea3be41",
-      "grokBotAppName": "Intake",
-      "liveBotId": null,
-      "createdAt": "2026-11-22T00:00:00.000Z",
-      "lastError": null,
-      "status": "created_in_grok_bot_app"
-    },
     {
       "definitionId": "lead",
       "host": "grok-bot-app",

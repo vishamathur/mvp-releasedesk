@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { randomBytes, createHmac } from "node:crypto";
+import { randomBytes, createHmac, createHash } from "node:crypto";
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const PHP_APP = join(ROOT, "..", "intake");
@@ -137,3 +137,20 @@ export const ER = {
   hasRepo: true, repoHost: "github", repo: "octocat/Hello-World", repoDefaultBranch: "master", repoStack: "Plain text sample repository used for tests", repoContact: "dev@example.com",
   artifactLinks: ["https://example.com/shot.png"], website: "", consent: true,
 };
+
+
+/** Seed a status row so tests can exercise status.php / lead-update without the retired intake.php path. */
+export function seedStatus(env, { requestId = "REQ-20261130-000001", token = "0123456789abcdef0123456789abcdef", status = "received", pid = "PID-ER" } = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  env.DB.raw.prepare("INSERT INTO status (request_id, pid, token_hash, status, update_ids_json, history_json, version, created_at, updated_at) VALUES (?, ?, ?, ?, '[]', ?, 0, ?, ?)")
+    .run(requestId, pid, createHash("sha256").update(token).digest("hex"), status, JSON.stringify([{ at: "2026-11-22T12:00:00Z", status, from: "site", message: "seeded" }]), now, now);
+  return { requestId, token };
+}
+
+export function seedOutbox(env, { requestId = "REQ-20261130-000001", kind = "intake-card", state = "queued", envelopeJson, createdAt, attempts = 0 } = {}) {
+  const now = createdAt ?? Math.floor(Date.now() / 1000);
+  const envl = envelopeJson ?? JSON.stringify({ kind, requestId, payloadJson: "{}", signature: { alg: "HMAC-SHA256", ts: String(now), hex: "00".repeat(32) } });
+  env.DB.raw.prepare("INSERT INTO outbox (id, request_id, kind, envelope_json, attempts, state, last_error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)")
+    .run(`${requestId}:${kind}:${now}`, requestId, kind, envl, attempts, state, now, now);
+  return requestId;
+}

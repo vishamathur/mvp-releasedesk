@@ -1,6 +1,6 @@
 # Release Desk SDLC
 
-Northwind Bank runs two processes, PID-ER and PID-NC, both at version 1.1.0. Seven Grok Bot teammates run them: Intake, Release Desk Lead, Change Analyst, Standards, Security, Builder, and Release Desk Log. An eighth, FDE, is defined in the repo (`docs/bots/fde.md`) and joins once Vishal creates it. The public site posts a signed notice to Lead's `public-intake` routine. Lead verifies it and fetches the envelope. That path is not a `handoff.v1` message, and `intake-request` is not a kind. Lead is the only writer of `pid.state` and sends `public-status` back. Desk does not move the work. Desk reads the Log.
+Northwind Bank runs two processes, PID-ER and PID-NC, both at version 1.1.0. Teammates: Release Desk Lead, Change Analyst, Standards, Security, Builder, Release Desk Log, and FDE. The Intake bot is retired. The public site posts to FDE (customer conversation and signup). Lead takes FDE's pass-through, not a site webhook and not an `intake-request`. `intake-request` and `public-status` are not `handoff.v1` kinds. The Lead-owned process stage is still named intake. Lead is the only writer of `pid.state` and posts visitor-facing status to the public site (skill public-status-update). Desk does not move the work. Desk reads the Log.
 
 Visitors start at `intake.vishalmathur.org` (`apps/intake-cloudflare`). The site stores the card and notifies Lead. It does not approve a gate. The request thread is Lead's chat.
 
@@ -20,8 +20,8 @@ Enhancement for a customer and product the bank already runs. Fixed two-week spr
 
 ```mermaid
 flowchart TD
-  visitor["Visitor"] --> intakeBot["Intake"]
-  intakeBot -->|"intake-request"| intake["Intake stage · Lead"]
+  visitor["Visitor"] --> fdeFront["FDE front door"]
+  fdeFront["FDE front door"] -->|"pass-through"| intake["Intake stage · Lead"]
   intake --> estimate["Estimation · Change Analyst"]
   estimate --> finance["Finance approval · Change Analyst asks Finance partner"]
   finance --> security["Security and compliance · Security asks the officer or red-team lead"]
@@ -37,8 +37,8 @@ New customer, or a product the bank does not yet run for them. Kickoff first. Ex
 
 ```mermaid
 flowchart TD
-  visitor["Visitor"] --> intakeBot["Intake"]
-  intakeBot -->|"intake-request"| intake["Intake stage · Lead"]
+  visitor["Visitor"] --> fdeFront["FDE front door"]
+  fdeFront["FDE front door"] -->|"pass-through"| intake["Intake stage · Lead"]
   intake --> onboard["Customer onboarding · Lead"]
   onboard --> discovery["Discovery · Change Analyst"]
   discovery --> scope["Scope · Change Analyst"]

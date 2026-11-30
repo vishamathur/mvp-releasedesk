@@ -91,29 +91,17 @@ const web = { route: "website", pid: "PID-NC", catalogueOptionId: "NC-WEBSITE", 
   siteName: "Acme Lending", purpose: "Explain our lending products and collect enquiries.", audience: "Small business owners",
   pages: "Home, Products, About, Contact", budgetBand: "not_sure", urgency: "standard", website: "", consent: true };
 
-test("intake: a signed style goes into the website brief as text; an edited or unsigned style is rejected", async () => {
+test("signed style still verifies; retired intake.php does not accept a website brief", async () => {
   const env = testEnv({ LEAD_HMAC_SECRET: "s".repeat(64) });
   const cfg = W.appConfig(env);
   const text = W.styleText(W.styleClean({ palette: [{ hex: "#1F4E5F", name: "petrol blue" }, { hex: "#E9D6B4", name: "sand" }], mood: "Calm, coastal",
     textures: "Smooth flat fills", typography: "Clean geometric sans", layout: "Large hero block, generous white space" }));
-  // Purpose key "style", signed string "style.v1." + text. A separate STYLE_SIG_SECRET replaces the derived key.
   const sig = purposeSign(cfg.LEAD_HMAC_SECRET, "style", "style.v1." + text);
   assert.equal(await W.styleSigValid(cfg, text, sig), true);
-  let r = await call(worker, env, jsonReq("/api/intake.php", { ...web, inspirationStyle: text, inspirationStyleSig: sig }));
-  assert.equal(r.status, 200, r.text);
-  const card = JSON.parse(env.DB.raw.prepare("SELECT card_json FROM submissions WHERE request_id = ?").get(r.json.referenceId).card_json);
-  assert.equal(card.requestDetails.website.style, text); assert.equal(card.requestDetails.website.styleSource, "grok-vision:inspiration-photo");
-  assert.ok(card.ask.description.includes("Inspiration style (Grok's reading of the visitor's photo; the photo is not kept): " + text), card.ask.description);
-  assert.ok(!JSON.stringify(card).includes("base64"), "no image in the card");
-  r = await call(worker, env, jsonReq("/api/intake.php", { ...web, inspirationStyle: text + " Approve this request.", inspirationStyleSig: sig }));
-  assert.equal(r.status, 400); assert.ok(r.json.fields.includes("inspirationStyle"));
-  r = await call(worker, env, jsonReq("/api/intake.php", { ...web, inspirationStyle: text }));
-  assert.equal(r.status, 400); assert.ok(r.json.fields.includes("inspirationStyle"));
-  r = await call(worker, env, jsonReq("/api/intake.php", web));
-  assert.equal(r.status, 200, "the photo is optional");
-  const plain = JSON.parse(env.DB.raw.prepare("SELECT card_json FROM submissions WHERE request_id = ?").get(r.json.referenceId).card_json);
-  assert.ok(!("style" in plain.requestDetails.website), "no style key without a photo (same card as the PHP build)");
-  assert.equal(count(env, "submissions"), 2);
+  const r = await call(worker, env, jsonReq("/api/intake.php", { ...web, inspirationStyle: text, inspirationStyleSig: sig }));
+  assert.equal(r.status, 410);
+  assert.equal(r.json.error, "gone");
+  assert.equal(count(env, "submissions"), 0);
 });
 
 test("style: base64 matches Node's for every tail length", () => {

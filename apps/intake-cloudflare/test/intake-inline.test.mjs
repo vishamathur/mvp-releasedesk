@@ -1,5 +1,5 @@
-// Intake-inline path: grok-bots/tools/verify_intake.py (run by the Intake bot) and scripts/intake-inline-e2e.py
-// (pre-cutover check) against the real worker over a loopback HTTP server. No Grok, no Cloudflare, no network.
+// verify_intake.py still checks leftover envelopes. /api/intake.php is retired (410).
+// scripts/intake-inline-e2e.py reports retired and must not post a card.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -75,9 +75,15 @@ function local(path, { method = "GET", headers = {}, body } = {}) {
   });
 }
 
-async function submitCard(over = {}) {
-  const r = await local("/api/intake.php", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...ER, ...over }) });
-  assert.equal(r.status, 200); return r.json().referenceId;
+async function submitCard() {
+  const rid = `REQ-20261128-${String(100000 + Math.floor(Math.random() * 900000))}`;
+  const payloadJson = JSON.stringify({ kind: "intake-card", requestId: rid, ask: { title: "Rename two labels", description: "Rename two labels" }, contact: { contactRef: "ab".repeat(32) } });
+  const ts = String(Math.floor(Date.now() / 1000));
+  const hex = purposeSign(env.LEAD_HMAC_SECRET, "envelope", `envelope.v1.${ts}.${payloadJson}`);
+  const envelope = JSON.stringify({ source: "intake.vishalmathur.org", kind: "intake-card", requestId: rid, payloadJson, signature: { alg: "HMAC-SHA256", ts, hex } });
+  const now = Number(ts);
+  env.DB.raw.prepare("INSERT INTO outbox (id, request_id, kind, envelope_json, attempts, state, created_at, updated_at) VALUES (?, ?, 'intake-card', ?, 0, 'sent', ?, ?)").run(rid, rid, envelope, now, now);
+  return rid;
 }
 async function noticeFor(rid, { ts = String(Math.floor(Date.now() / 1000)), key = env.LEAD_HMAC_SECRET, sha } = {}) {
   const r = await local(`/api/envelope.php?requestId=${rid}&kind=intake-card`, { headers: { Authorization: "Bearer " + FETCH_KEY } });
@@ -85,6 +91,12 @@ async function noticeFor(rid, { ts = String(Math.floor(Date.now() / 1000)), key 
   const payloadSha256 = sha ?? createHash("sha256").update(e.payloadJson).digest("hex");
   return { env: e, args: [rid, ts, payloadSha256, purposeSign(key, "notice", `notice.v1.${ts}.${rid}.${payloadSha256}`), "intake-card"] };
 }
+
+test("retired intake.php is gone on the loopback site", async () => {
+  const r = await local("/api/intake.php", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ER) });
+  assert.equal(r.status, 410);
+  assert.equal(r.json().error, "gone");
+});
 
 test("verify_intake: real notice from the site verifies, saves 0600, and --file re-verifies", async () => {
   const rid = await submitCard();
@@ -154,18 +166,13 @@ function startSink(secretEnv = {}) {
 }
 const webhookEnv = (url) => ({ INTAKE_WEBHOOK_URL: url, INTAKE_WEBHOOK_KEY: "sink-key-for-test", INTAKE_WEBHOOK_AUTH: "bearer" });
 
-test("e2e script: PASS end to end when Intake holds the site's secret; no secret in its output", async () => {
-  sinkUrl = await startSink();
-  const r = await py([E2E, "--wait", "30"], webhookEnv(sinkUrl));
-  assert.equal(r.code, 0, r.out); assert.equal(r.json.result, "PASS");
-  assert.deepEqual(r.json.steps.map((s) => s.step), ["preflight", "submit", "envelope", "card-is-probe", "notice", "webhook", "inbox-file", "inbox-envelope-hmac"]);
-  assert.ok(!r.out.includes(env.LEAD_HMAC_SECRET) && !r.out.includes(FETCH_KEY) && !r.out.includes("sink-key-for-test"));
-  const card = JSON.parse(env.DB.raw.prepare("SELECT envelope_json FROM outbox ORDER BY created_at DESC, rowid DESC LIMIT 1").get().envelope_json);
-  const payload = JSON.parse(card.payloadJson);
-  assert.match(payload.ask.title, /^PROBE-E2E /);
-  assert.equal(payload.repository.repo, "octocat/Hello-World");
-  assert.equal(payload.repository.verification.state, "verified");
-  sink.close();
+test("e2e script: reports the intake.php path retired and does not post", async () => {
+  const before = env.DB.raw.prepare("SELECT COUNT(*) AS n FROM outbox").get().n;
+  const r = await py([E2E, "--wait", "2"], webhookEnv("https://example.invalid/hook"));
+  assert.notEqual(r.code, 0, r.out);
+  assert.equal(r.json.result, "FAIL");
+  assert.equal(r.json.error, "retired");
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM outbox").get().n, before);
 });
 
 test("verify_intake: millisecond ts is rejected, a kind mismatch does not save, and a replay is a duplicate", async () => {
@@ -187,15 +194,11 @@ test("verify_intake: millisecond ts is rejected, a kind mismatch does not save, 
   assert.equal(jsons().length, before);
 });
 
-test("e2e script: FAIL when Intake holds a different secret (nothing is saved), and --dry-run posts nothing", async () => {
-  sinkUrl = await startSink({ RELEASEDESK_INTAKE_HMAC_SECRET: randomBytes(32).toString("hex") });
-  const before = readdirSync(inbox).length;
-  const r = await py([E2E, "--wait", "4"], webhookEnv(sinkUrl));
-  assert.equal(r.code, 1); assert.equal(r.json.result, "FAIL");
-  assert.equal(r.json.steps.at(-1).step, "inbox-file"); assert.equal(r.json.steps.at(-1).pass, false);
-  assert.equal(readdirSync(inbox).length, before);
-  sink.close();
+test("e2e script: --dry-run also reports retired and posts nothing", async () => {
   const n = env.DB.raw.prepare("SELECT COUNT(*) AS n FROM outbox").get().n;
   const d = await py([E2E, "--dry-run"], webhookEnv("https://example.invalid/hook"));
-  assert.equal(d.json.result, "PASS"); assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM outbox").get().n, n);
+  assert.notEqual(d.code, 0, d.out);
+  assert.equal(d.json.result, "FAIL");
+  assert.equal(d.json.error, "retired");
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM outbox").get().n, n);
 });

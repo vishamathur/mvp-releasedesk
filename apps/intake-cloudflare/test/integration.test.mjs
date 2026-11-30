@@ -4,7 +4,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import worker, * as W from "../src/worker.mjs";
-import { testEnv, jsonReq, signedReq, getReq, call, count, blockNetwork, ER, ORIGIN, testKey, purposeSign } from "./helpers.mjs";
+import { testEnv, jsonReq, signedReq, getReq, call, count, blockNetwork, ER, ORIGIN, testKey, purposeSign, seedStatus } from "./helpers.mjs";
 
 let restore;
 beforeEach(() => { restore = blockNetwork(); });
@@ -63,30 +63,19 @@ test("grok call: url, bearer key, strict schema, 30 s timeout; a network failure
   assert.ok(body.messages[0].content.includes("If the visitor pastes personal"));
 });
 
-test("intake with a valid catalogue option is priced from the bill of materials", async () => {
+test("POST and GET /api/intake.php are gone and store nothing", async () => {
   const env = testEnv();
   const before = count(env, "submissions");
   const { status, json } = await call(worker, env, jsonReq("/api/intake.php", ER));
-  assert.equal(status, 200, JSON.stringify(json)); assert.equal(json.ok, true); assert.match(json.referenceId, /^REQ-\d{8}-\d{6}$/);
-  assert.match(json.statusToken, /^[a-f0-9]{32}$/);
-  const card = JSON.parse(env.DB.raw.prepare("SELECT card_json FROM submissions WHERE request_id = ?").get(json.referenceId).card_json);
-  assert.equal(card.catalogueOptionId, "ER-KYC-LABELS"); assert.equal(card.pid, "PID-ER");
-  assert.equal(card.finance.source, "catalogue-option"); assert.equal(card.finance.estimate.totalInr, 187000);
-  assert.ok(card.finance.estimate.artifactRefs.includes("catalogue:ER-KYC-LABELS@example-2026-11"));
-  assert.equal(count(env, "submissions"), before + 1);
-  const st = env.DB.raw.prepare("SELECT token_hash, status FROM status WHERE request_id = ?").get(json.referenceId);
-  assert.equal(st.status, "received"); assert.equal(st.token_hash, createHash("sha256").update(json.statusToken).digest("hex"));
-  const out = env.DB.raw.prepare("SELECT state, attempts, envelope_json FROM outbox WHERE request_id = ?").get(json.referenceId);
-  assert.equal(out.state, "queued"); assert.equal(out.attempts, 0);
-  const envl = JSON.parse(out.envelope_json);
-  assert.equal(envl.kind, "intake-card"); assert.equal(envl.to, "release-desk-lead"); assert.equal(envl.untrusted, true);
-  assert.equal(envl.signature.hex, purposeSign(env.LEAD_HMAC_SECRET, "envelope", `envelope.v1.${envl.signature.ts}.${envl.payloadJson}`));
-  const storedCard = JSON.parse(env.DB.raw.prepare("SELECT card_json FROM submissions WHERE request_id = ?").get(json.referenceId).card_json);
-  assert.equal(storedCard.contact.email, "jane@example.com");
-  assert.ok(!JSON.parse(envl.payloadJson).contact.email);
+  assert.equal(status, 410); assert.equal(json.ok, false); assert.equal(json.error, "gone");
+  assert.equal((await call(worker, env, getReq("/api/intake.php"))).status, 410);
+  assert.equal((await call(worker, env, jsonReq("/api/intake.php", { ...ER, website: "x" }))).status, 410);
+  assert.equal((await call(worker, env, jsonReq("/api/intake.php", ER, { Origin: "https://evil.example" }))).status, 410);
+  assert.equal(count(env, "submissions"), before);
+  assert.equal(count(env, "outbox"), 0);
 });
 
-test("showcase options are priced and can be submitted", async () => {
+test("showcase options are priced on the catalogue; intake.php does not accept a submission", async () => {
   const env = testEnv();
   const { json: cat } = await call(worker, env, getReq("/api/catalogue.php"));
   const found = {};
@@ -97,95 +86,37 @@ test("showcase options are priced and can be submitted", async () => {
   assert.equal(found["SX-LANDING-PAGE"].exampleEstimate.totalInr, 836000);
   assert.ok(found["SX-HELPDESK-BOT"].showcase45 === true && found["SX-LIVE-REVIEW"].showcase45 === true && found["SX-LANDING-PAGE"].showcase45 === true);
   const before = count(env, "submissions");
-  const cardOf = (rid) => JSON.parse(env.DB.raw.prepare("SELECT card_json FROM submissions WHERE request_id = ?").get(rid).card_json);
-  let r = await call(worker, env, jsonReq("/api/intake.php", { ...ER, catalogueOptionId: "SX-HELPDESK-BOT" }));
-  assert.equal(r.status, 200, r.text);
-  assert.equal(cardOf(r.json.referenceId).finance.estimate.totalInr, 1286850);
-  const nc = { route: "new_customer", pid: "PID-NC", catalogueOptionId: "SX-LANDING-PAGE", addOns: [],
-    contactName: "Jane Doe", email: "jane@example.com", company: "Acme", legalName: "Acme Pvt Ltd",
-    jurisdiction: "India", intendedProduct: "Lending", sponsor: "R. Rao, CFO",
-    title: "Marketing landing page", description: "A marketing landing page for a new product launch.", urgency: "standard", website: "", consent: true };
-  r = await call(worker, env, jsonReq("/api/intake.php", nc));
-  assert.equal(r.status, 200, r.text);
-  const ncCard = cardOf(r.json.referenceId);
-  assert.equal(ncCard.pid, "PID-NC"); assert.equal(ncCard.finance.estimate.totalInr, 836000);
-  assert.ok(r.json.message.includes("new-customer request"));
-  r = await call(worker, env, jsonReq("/api/intake.php", { ...ER, catalogueOptionId: "SX-LIVE-REVIEW" }));
-  assert.equal(r.status, 200);
-  const live = cardOf(r.json.referenceId);
-  assert.equal(live.finance.source, "catalogue-option"); assert.equal(live.finance.estimate.totalInr, 385000);
-  assert.equal(count(env, "submissions"), before + 3);
+  const r = await call(worker, env, jsonReq("/api/intake.php", { ...ER, catalogueOptionId: "SX-HELPDESK-BOT" }));
+  assert.equal(r.status, 410); assert.equal(r.json.error, "gone");
+  assert.equal(count(env, "submissions"), before);
 });
 
-test("website creation: catalogue lists it first, a submission stores the brief and runs PID-NC", async () => {
+test("website creation: catalogue lists it first; intake.php does not store a brief", async () => {
   const env = testEnv();
-  const { json: cat } = await call(worker, env, getReq("/api/catalogue.php"));
-  const first = cat.newApplications[0];
-  assert.equal(first.id, "NC-WEBSITE"); assert.equal(first.name, "Website creation"); assert.equal(first.addOns.length, 3);
-  const est = first.exampleEstimate?.totalInr ?? 0;
-  assert.ok(est > 0 && cat.label.includes("EXAMPLE DATA - illustrative prices only"));
+  const { json } = await call(worker, env, getReq("/api/catalogue.php"));
+  assert.equal(json.newApplications[0].id, "NC-WEBSITE");
+  assert.equal(json.newApplications[0].name, "Website creation");
+  assert.equal(json.newApplications[0].addOns.length, 3);
+  assert.ok(json.newApplications[0].exampleEstimate.totalInr > 0);
+  assert.ok(json.label.includes("EXAMPLE DATA - illustrative prices only"));
+  const before = count(env, "submissions");
   const web = { route: "website", pid: "PID-NC", catalogueOptionId: "NC-WEBSITE", addOns: ["ADD-NC-WEB-FORMS"],
     contactName: "Jane Doe", email: "jane@example.com", company: "Acme", legalName: "Acme Pvt Ltd", jurisdiction: "India", sponsor: "R. Rao, CFO",
     siteName: "Acme Lending", purpose: "Explain our lending products and collect enquiries.", audience: "Small business owners",
     pages: "Home, Products, About, Contact", mustHaveFeatures: "Contact form", brandAssets: "Logo exists", domainHosting: "We own the domain",
     budgetBand: "300k_plus", desiredBy: "2027-01-31", urgency: "standard", artifactLinks: [], website: "", consent: true };
-  const before = count(env, "submissions");
-  let r = await call(worker, env, jsonReq("/api/intake.php", web));
-  assert.equal(r.status, 200, r.text); assert.equal(r.json.ok, true); assert.ok(r.json.message.includes("website creation request"), r.json.message);
-  const card = JSON.parse(env.DB.raw.prepare("SELECT card_json FROM submissions WHERE request_id = ?").get(r.json.referenceId).card_json);
-  assert.equal(card.pid, "PID-NC"); assert.equal(card.requestType, "website-creation"); assert.equal(card.catalogueOptionId, "NC-WEBSITE"); assert.deepEqual(card.addOns, ["ADD-NC-WEB-FORMS"]);
-  assert.equal(card.requestDetails.website.pages, "Home, Products, About, Contact"); assert.equal(card.requestDetails.website.deadline, "2027-01-31");
-  assert.equal(card.finance.source, "catalogue-option"); assert.ok(card.finance.estimate.totalInr > est, "priced from the catalogue with the add-on, no Grok");
-  assert.equal(card.proposedHandoff.stage, "discovery"); assert.equal(card.proposedHandoff.to, "change-analyst"); assert.equal(card.customer.intendedProduct, "Website: Acme Lending");
-  assert.ok(card.ask.description.includes("Purpose: Explain our lending products"), "description composed from the brief");
-  const envl = JSON.parse(env.DB.raw.prepare("SELECT envelope_json FROM outbox WHERE request_id = ?").get(r.json.referenceId).envelope_json);
-  assert.equal(JSON.parse(envl.payloadJson).requestType, "website-creation", "the signed envelope carries the type");
-  assert.equal(count(env, "submissions"), before + 1);
-  // A website request cannot use a template that is not a website template, and cannot skip the brief.
-  r = await call(worker, env, jsonReq("/api/intake.php", { ...web, catalogueOptionId: "NC-KYC" }));
-  assert.equal(r.status, 400); assert.ok(r.json.fields.includes("catalogueOptionId"), r.text);
-  r = await call(worker, env, jsonReq("/api/intake.php", { ...web, pages: "", purpose: "" }));
-  assert.equal(r.status, 400); assert.ok(r.json.fields.includes("pages") && r.json.fields.includes("purpose"), r.text);
-  assert.equal(count(env, "submissions"), before + 1, "rejected requests store nothing");
+  const r = await call(worker, env, jsonReq("/api/intake.php", web));
+  assert.equal(r.status, 410); assert.equal(r.json.error, "gone");
+  assert.equal(count(env, "submissions"), before);
 });
 
-test("intake with an invalid catalogue option is rejected", async () => {
-  const env = testEnv();
-  let r = await call(worker, env, jsonReq("/api/intake.php", { ...ER, catalogueOptionId: "NO-SUCH" }));
-  assert.equal(r.status, 400); assert.ok(r.json.fields.includes("catalogueOptionId"));
-  r = await call(worker, env, jsonReq("/api/intake.php", { ...ER, catalogueOptionId: "NC-KYC", pid: "PID-ER" }));
-  assert.equal(r.status, 400); assert.ok(r.json.fields.includes("pid"));
-  assert.equal(count(env, "submissions"), 0);
-});
-
-test("validation, honeypot, origin, content-type, size", async () => {
-  const env = testEnv();
-  let r = await call(worker, env, jsonReq("/api/intake.php", { ...ER, customerId: "", consent: false }));
-  assert.equal(r.status, 400); assert.ok(r.json.fields.includes("customerId") && r.json.fields.includes("consent"));
-  r = await call(worker, env, jsonReq("/api/intake.php", { ...ER, customerId: "CUST-1042" }));
-  assert.equal(r.status, 400); assert.ok(r.json.fields.includes("customerId"));
-  const n = count(env, "submissions");
-  r = await call(worker, env, jsonReq("/api/intake.php", { ...ER, website: "x" }));
-  assert.equal(r.status, 200); assert.equal(r.json.ok, true); assert.equal(count(env, "submissions"), n); assert.equal(count(env, "outbox"), 0);
-  r = await call(worker, env, jsonReq("/api/intake.php", ER, { Origin: "https://evil.example" })); assert.equal(r.status, 403); assert.equal(r.json.error, "forbidden_origin");
-  r = await call(worker, env, jsonReq("/api/intake.php", "a=b", { "Content-Type": "text/plain" })); assert.equal(r.status, 415);
-  r = await call(worker, env, jsonReq("/api/intake.php", { ...ER, description: "x".repeat(20000) })); assert.equal(r.status, 413);
-  r = await call(worker, env, jsonReq("/api/intake.php", "[1,2]")); assert.equal(r.status, 400); assert.equal(r.json.error, "bad_json");
-  r = await call(worker, env, jsonReq("/api/intake.php", "{bad")); assert.equal(r.status, 400);
-  r = await call(worker, env, getReq("/api/intake.php")); assert.equal(r.status, 405);
-});
-
-test("rate limit: intake allows RATE_LIMIT_MAX per window per IP, then 429 with Retry-After", async () => {
+test("retired intake.php does not rate-limit; every POST is gone", async () => {
   const env = testEnv({ RATE_LIMIT_MAX: "2" });
-  const bad = { ...ER, consent: false };
-  assert.equal((await call(worker, env, jsonReq("/api/intake.php", bad))).status, 400);
-  assert.equal((await call(worker, env, jsonReq("/api/intake.php", bad))).status, 400);
-  const r = await call(worker, env, jsonReq("/api/intake.php", bad));
-  assert.equal(r.status, 429); assert.equal(r.json.error, "rate_limited");
-  const retry = Number(r.headers.get("Retry-After")); assert.ok(retry >= 1 && retry <= 600, String(retry));
-  assert.equal((await call(worker, env, jsonReq("/api/intake.php", bad, { "CF-Connecting-IP": "203.0.113.99" }))).status, 400, "other IP");
-  const buckets = env.DB.raw.prepare("SELECT DISTINCT bucket FROM rate_hits").all().map((x) => x.bucket);
-  assert.ok(buckets.every((b) => /^[a-f0-9]{64}$/.test(b)), "IP is hashed");
+  for (let i = 0; i < 4; i++) {
+    const r = await call(worker, env, jsonReq("/api/intake.php", ER));
+    assert.equal(r.status, 410);
+  }
+  assert.equal(count(env, "rate_hits"), 0);
 });
 
 test("lead-update and status use a seeded record, not a Grok result", async () => {
@@ -228,16 +159,16 @@ test("lead-update with a short HMAC secret is unauthorized (secret must be >= 32
 
 test("visitor message on the status page goes to the outbox; closed requests refuse", async () => {
   const env = testEnv();
-  const { json } = await call(worker, env, jsonReq("/api/intake.php", ER));
-  let r = await call(worker, env, jsonReq("/api/status.php", { ref: json.referenceId, token: json.statusToken, message: "Any update?" }));
+  const { requestId, token } = seedStatus(env);
+  let r = await call(worker, env, jsonReq("/api/status.php", { ref: requestId, token, message: "Any update?" }));
   assert.equal(r.status, 200, r.text);
   const row = env.DB.raw.prepare("SELECT envelope_json FROM outbox WHERE kind = 'visitor-message'").get();
   const envl = JSON.parse(row.envelope_json);
   const vp = JSON.parse(envl.payloadJson); assert.equal(vp.message, "Any update?"); assert.equal(vp.currentPublicStatus, "received");
-  r = await call(worker, env, jsonReq("/api/status.php", { ref: json.referenceId, token: json.statusToken, message: "x" })); assert.equal(r.status, 400);
-  r = await call(worker, env, jsonReq("/api/status.php", { ref: json.referenceId, token: "0".repeat(32), message: "hello" })); assert.equal(r.status, 404);
-  env.DB.raw.prepare("UPDATE status SET status = 'rejected' WHERE request_id = ?").run(json.referenceId);
-  r = await call(worker, env, jsonReq("/api/status.php", { ref: json.referenceId, token: json.statusToken, message: "hello" })); assert.equal(r.status, 409);
+  r = await call(worker, env, jsonReq("/api/status.php", { ref: requestId, token, message: "x" })); assert.equal(r.status, 400);
+  r = await call(worker, env, jsonReq("/api/status.php", { ref: requestId, token: "0".repeat(32), message: "hello" })); assert.equal(r.status, 404);
+  env.DB.raw.prepare("UPDATE status SET status = 'rejected' WHERE request_id = ?").run(requestId);
+  r = await call(worker, env, jsonReq("/api/status.php", { ref: requestId, token, message: "hello" })); assert.equal(r.status, 409);
 });
 
 test("finance-estimate endpoint uses explicit lines and does not call Grok", async () => {

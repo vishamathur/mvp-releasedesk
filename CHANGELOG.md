@@ -4,6 +4,9 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+- Retired the Intake bot as a runtime dependency. FDE is the public front door. `/api/intake.php` stays a 410 stub. Handoff no longer accepts `intake` as an actor or the `intake-request` / `public-status` kinds. The Lead-owned process stage is still named intake.
+
 ### Added
 - Collections search accepts `--query-file` so visitor or FDE text is never placed on a Shell command line. The live form path still must not `knowledge:search` the card's ask (F1).
 

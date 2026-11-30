@@ -6,7 +6,6 @@ import { buildTrace, parseJsonl, type HandoffTrace, type LogLine, type ProcessDe
 const COPY = "Bots run the process; Release Desk Log records it; Desk shows it.";
 
 const LANES = [
-  { id: "intake", name: "Intake" },
   { id: "lead", name: "Lead" },
   { id: "change-analyst", name: "Change Analyst" },
   { id: "standards", name: "Standards" },

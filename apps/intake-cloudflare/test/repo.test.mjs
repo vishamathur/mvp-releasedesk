@@ -98,86 +98,13 @@ test("POST /api/repo-check.php: verified, pending, bad input, origin and rate li
 
 const submit = (env, body, headers) => call(worker, env, jsonReq("/api/intake.php", body, headers));
 
-test("submit: no repository -> 422 repo_required before anything else, nothing stored", async () => {
-  const env = testEnv();
-  for (const body of [{ ...ER, hasRepo: false }, { ...ER, hasRepo: undefined }, { ...ER, hasRepo: "true" }, { route: "er", pid: "PID-ER", hasRepo: false }]) {
-    const r = await submit(env, body);
-    assert.equal(r.status, 422, r.text); assert.equal(r.json.ok, false); assert.equal(r.json.error, "repo_required"); assert.equal(r.json.reason, "no_repository");
-    assert.match(r.json.message, /can't be acted on without an existing repository or codebase/);
-    assert.deepEqual(r.json.suggestedRoutes, ["new_customer", "website"]);
-  }
-  assert.equal(count(env, "submissions"), 0); assert.equal(count(env, "outbox"), 0);
-});
-
-test("submit: repository named but not verifiable -> 422 repo_not_verified, nothing stored or sent", async () => {
-  const env = testEnv();
-  const r = await submit(env, { ...ER, repo: `octocat/${missingName()}` });
-  assert.equal(r.status, 422, r.text); assert.equal(r.json.error, "repo_not_verified"); assert.equal(r.json.state, "access-pending"); assert.equal(r.json.reason, "not_found_or_private");
-  assert.deepEqual(r.json.fields, ["repo"]); assert.match(r.json.message, /vishamathur/);
-  const g = await submit(env, { ...ER, repoHost: "gitlab", repo: `https://gitlab.com/no-such-group-${randomBytes(5).toString("hex")}/${missingName()}` });
-  assert.equal(g.status, 422); assert.equal(g.json.error, "repo_not_verified");
-  assert.equal(count(env, "submissions"), 0); assert.equal(count(env, "outbox"), 0); assert.equal(count(env, "status"), 0);
-});
-
-test("submit: missing or malformed repository details are 400 with the field names", async () => {
-  const env = testEnv();
-  let r = await submit(env, { ...ER, repo: "", repoStack: "short", repoContact: "", repoDefaultBranch: "bad branch name", repoHost: "svn" });
-  assert.equal(r.status, 400); assert.deepEqual([...r.json.fields].sort(), ["repo", "repoContact", "repoDefaultBranch", "repoHost", "repoStack"]);
-  r = await submit(env, { ...ER, repoHost: "gitlab", repo: PUBLIC_GH });
-  assert.equal(r.status, 400); assert.deepEqual(r.json.fields, ["repo"], "a GitLab address must be https");
+test("retired intake.php does not accept an enhancement submission, even with a verified repository", async () => {
+  const env = testEnv({ LEAD_DELIVERY: "webhook", LEAD_WEBHOOK_URL: "https://hooks.example/intake", LEAD_WEBHOOK_KEY: "k" });
+  const r = await call(worker, env, jsonReq("/api/intake.php", { ...ER, hasRepo: true, repoHost: "github", repo: "octocat/Hello-World" }));
+  assert.equal(r.status, 410);
+  assert.equal(r.json.error, "gone");
   assert.equal(count(env, "submissions"), 0);
-});
-
-test("submit: verified repository is accepted, and repo, verification and timestamp are in the signed envelope", async () => {
-  const env = testEnv({ LEAD_DELIVERY: "queue" });
-  const r = await submit(env, ER);
-  assert.equal(r.status, 200, r.text);
-  const card = JSON.parse(env.DB.raw.prepare("SELECT card_json FROM submissions WHERE request_id = ?").get(r.json.referenceId).card_json);
-  assert.equal(card.pid, "PID-ER");
-  assert.equal(card.repository.host, "github"); assert.equal(card.repository.repo, PUBLIC_GH);
-  assert.equal(card.repository.defaultBranch, "master"); assert.equal(card.repository.technicalContact, "dev@example.com");
-  assert.ok(card.repository.stack.length >= 10);
-  assert.equal(card.repository.verification.state, "verified"); assert.equal(card.repository.verification.method, "github-api-public");
-  assert.equal(card.repository.verification.httpStatus, 200); assert.match(card.repository.verification.checkedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
-  assert.match(card.proposedHandoff.summary, /Repository octocat\/Hello-World \(verified\)\./);
-  const env0 = JSON.parse(env.DB.raw.prepare("SELECT envelope_json FROM outbox WHERE request_id = ?").get(r.json.referenceId).envelope_json);
-  const payload = JSON.parse(env0.payloadJson);
-  assert.deepEqual(payload.repository, card.repository);
-  assert.equal(env0.signature.hex, purposeSign(env.LEAD_HMAC_SECRET, "envelope", `envelope.v1.${env0.signature.ts}.${env0.payloadJson}`), "the payload, repository included, is signed");
-  assert.equal((await W.handoffV1Validate(card.proposedHandoff, "lead")).length, 0, JSON.stringify(W.handoffV1Validate(card.proposedHandoff, "lead")));
-});
-
-test("submit: other host that answers over HTTPS is accepted and recorded as unverified-host", async () => {
-  const env = testEnv();
-  const r = await submit(env, { ...ER, repoHost: "gitlab", repo: "https://gitlab.com/gitlab-org/gitlab", repoDefaultBranch: "master" });
-  assert.equal(r.status, 200, r.text);
-  const card = JSON.parse(env.DB.raw.prepare("SELECT card_json FROM submissions WHERE request_id = ?").get(r.json.referenceId).card_json);
-  assert.equal(card.repository.verification.state, "unverified-host"); assert.equal(card.repository.verification.method, "https-reachability");
-  assert.equal(card.repository.host, "gitlab");
-});
-
-test("submit: every catalogue enhancement option needs the repository; new builds and websites are unaffected", async () => {
-  const cat = W.cataloguePublic();
-  const ids = cat.enhancements.flatMap((a) => a.options.map((o) => o.id));
-  assert.ok(ids.length >= 3, "several enhancement options exist: " + ids.join(","));
-  const env = testEnv({ RATE_LIMIT_MAX: "100" });
-  for (const id of ids) {
-    const r = await submit(env, { ...ER, catalogueOptionId: id, hasRepo: false });
-    assert.equal(r.status, 422, id); assert.equal(r.json.error, "repo_required", id);
-    const bad = await submit(env, { ...ER, catalogueOptionId: id, repo: `octocat/${missingName()}` });
-    assert.equal(bad.status, 422, id); assert.equal(bad.json.error, "repo_not_verified", id);
-  }
-  assert.equal(count(env, "submissions"), 0);
-  // An enhancement option cannot be filed through another route to skip the check.
-  let r = await submit(env, { ...ER, route: "new_customer", pid: "PID-NC", legalName: "Acme Pvt Ltd", jurisdiction: "India", intendedProduct: "App", sponsor: "R. Rao, CFO" });
-  assert.equal(r.status, 400); assert.ok(r.json.fields.includes("pid"));
-  r = await submit(env, { ...ER, route: "new_customer", pid: "PID-ER", legalName: "Acme Pvt Ltd", jurisdiction: "India", intendedProduct: "App", sponsor: "R. Rao, CFO" });
-  assert.equal(r.status, 400);
-  const nc = { route: "new_customer", pid: "PID-NC", catalogueOptionId: "NC-KYC", addOns: [], contactName: "Jane Doe", email: "jane@example.com", company: "Acme", legalName: "Acme Pvt Ltd",
-    jurisdiction: "India", intendedProduct: "Lending", sponsor: "R. Rao, CFO", title: "KYC onboarding", description: "Onboard retail customers with KYC checks.", urgency: "standard", artifactLinks: [], website: "", consent: true };
-  r = await submit(env, nc); assert.equal(r.status, 200, r.text);
-  const card = JSON.parse(env.DB.raw.prepare("SELECT card_json FROM submissions WHERE request_id = ?").get(r.json.referenceId).card_json);
-  assert.ok(!("repository" in card));
+  assert.equal(count(env, "outbox"), 0);
 });
 
 test("front end: asks first, explains up front, collects repo details, offers the access steps and the re-check", () => {

@@ -1,5 +1,7 @@
 # Public intake agent <-> Release Desk Lead
 
+The Intake bot is retired. `/api/intake.php` returns 410. The public front door is FDE; Lead takes FDE's pass-through, not a site webhook notice. The HMAC fetch-back path below is historical.
+
 Release Desk Lead (46e50097-0409-4972-9be0-6ade37563135) is the only interface between the public site and the SDLC and the only bot that writes `pid.state`.
 The site never writes `pid.state`, never messages other teammates and never approves anything.
 Intake (ce1f6670-8b51-4478-8f61-42911ea3be41) is the front door in front of Lead once the cutover below is done; until then the site posts its notice to Lead directly. See [Intake inline path](#intake-inline-path-and-cutover).

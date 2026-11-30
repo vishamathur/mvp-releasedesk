@@ -292,8 +292,7 @@ t('missing or short CONTACT_REF_SALT stores no submission and no outbox', functi
         api_intake($bare);
         $body = ob_get_clean();
         $j = json_decode($body, true);
-        ok(http_response_code() === 503 && ($j['error'] ?? '') === 'not_configured', json_encode($j));
-        ok(($j['message'] ?? '') === 'This service is temporarily unavailable. Please try again later.', 'fixed message');
+        ok(http_response_code() === 410 && ($j['error'] ?? '') === 'gone', json_encode($j));
         ok(!str_contains((string)($j['message'] ?? ''), 'CONTACT_REF_SALT'), 'no salt name');
         ok(count(glob("$dir/submissions/*") ?: []) === 0, 'submissions=0');
         ok(count(glob("$dir/outbox/*") ?: []) === 0, 'outbox=0');
