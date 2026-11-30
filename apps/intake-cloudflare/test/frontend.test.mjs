@@ -90,4 +90,9 @@ test("front end: intended FDE front door is present and not claimed live", () =>
   assert.ok(js.includes("It will not send a request until") || html.includes("which is not live and is not the site's destination"));
   assert.ok(html.includes("It is not the FDE conversation front door"));
   assert.ok(css.includes(".front-door-card") && css.includes("button.not-live:disabled"));
+  assert.ok(html.includes('id="fde-customer"') && html.includes('id="fde-kind"') && html.includes('id="fde-customer-work"'));
+  assert.ok(html.includes('value="er"') && html.includes('value="nc"'));
+  assert.ok(js.includes("api/fde-customers.php") && js.includes("not_current_customer"));
+  assert.ok(js.includes("no current customers") || js.includes("No current customers"));
+  assert.ok(js.includes("customerId, kind") || js.includes("customerId: f.customerId") || js.includes("customerId, kind, contactName") || js.includes("customerId, kind,"));
 });

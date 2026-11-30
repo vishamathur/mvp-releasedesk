@@ -470,46 +470,125 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !drawer.hidden) closeAssistant(); });
 
 
-  // ---- intended FDE front door (not live; default destination remains Intake's webhook)
+  // ---- FDE front door (posts only to /api/fde-conversation.php; current-customer skin)
   const FDE_NOT_LIVE_MSG = "The FDE conversation front door is not live. This site still posts to Intake's webhook. Use the request form.";
+  const FDE_NO_CUSTOMER_MSG = "Only a listed current customer can start an enhancement request or a new application.";
   let frontDoor = { mode: "intake-webhook", liveDestination: "intake-webhook", fdeConversationPath: "/api/fde-conversation.php", fdeConversationLive: false };
+  let currentCustomers = [];
+  const fdeCustomerSelect = $("#fde-customer");
+  const fdeKindSelect = $("#fde-kind");
+  const fdeWork = $("#fde-customer-work");
+  const selectedIsCurrent = () => {
+    const id = fdeCustomerSelect && fdeCustomerSelect.value;
+    return !!(id && currentCustomers.some((c) => c.customerId === id));
+  };
+  const populateCustomers = (list) => {
+    currentCustomers = Array.isArray(list) ? list.filter((c) => c && c.customerId) : [];
+    if (!fdeCustomerSelect) return;
+    const prev = fdeCustomerSelect.value;
+    fdeCustomerSelect.replaceChildren();
+    const ph = document.createElement("option");
+    ph.value = "";
+    ph.textContent = currentCustomers.length ? "Select a current customer" : "No current customers";
+    fdeCustomerSelect.appendChild(ph);
+    for (const c of currentCustomers) {
+      const o = document.createElement("option");
+      o.value = c.customerId;
+      o.textContent = c.name && c.name !== c.customerId ? (c.customerId + " — " + c.name) : c.customerId;
+      fdeCustomerSelect.appendChild(o);
+    }
+    if (prev && currentCustomers.some((c) => c.customerId === prev)) fdeCustomerSelect.value = prev;
+  };
+  const renderCustomerWork = (requests) => {
+    if (!fdeWork) return;
+    fdeWork.replaceChildren();
+    if (!selectedIsCurrent()) { fdeWork.hidden = true; return; }
+    const items = Array.isArray(requests) ? requests : [];
+    fdeWork.hidden = false;
+    fdeWork.appendChild(el("p", items.length ? "Your items" : "No items for this customer.", "hint"));
+    if (!items.length) return;
+    const ul = document.createElement("ul");
+    ul.className = "fde-customer-items";
+    for (const item of items) {
+      const li = document.createElement("li");
+      li.append(el("strong", item.id || ""), el("span", item.title ? " — " + item.title : ""), el("p", item.summary || "", "hint"));
+      ul.appendChild(li);
+    }
+    fdeWork.appendChild(ul);
+  };
+  const loadCustomerWork = async () => {
+    const id = fdeCustomerSelect && fdeCustomerSelect.value;
+    if (!id || !selectedIsCurrent()) { renderCustomerWork([]); return; }
+    try {
+      const d = await (await fetch("api/fde-customers.php?customerId=" + encodeURIComponent(id))).json();
+      renderCustomerWork(d && d.current === true && Array.isArray(d.requests) ? d.requests : []);
+    } catch { renderCustomerWork([]); }
+  };
   const setFrontDoorLive = (live) => {
     const btn = $("#fde-conversation-submit");
     const note = $("#front-door-live-note");
-    const hint = $("#fde-conversation-hint");
+    const hintEl = $("#fde-conversation-hint");
     document.body.classList.toggle("fde-live", !!live);
     if (document.body.classList.contains("submissions-paused")) return;
     if (!btn) return;
+    const kind = fdeKindSelect && fdeKindSelect.value;
+    const canCreate = !!live && selectedIsCurrent() && (kind === "er" || kind === "nc");
     if (live) {
-      btn.disabled = false;
       btn.classList.remove("not-live");
-      btn.textContent = "Send to FDE";
-      if (note) note.textContent = "Live: your message goes to FDE's conversation endpoint.";
-      if (hint) hint.textContent = "FDE turns your message into a hashed requirements baseline. A person approves every gate.";
+      if (!currentCustomers.length) {
+        btn.disabled = true;
+        btn.textContent = "Start an ER or application (no current customers)";
+        if (note) note.textContent = "Live destination is FDE, but only listed current customers can start an ER or a new application. The current-customer list is empty.";
+        if (hintEl) hintEl.textContent = FDE_NO_CUSTOMER_MSG;
+      } else if (!canCreate) {
+        btn.disabled = true;
+        btn.textContent = "Select a customer and ER or new application";
+        if (note) note.textContent = "Live: choose your customer and whether this is an enhancement request or a new application.";
+        if (hintEl) hintEl.textContent = "You will only see your own items. FDE turns your message into a hashed requirements baseline. A person approves every gate.";
+      } else {
+        btn.disabled = false;
+        btn.textContent = "Send to FDE";
+        if (note) note.textContent = "Live: your message goes to FDE's conversation endpoint.";
+        if (hintEl) hintEl.textContent = "FDE turns your message into a hashed requirements baseline. A person approves every gate.";
+      }
     } else {
       btn.disabled = true;
       btn.classList.add("not-live");
       btn.textContent = "Start with FDE (not live)";
       if (note) note.textContent = "This path is not live. The site's destination is still Intake's webhook. Use the request form below.";
-      if (hint) hint.textContent = "This form is wired only to " + frontDoor.fdeConversationPath + ", which is not live and is not the site's destination. It will not send a request until that endpoint exists, is reviewed, and the front-door switch is changed from intake-webhook.";
+      if (hintEl) hintEl.textContent = "This form is wired only to " + frontDoor.fdeConversationPath + ", which is not live and is not the site's destination. It will not send a request until that endpoint exists, is reviewed, and the front-door switch is changed from intake-webhook.";
     }
   };
+  if (fdeCustomerSelect) fdeCustomerSelect.addEventListener("change", async () => { await loadCustomerWork(); setFrontDoorLive(frontDoor.fdeConversationLive); });
+  if (fdeKindSelect) fdeKindSelect.addEventListener("change", () => setFrontDoorLive(frontDoor.fdeConversationLive));
   $("#fde-conversation-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const st = $("#fde-conversation-status"); st.textContent = ""; st.className = "";
     if (document.body.classList.contains("submissions-paused")) { st.className = "error"; st.textContent = PAUSE_MSG; return; }
     if (!frontDoor.fdeConversationLive) { st.className = "error"; st.textContent = FDE_NOT_LIVE_MSG; return; }
     const f = e.target.elements;
+    const customerId = (f.customerId && f.customerId.value || "").trim();
+    const kind = (f.kind && f.kind.value || "").trim();
+    if (!selectedIsCurrent() || (kind !== "er" && kind !== "nc")) {
+      st.className = "error"; st.textContent = FDE_NO_CUSTOMER_MSG; return;
+    }
     if (!f.contactName.value.trim() || !f.email.value.trim() || !f.need.value.trim() || !f.consent.checked) {
       st.className = "error"; st.textContent = "Please add your name, email, what you need, and consent first."; return;
     }
     const btn = $("#fde-conversation-submit"); btn.disabled = true; btn.textContent = "Sending…";
     try {
       const path = String(frontDoor.fdeConversationPath || "/api/fde-conversation.php").replace(/^\//, "");
-      const [r, d] = await post(path, { contactName: f.contactName.value, email: f.email.value, company: f.company.value, need: f.need.value, consent: f.consent.checked });
+      const [r, d] = await post(path, { customerId, kind, contactName: f.contactName.value, email: f.email.value, company: f.company.value, need: f.need.value, consent: f.consent.checked });
       if (d.error === "submissions_paused") { applyPause(true); st.className = "error"; st.textContent = d.message || PAUSE_MSG; return; }
-      if (r.ok && d.ok) { st.className = ""; st.textContent = d.message || ("Sent to FDE. Your reference is " + d.requestId + "."); e.target.reset(); return; }
+      if (r.ok && d.ok) {
+        st.className = ""; st.textContent = d.message || ("Sent to FDE. Your reference is " + d.requestId + ".");
+        e.target.reset();
+        populateCustomers(currentCustomers);
+        renderCustomerWork([]);
+        return;
+      }
       if (d.error === "fde_conversation_not_live") { setFrontDoorLive(false); st.className = "error"; st.textContent = d.message || FDE_NOT_LIVE_MSG; return; }
+      if (d.error === "not_current_customer") { st.className = "error"; st.textContent = d.message || FDE_NO_CUSTOMER_MSG; return; }
       if (d.error === "validation") { st.className = "error"; st.textContent = "Please check: " + (d.fields || []).join(", ") + "."; return; }
       st.className = "error";
       st.textContent = r.status === 429 ? "Too many submissions. Please try again later." : (d.message || "The FDE conversation front door is not live. Use the request form.");
@@ -522,9 +601,13 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
       if (d && d.ok) {
         frontDoor = { mode: d.mode, liveDestination: d.liveDestination, fdeConversationPath: d.fdeConversationPath, fdeConversationLive: d.fdeConversationLive === true };
         applyPause(d.submissionsPaused === true);
-        setFrontDoorLive(frontDoor.fdeConversationLive);
       }
-    } catch { setFrontDoorLive(false); }
+    } catch { frontDoor.fdeConversationLive = false; }
+    try {
+      const c = await (await fetch("api/fde-customers.php")).json();
+      populateCustomers(c && c.ok && Array.isArray(c.customers) ? c.customers : []);
+    } catch { populateCustomers([]); }
+    setFrontDoorLive(frontDoor.fdeConversationLive);
   })();
 
   (async () => {

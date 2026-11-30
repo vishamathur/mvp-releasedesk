@@ -90,6 +90,9 @@
           <fieldset class="step">
             <legend>Tell FDE what you need</legend>
             <div class="grid">
+              <label>Current customer<select name="customerId" id="fde-customer"><option value="">No current customers</option></select></label>
+              <label>What to start<select name="kind" id="fde-kind"><option value="">Select one</option><option value="er">Enhancement request (ER)</option><option value="nc">New application</option></select></label>
+              <div id="fde-customer-work" class="wide" hidden></div>
               <label>Your name<input name="contactName" maxlength="120" autocomplete="name" /></label>
               <label>Email<input name="email" type="email" maxlength="200" autocomplete="email" /></label>
               <label class="wide">Company or organisation (optional)<input name="company" maxlength="200" autocomplete="organization" /></label>

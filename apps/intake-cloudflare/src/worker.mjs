@@ -1969,10 +1969,133 @@ export function frontDoorPublic(cfg) {
   };
 }
 
+
+// Current-customer list for the FDE skin. Same rules as the FDE customer-conversation skill:
+// FileCustomerStore document {version:1, customers, requests}; a current customer is a non-demo row.
+// Empty, unset, or unreadable => empty list and ER/NC creation is not usable. Do not seed. Do not invent customers.
+// The Pages worker cannot read the box file path; it uses optional env CUSTOMER_STORE_JSON (the document as a string).
+export const FDE_CUSTOMER_ID_RE = /^cust_[a-z0-9][a-z0-9_-]*$/;
+export const FDE_NOT_CURRENT_CUSTOMER = "not_current_customer";
+const EMPTY_CUSTOMER_STORE = { version: 1, customers: [], requests: [] };
+
+export function isDemoOrSeedCustomer(row) {
+  if (!row || typeof row !== "object") return true;
+  if (row.demo === true) return true;
+  const md = row.metadata;
+  if (!md || typeof md !== "object") return false;
+  if (md.demo === true) return true;
+  const bits = [md.source, md.note, md.seed, md.origin];
+  for (const b of bits) {
+    const s = typeof b === "string" ? b : "";
+    if (/DEMO_PORTFOLIO/i.test(s) || /^DEMO\b/i.test(s) || /seeded from DEMO/i.test(s)) return true;
+  }
+  return false;
+}
+
+export function parseCustomerStore(json) {
+  if (json == null || json === "") return { version: 1, customers: [], requests: [] };
+  let raw = json;
+  if (typeof json === "string") {
+    const t = json.trim();
+    if (!t) return { version: 1, customers: [], requests: [] };
+    try { raw = JSON.parse(t); } catch { return { version: 1, customers: [], requests: [] }; }
+  }
+  if (!raw || raw.version !== 1 || !Array.isArray(raw.customers) || !Array.isArray(raw.requests)) {
+    return { version: 1, customers: [], requests: [] };
+  }
+  return { version: 1, customers: raw.customers, requests: raw.requests };
+}
+
+export function customerStoreFromCfg(cfg) {
+  return parseCustomerStore(cfg?.CUSTOMER_STORE_JSON);
+}
+
+export function isCurrentCustomerId(store, customerId) {
+  const id = typeof customerId === "string" ? customerId.trim() : "";
+  if (!FDE_CUSTOMER_ID_RE.test(id)) return false;
+  const row = (store?.customers ?? []).find((c) => c && c.customerId === id);
+  if (!row) return false;
+  return !isDemoOrSeedCustomer(row);
+}
+
+export function listCurrentCustomersPublic(store) {
+  const rows = (store?.customers ?? []).filter((c) => c && FDE_CUSTOMER_ID_RE.test(String(c.customerId ?? "")) && !isDemoOrSeedCustomer(c));
+  rows.sort((a, b) => String(a.customerId).localeCompare(String(b.customerId)));
+  return rows.map((c) => ({
+    customerId: c.customerId,
+    name: typeof c.name === "string" && c.name ? c.name : c.customerId,
+  }));
+}
+
+export function listCurrentCustomerRequestsPublic(store, customerId) {
+  if (!isCurrentCustomerId(store, customerId)) return [];
+  const id = customerId.trim();
+  const rows = (store?.requests ?? []).filter((r) => r && r.customerId === id);
+  rows.sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")) || String(a.id ?? "").localeCompare(String(b.id ?? "")));
+  return rows.map((r) => ({
+    id: r.id,
+    title: typeof r.title === "string" ? r.title : "",
+    summary: typeof r.summary === "string" ? r.summary : "",
+  }));
+}
+
+export function isFdeProbeBody(body) {
+  if (!body || typeof body !== "object") return false;
+  const id = typeof body.requestId === "string" ? body.requestId.trim() : "";
+  if (id.startsWith("REQ-PROBE")) return true;
+  if (typeof body.need === "string" && body.need.trimStart().startsWith("PROBE-E2E")) return true;
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  for (const m of messages) {
+    if (m && typeof m.text === "string" && m.text.startsWith("PROBE-E2E")) return true;
+  }
+  return false;
+}
+
+export function isFdeConversationShaped(body) {
+  return !!(body && typeof body === "object" && typeof body.requestId === "string" && Array.isArray(body.messages));
+}
+
 async function apiFrontDoor(c) {
   if (c.request.method !== "GET") return respond(405, { ok: false, error: "method_not_allowed" });
   const paused = submissionsPaused(c.cfg);
   return respond(200, { ok: true, submissionsPaused: paused, ...frontDoorPublic(c.cfg) }, { "Cache-Control": paused ? "no-store" : "public, max-age=60" });
+}
+
+async function apiFdeCustomers(c) {
+  if (c.request.method !== "GET") return respond(405, { ok: false, error: "method_not_allowed" });
+  const store = customerStoreFromCfg(c.cfg);
+  const customers = listCurrentCustomersPublic(store);
+  const url = new URL(c.request.url);
+  const customerId = (url.searchParams.get("customerId") ?? "").trim();
+  const body = { ok: true, customers };
+  if (customerId) {
+    body.customerId = customerId;
+    body.current = isCurrentCustomerId(store, customerId);
+    body.requests = body.current ? listCurrentCustomerRequestsPublic(store, customerId) : [];
+  }
+  return respond(200, body, { "Cache-Control": "no-store" });
+}
+
+async function deliverFdeConversation(c, payload, requestId) {
+  let r, d = {};
+  try {
+    r = await fetch(fdeConversationUrl(c.cfg) + "/v1/conversation", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + fdeConversationBearer(c.cfg) },
+      body: JSON.stringify(payload),
+    });
+    try { d = await r.json(); } catch { d = {}; }
+  } catch (e) {
+    await appLog(c, { event: "fde_conversation_failed", reason: "unreachable" });
+    return respond(502, { ok: false, error: "fde_unreachable", message: "FDE could not be reached. Please try again shortly.", rollbackPath: "/api/intake.php" });
+  }
+  const accepted = r.ok && (d?.ok === true || d?.success === true);
+  if (!accepted) {
+    await appLog(c, { event: "fde_conversation_failed", reason: "status_" + r.status });
+    return respond(502, { ok: false, error: "fde_rejected", status: r.status, message: "FDE did not accept the message. Please try again shortly.", rollbackPath: "/api/intake.php" });
+  }
+  await appLog(c, { event: "fde_conversation_delivered", requestId });
+  return respond(200, { ok: true, requestId, destination: FRONT_DOOR_FDE_CONVERSATION, message: `Sent to FDE. Your reference is ${requestId}. FDE will prepare a requirements baseline; a person approves every gate.` });
 }
 
 async function apiFdeConversation(c) {
@@ -1986,36 +2109,47 @@ async function apiFdeConversation(c) {
     await appLog(c, { event: "fde_conversation_rejected", reason: "not_live", mode: frontDoorMode(c.cfg) });
     return respond(503, { ok: false, error: FDE_CONVERSATION_NOT_LIVE, message: FDE_CONVERSATION_NOT_LIVE_MESSAGE, liveDestination: FRONT_DOOR_INTAKE_WEBHOOK });
   }
+  const probe = isFdeProbeBody(body);
+  const store = customerStoreFromCfg(c.cfg);
+  if (isFdeConversationShaped(body)) {
+    const requestId = String(body.requestId).trim();
+    if (!/^REQ-[A-Za-z0-9-]+$/.test(requestId)) return respond(400, { ok: false, error: "validation", fields: ["requestId"] });
+    if (!probe) {
+      const customerId = typeof body.customerId === "string" ? body.customerId.trim() : "";
+      if (!isCurrentCustomerId(store, customerId)) {
+        await appLog(c, { event: "fde_conversation_rejected", reason: FDE_NOT_CURRENT_CUSTOMER, requestId });
+        return respond(403, { ok: false, error: FDE_NOT_CURRENT_CUSTOMER, message: "Only a current customer can start an enhancement or a new application." });
+      }
+      if (body.kind != null && body.kind !== "" && body.kind !== "er" && body.kind !== "nc") {
+        return respond(400, { ok: false, error: "validation", fields: ["kind"] });
+      }
+    }
+    return deliverFdeConversation(c, body, requestId);
+  }
   const str = (k, max) => (typeof body?.[k] === "string" ? body[k].trim().slice(0, max) : "");
   const contactName = str("contactName", 120), email = str("email", 200), company = str("company", 200), need = str("need", 4000);
+  const customerId = str("customerId", 80), kind = str("kind", 8);
   const fields = [];
   if (!contactName) fields.push("contactName");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fields.push("email");
   if (need.length < 10) fields.push("need");
   if (body?.consent !== true) fields.push("consent");
   if (fields.length) return respond(400, { ok: false, error: "validation", fields });
+  if (!probe) {
+    if (!isCurrentCustomerId(store, customerId)) {
+      await appLog(c, { event: "fde_conversation_rejected", reason: FDE_NOT_CURRENT_CUSTOMER });
+      return respond(403, { ok: false, error: FDE_NOT_CURRENT_CUSTOMER, message: "Only a current customer can start an enhancement or a new application." });
+    }
+    if (kind !== "er" && kind !== "nc") return respond(400, { ok: false, error: "validation", fields: ["kind"] });
+  }
   const rand = new Uint8Array(6); crypto.getRandomValues(rand);
-  const requestId = "REQ-FDE-" + new Date().toISOString().slice(0, 10).replace(/-/g, "") + "-" + [...rand].map((b) => b.toString(16).padStart(2, "0")).join("");
-  const text = [`Customer: ${contactName}`, `Email: ${email}`, company ? `Company: ${company}` : "", "", need].filter((l, i) => l !== "" || i === 3).join("\n");
+  const requestId = (probe ? "REQ-PROBE-FDE-" : "REQ-FDE-") + new Date().toISOString().slice(0, 10).replace(/-/g, "") + "-" + [...rand].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const text = (probe && need.trimStart().startsWith("PROBE-E2E"))
+    ? need
+    : [`Customer: ${contactName}`, `Email: ${email}`, company ? `Company: ${company}` : "", "", need].filter((l, i) => l !== "" || i === 3).join("\n");
   const payload = { requestId, messages: [{ role: "customer", text, at: new Date().toISOString() }] };
-  let r, d = {};
-  try {
-    r = await fetch(fdeConversationUrl(c.cfg) + "/v1/conversation", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: "Bearer " + fdeConversationBearer(c.cfg) },
-      body: JSON.stringify(payload),
-    });
-    try { d = await r.json(); } catch { d = {}; }
-  } catch (e) {
-    await appLog(c, { event: "fde_conversation_failed", reason: "unreachable" });
-    return respond(502, { ok: false, error: "fde_unreachable", message: "FDE could not be reached. Please try again shortly.", rollbackPath: "/api/intake.php" });
-  }
-  if (!r.ok || d?.ok !== true) {
-    await appLog(c, { event: "fde_conversation_failed", reason: "status_" + r.status });
-    return respond(502, { ok: false, error: "fde_rejected", status: r.status, message: "FDE did not accept the message. Please try again shortly.", rollbackPath: "/api/intake.php" });
-  }
-  await appLog(c, { event: "fde_conversation_delivered", requestId });
-  return respond(200, { ok: true, requestId, destination: FRONT_DOOR_FDE_CONVERSATION, message: `Sent to FDE. Your reference is ${requestId}. FDE will prepare a requirements baseline; a person approves every gate.` });
+  if (!probe) { payload.customerId = customerId; payload.kind = kind; }
+  return deliverFdeConversation(c, payload, requestId);
 }
 
 // ---------------------------------------------------------------- router (bootstrap.php + .htaccess)
@@ -2031,7 +2165,8 @@ export const ROUTES = {
   "/api/repo-check.php": apiRepoCheck, // Cloudflare build only: live repository check for enhancement requests
   "/api/envelope.php": apiEnvelope, // Cloudflare build only: Lead fetches the full envelope named in a webhook notice
   "/api/front-door.php": apiFrontDoor, // Cloudflare build only: public front-door mode; default remains Intake webhook
-  "/api/fde-conversation.php": apiFdeConversation, // Cloudflare build only: not-yet-live FDE entry; always fail-closed here
+  "/api/fde-customers.php": apiFdeCustomers, // Cloudflare build only: current-customer list for the FDE skin; empty when the store is empty
+  "/api/fde-conversation.php": apiFdeConversation, // Cloudflare build only: FDE entry; non-probe posts require a current customerId
 };
 
 /** Non-secret settings come from wrangler.toml [vars]; secrets from `wrangler pages secret put`. */
@@ -2068,6 +2203,9 @@ export function appConfig(env) {
     FDE_CONVERSATION_PATH: v("FDE_CONVERSATION_PATH", FDE_CONVERSATION_PATH_DEFAULT),
     FDE_CONVERSATION_URL: v("FDE_CONVERSATION_URL", ""), // public https base of the FDE conversation endpoint (not Lead)
     INTAKE_WEBHOOK_KEY: v("INTAKE_WEBHOOK_KEY", ""), // optional; falls back to LEAD_WEBHOOK_KEY as the FDE bearer
+    // Optional FileCustomerStore document as a JSON string. Unset or invalid => empty current-customer list.
+    // Not a webhook secret. Do not put ROUTINE_WEBHOOK_* or other keys here. Not set in wrangler.toml by this change.
+    CUSTOMER_STORE_JSON: v("CUSTOMER_STORE_JSON", ""),
   };
 }
 
@@ -2082,7 +2220,7 @@ export async function appRun(handler, request, env, ctx) {
     try { await appLog(c, { event: "unhandled", handler: handler.name, reason: String(e?.message ?? e).slice(0, 160) }); } catch { /* the 500 below is the real error */ }
     res = respond(500, { ok: false, error: "server_error", message: "Something went wrong. Please try again later." });
   }
-  if (handler !== apiCatalogue && handler !== apiFrontDoor && ctx && typeof ctx.waitUntil === "function") {
+  if (handler !== apiCatalogue && handler !== apiFrontDoor && handler !== apiFdeCustomers && ctx && typeof ctx.waitUntil === "function") {
     // Pause stops delivery of new and queued cards. Retention, including the 24 h daily chat bucket, still runs.
     if (!submissionsPaused(c.cfg)) ctx.waitUntil(drainOutbox({ ...c, now: nowSec() }).catch(() => {}));
     ctx.waitUntil(intakeCleanup({ ...c, now: nowSec() }).catch(() => {}));

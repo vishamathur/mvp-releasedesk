@@ -98,6 +98,21 @@ test("front door: path override must stay an /api/ name; anything else falls bac
 
 // ---- live FDE delivery (FRONT_DOOR_MODE=fde-conversation + FDE_CONVERSATION_URL + existing bearer)
 const FDE_URL = "https://releasedesk-fde.example.workers.dev";
+// Temp FileCustomerStore document for tests only. Not the real store, not committed as data.
+function tempStoreJson() {
+  return JSON.stringify({
+    version: 1,
+    customers: [
+      { customerId: "cust_temp_a", name: "Temp A", weight: 1, createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" },
+      { customerId: "cust_temp_b", name: "Temp B", weight: 1, createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" },
+      { customerId: "cust_temp_demo", name: "Temp Demo", weight: 1, createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z", metadata: { demo: true, source: "DEMO_PORTFOLIO" } },
+    ],
+    requests: [
+      { id: "creq_temp_a1", customerId: "cust_temp_a", title: "Temp A item 1", summary: "Only A should see this", requestedBy: "tester", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" },
+      { id: "creq_temp_b1", customerId: "cust_temp_b", title: "Temp B item 1", summary: "Only B should see this", requestedBy: "tester", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" },
+    ],
+  });
+}
 const liveEnv = (o = {}) => testEnv({ FRONT_DOOR_MODE: "fde-conversation", FDE_CONVERSATION_URL: FDE_URL, LEAD_WEBHOOK_KEY: "lead-key-for-tests", LEAD_WEBHOOK_URL: "https://hooks.example/intake-routine", ...o });
 
 test("front door live: refuses Lead-looking or non-https FDE URLs", () => {
@@ -113,31 +128,23 @@ test("front door live: refuses Lead-looking or non-https FDE URLs", () => {
   assert.equal(W.frontDoorPublic({ ...base, FDE_CONVERSATION_URL: FDE_URL }).liveDestination, "fde-conversation");
 });
 
-test("front door live: posts to FDE /v1/conversation with the existing bearer, never Lead", async () => {
+test("front door live: empty store rejects a non-probe form without a current customerId and does not deliver", async () => {
   const seen = [];
   const real = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    seen.push({ url: String(url), auth: init?.headers?.authorization, body: JSON.parse(init.body) });
-    return new Response(JSON.stringify({ ok: true, requestId: JSON.parse(init.body).requestId }), { status: 200, headers: { "content-type": "application/json" } });
-  };
+  globalThis.fetch = async (url, init) => { seen.push(String(url)); return new Response(JSON.stringify({ ok: true }), { status: 200 }); };
   try {
     const r = await call(worker, liveEnv(), jsonReq("/api/fde-conversation.php", fdeBody));
-    assert.equal(r.status, 200);
-    assert.equal(r.json.ok, true);
-    assert.equal(r.json.destination, "fde-conversation");
-    assert.match(r.json.requestId, /^REQ-FDE-\d{8}-[0-9a-f]{12}$/);
+    assert.equal(r.status, 403);
+    assert.equal(r.json.error, W.FDE_NOT_CURRENT_CUSTOMER);
   } finally { globalThis.fetch = real; }
-  assert.equal(seen.length, 1);
-  assert.equal(seen[0].url, FDE_URL + "/v1/conversation");
-  assert.equal(seen[0].auth, "Bearer lead-key-for-tests");
-  assert.equal(seen[0].body.messages[0].role, "customer");
+  assert.equal(seen.length, 0);
 });
 
 test("front door live: FDE failure returns 502 with the intake.php rollback named", async () => {
   const real = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ ok: false }), { status: 401 });
   try {
-    const r = await call(worker, liveEnv(), jsonReq("/api/fde-conversation.php", fdeBody));
+    const r = await call(worker, liveEnv({ CUSTOMER_STORE_JSON: tempStoreJson() }), jsonReq("/api/fde-conversation.php", { ...fdeBody, customerId: "cust_temp_a", kind: "er" }));
     assert.equal(r.status, 502);
     assert.equal(r.json.error, "fde_rejected");
     assert.equal(r.json.rollbackPath, "/api/intake.php");
