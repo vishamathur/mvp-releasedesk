@@ -16,3 +16,7 @@ FDE_ROUTINE_WEBHOOK_URL = "https://api2.cursor.sh/automations/webhook/a840d092-1
 [[kv_namespaces]]
 binding = "CUSTOMERS_KV"
 id = "e220696c68614c7f86a9a9f80dc8e076"
+
+# Used on next deploy. Not applied by this PR alone.
+[ai]
+binding = "AI"

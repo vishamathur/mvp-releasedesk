@@ -2057,8 +2057,30 @@ async function apiFdeCustomers(c) {
     body.customerId = customerId;
     body.current = currentIds.has(customerId);
     body.requests = body.current ? listCurrentCustomerRequestsPublic(store, customerId) : [];
+    if (body.current) {
+      const advisory = await loadCustomerAdvisory(c.cfg, customerId);
+      if (advisory) body.advisory = advisory;
+    }
   }
   return respond(200, body, { "Cache-Control": "no-store" });
+}
+
+async function loadCustomerAdvisory(cfg, customerId) {
+  const base = fdeConversationUrl(cfg);
+  const bearer = fdeConversationBearer(cfg);
+  if (!base || !bearer) return null;
+  try {
+    const r = await fetch(base + "/v1/customer-advisory?customerId=" + encodeURIComponent(customerId), {
+      headers: { accept: "application/json", authorization: "Bearer " + bearer },
+    });
+    if (!r.ok) return null;
+    const d = await r.json();
+    const text = d?.advisory?.text;
+    if (typeof text !== "string" || !text.trim()) return null;
+    return { text: text.trim().slice(0, 4000), at: typeof d.advisory.at === "string" ? d.advisory.at : null };
+  } catch {
+    return null;
+  }
 }
 
 async function deliverFdeConversation(c, payload, requestId) {
@@ -2079,11 +2101,57 @@ async function deliverFdeConversation(c, payload, requestId) {
     await appLog(c, { event: "fde_conversation_failed", reason: "status_" + r.status });
     return respond(502, { ok: false, error: "fde_rejected", status: r.status, message: "FDE did not accept the message. Please try again shortly." });
   }
-  await appLog(c, { event: "fde_conversation_delivered", requestId });
-  return respond(200, { ok: true, requestId, destination: FRONT_DOOR_FDE_CONVERSATION, message: `Sent to FDE. Your reference is ${requestId}. FDE will prepare a requirements baseline; a person approves every gate.` });
+  await appLog(c, { event: "fde_conversation_delivered", requestId, pending: d.pending === true });
+  const out = {
+    ok: true, requestId, destination: FRONT_DOOR_FDE_CONVERSATION,
+    pending: d.pending === true,
+    turns: Array.isArray(d.turns) ? d.turns.slice(0, 50) : [],
+    cursor: typeof d.cursor === "number" ? d.cursor : 0,
+    message: d.pending
+      ? `Sent to FDE. Your reference is ${requestId}. FDE is writing a reply.`
+      : `Sent to FDE. Your reference is ${requestId}. FDE will prepare a requirements baseline; a person approves every gate.`,
+  };
+  if (typeof d.token === "string" && d.token) out.token = d.token;
+  return respond(200, out);
+}
+
+async function apiFdeConversationPoll(c) {
+  const [ok, retry] = await appRateLimit(c, "fde-conversation-poll", 30, 60);
+  if (!ok) return respond(429, { ok: false, error: "rate_limited" }, { "Retry-After": String(retry) });
+  if (!fdeConversationLive(c.cfg)) {
+    return respond(503, { ok: false, error: FDE_CONVERSATION_NOT_LIVE, message: FDE_CONVERSATION_NOT_LIVE_MESSAGE });
+  }
+  const url = new URL(c.request.url);
+  const requestId = (url.searchParams.get("requestId") ?? "").trim();
+  const token = (url.searchParams.get("token") ?? "").trim();
+  const since = (url.searchParams.get("since") ?? "0").trim();
+  if (!/^REQ-[A-Za-z0-9-]+$/.test(requestId) || token.length < 32) {
+    return respond(400, { ok: false, error: "validation", fields: ["requestId", "token"] });
+  }
+  let r, d = {};
+  try {
+    const dest = fdeConversationUrl(c.cfg) + "/v1/conversation-reply?requestId=" + encodeURIComponent(requestId) + "&token=" + encodeURIComponent(token) + "&since=" + encodeURIComponent(since);
+    r = await fetch(dest, { headers: { accept: "application/json", authorization: "Bearer " + fdeConversationBearer(c.cfg) } });
+    try { d = await r.json(); } catch { d = {}; }
+  } catch {
+    return respond(502, { ok: false, error: "fde_unreachable" });
+  }
+  if (r.status === 403) return respond(403, { ok: false, error: "invalid_token" });
+  if (r.status === 404) return respond(404, { ok: false, error: "unknown_request" });
+  if (!r.ok || d.ok !== true) return respond(502, { ok: false, error: "fde_rejected", status: r.status });
+  return respond(200, {
+    ok: true, requestId,
+    turns: Array.isArray(d.turns) ? d.turns.slice(0, 50) : [],
+    cursor: typeof d.cursor === "number" ? d.cursor : 0,
+    pending: d.pending === true,
+    clarifyTurns: d.clarifyTurns ?? 0,
+    clarifyCap: d.clarifyCap ?? 3,
+  }, { "Cache-Control": "no-store" });
 }
 
 async function apiFdeConversation(c) {
+  if (c.request.method === "GET") return apiFdeConversationPoll(c);
+  if (c.request.method !== "POST") return respond(405, { ok: false, error: "method_not_allowed" });
   if (submissionsPaused(c.cfg)) return submissionsPausedResponse();
   const [body, err] = await appReadJson(c);
   if (err) return respond(...err);
@@ -2128,12 +2196,16 @@ async function apiFdeConversation(c) {
     if (kind !== "er" && kind !== "nc") return respond(400, { ok: false, error: "validation", fields: ["kind"] });
   }
   const rand = new Uint8Array(6); crypto.getRandomValues(rand);
-  const requestId = (probe ? "REQ-PROBE-FDE-" : "REQ-FDE-") + new Date().toISOString().slice(0, 10).replace(/-/g, "") + "-" + [...rand].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const existingId = str("requestId", 80);
+  const token = str("token", 128);
+  const reuse = !probe && /^REQ-[A-Za-z0-9-]+$/.test(existingId) && token.length >= 32;
+  const requestId = reuse ? existingId : ((probe ? "REQ-PROBE-FDE-" : "REQ-FDE-") + new Date().toISOString().slice(0, 10).replace(/-/g, "") + "-" + [...rand].map((b) => b.toString(16).padStart(2, "0")).join(""));
   const text = (probe && need.trimStart().startsWith("PROBE-E2E"))
     ? need
     : [`Customer: ${contactName}`, `Email: ${email}`, company ? `Company: ${company}` : "", "", need].filter((l, i) => l !== "" || i === 3).join("\n");
   const payload = { requestId, messages: [{ role: "customer", text, at: new Date().toISOString() }] };
   if (!probe) { payload.customerId = customerId; payload.kind = kind; }
+  if (reuse) payload.token = token;
   return deliverFdeConversation(c, payload, requestId);
 }
 

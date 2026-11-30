@@ -38,7 +38,9 @@
     "fde:requirements": "tsx scripts/fde-requirements.ts",
     "customers:activate": "tsx scripts/customers-activate.ts",
     "test:customers-activate": "node --import tsx --test scripts/customers-activate.test.ts",
-    "knowledge:search": "bash scripts/with-collections.sh tsx scripts/knowledge-search.ts"
+    "knowledge:search": "bash scripts/with-collections.sh tsx scripts/knowledge-search.ts",
+    "catalog:decide": "node scripts/catalogue-decide.mjs",
+    "test:catalogue-decide": "node --test scripts/catalogue-decide.test.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -188,7 +188,7 @@ test("front end disable rule: empty current list means ER/NC create is not usabl
   const js = readFileSync(new URL("../../intake/public/app.js", import.meta.url), "utf8");
   assert.match(js, /no current customers/i);
   assert.match(js, /Start an ER or application \(no current customers\)/);
-  assert.ok(js.includes('post(path, { customerId, kind,'));
+  assert.ok(js.includes('post(path, payload)') && js.includes('customerId, kind,'));
   assert.ok(!js.includes("Submit to Release Desk Lead"));
   assert.ok(js.includes("Use New customer to request to be listed"));
 });

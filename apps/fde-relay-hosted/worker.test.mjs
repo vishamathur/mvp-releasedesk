@@ -6,6 +6,7 @@ const env = {
   LEAD_WEBHOOK_KEY: "site-bearer-for-tests",
   FDE_ROUTINE_WEBHOOK_URL: "https://api2.cursor.sh/automations/webhook/example",
   FDE_ROUTINE_WEBHOOK_SECRET: "routine-secret-for-tests",
+  FDE_REPLY_WAIT_MS: "0",
 };
 
 test("hosted relay (not deployed): health is unauthenticated", async () => {
