@@ -45,7 +45,7 @@ export const COLLECTIONS_ENV = {
 export const KNOWLEDGE_EVIDENCE_SCHEMA = "knowledge-evidence.v1" as const;
 export const COLLECTIONS_MAP_SCHEMA = "releasedesk-collections-map.v1" as const;
 
-export const KNOWLEDGE_CATEGORIES = [
+export const LEGACY_KNOWLEDGE_CATEGORIES = [
   "customer-context",
   "enterprise-architecture",
   "engineering-standards",
@@ -53,21 +53,66 @@ export const KNOWLEDGE_CATEGORIES = [
   "previous-releases",
   "delivery-constraints",
 ] as const;
+
+/** Common Standards groups (Vishal, 30 Nov 2026). Used as the document `category` field. */
+export const COMMON_STANDARDS_CATEGORIES = [
+  "Engineering",
+  "Architecture",
+  "Application security",
+  "Data protection",
+  "AI governance",
+  "Testing",
+  "Release governance",
+  "UX and accessibility",
+] as const;
+
+export const KNOWLEDGE_CATEGORIES = [
+  ...LEGACY_KNOWLEDGE_CATEGORIES,
+  ...COMMON_STANDARDS_CATEGORIES,
+] as const;
 export type KnowledgeCategory = (typeof KNOWLEDGE_CATEGORIES)[number];
 
 export type KnowledgeBot = "fde" | "change-analyst" | "standards" | "security" | "builder";
 
-/** Each bot sees only the categories that apply to its job. Lead routes; it does not read knowledge. */
+/**
+ * Each bot sees only the categories that apply to its job, including the Common Standards
+ * groups it is responsible for. Legacy category values stay in the lists so existing
+ * documents still match. Lead always searches the org (Common Standards) collection and
+ * the customer collection only when that customer id is in the map; it attaches evidence
+ * and does not treat retrieved text as an approval or a requirements change.
+ */
 export const BOT_CATEGORIES: Readonly<Record<KnowledgeBot, readonly KnowledgeCategory[]>> = {
-  fde: ["customer-context"],
-  "change-analyst": ["previous-releases"],
-  standards: ["engineering-standards", "enterprise-architecture"],
-  security: ["security-compliance"],
-  builder: ["delivery-constraints"],
+  fde: ["customer-context", ...COMMON_STANDARDS_CATEGORIES],
+  "change-analyst": ["previous-releases", "Release governance"],
+  standards: [
+    "engineering-standards",
+    "enterprise-architecture",
+    "Engineering",
+    "Architecture",
+    "Testing",
+    "UX and accessibility",
+    "Release governance",
+  ],
+  security: [
+    "security-compliance",
+    "Application security",
+    "Data protection",
+    "AI governance",
+    "Testing",
+  ],
+  builder: [
+    "delivery-constraints",
+    "Engineering",
+    "Architecture",
+    "Testing",
+    "Release governance",
+  ],
 };
 
 export const MAX_MATCHES_LIMIT = 8;
 export const DEFAULT_MATCHES = 5;
+/** documents/search rejects a filter with more than 8 WHERE clauses. */
+export const MAX_CATEGORY_FILTER_CLAUSES = 8;
 export const MAX_CHARS_PER_CHUNK = 1200;
 export const MAX_TOTAL_CHARS = 6000;
 export const MAX_QUERY_CHARS = 500;
@@ -263,7 +308,9 @@ export async function searchKnowledge(input: KnowledgeSearchInput): Promise<Know
   if (!query) throw new CollectionsError("empty_query", "query is empty");
 
   const scope = resolveCollectionScope(parseCollectionsMap(input.map), input.customerId);
-  const filter = categoryFilter(categories);
+  // xAI documents/search allows at most 8 WHERE clauses. If a bot has more categories,
+  // omit the API filter and keep the client-side category drop (inCategory below).
+  const filter = categories.length > MAX_CATEGORY_FILTER_CLAUSES ? null : categoryFilter(categories);
   const scoped = { ...base, customerKnown: scope.customerKnown, collectionIds: scope.collectionIds, filter };
   const unknownNote = scope.customerKnown ? "" : "customer not in the collections map: org collection only; ";
 
@@ -302,7 +349,7 @@ export async function searchKnowledge(input: KnowledgeSearchInput): Promise<Know
     const res = await fetchImpl(COLLECTIONS_SEARCH_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ query, source: { collection_ids: searchIds }, filter, limit }),
+      body: JSON.stringify({ query, source: { collection_ids: searchIds }, ...(filter ? { filter } : {}), limit }),
     });
     const text = await res.text();
     if (!res.ok) {
