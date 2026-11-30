@@ -241,3 +241,10 @@ form{display:grid;gap:16px}
 
 /* FDE front door live: hide the older request-form page. /api/intake.php stays as rollback. */
 body.fde-live .legacy-intake { display: none !important; }
+
+.fde-chat{display:grid;gap:10px;max-width:70ch}
+.fde-chat-thread{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.fde-chat-thread li{padding:10px 14px;border-radius:12px;max-width:42ch;white-space:pre-wrap;overflow-wrap:anywhere}
+.fde-chat-thread li.fde{background:var(--accent-soft);color:var(--accent);justify-self:start}
+.fde-chat-thread li.customer{background:var(--brand);color:var(--surface);justify-self:end}
+.fde-typing{margin:0;color:var(--muted);font-style:italic}

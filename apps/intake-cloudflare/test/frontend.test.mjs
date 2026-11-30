@@ -101,3 +101,17 @@ test("front end: intended FDE front door is present and not claimed live", () =>
   assert.ok(html.includes('name="legalName"') && !html.includes('name="keyPerson"'));
   assert.ok(html.includes('name="keyName"') && html.includes('name="financeEmail"') && html.includes('name="signupConsent"'));
 });
+
+test("front end: FDE chat thread, typing indicator, poll and textContent-only turns", () => {
+  assert.ok(html.includes('id="fde-chat"') && html.includes('id="fde-chat-thread"') && html.includes('id="fde-typing"'));
+  assert.ok(html.includes("FDE is typing"));
+  assert.ok(js.includes("startPoll") && js.includes("api/fde-conversation.php?requestId="));
+  assert.ok(js.includes("&token=") && js.includes("&since="));
+  assert.ok(js.includes("FDE is typing") || html.includes("FDE is typing"));
+  assert.ok(js.includes('appendTurn("fde"') || js.includes("appendTurn(t.role"));
+  assert.ok(js.includes("el(\"li\", text") || js.includes("el('li', text") || js.includes('el("li", text, role'));
+  assert.ok(!js.includes("innerHTML"), "turns must not use innerHTML");
+  assert.ok(css.includes(".fde-chat-thread") && css.includes(".fde-typing"));
+  assert.ok(js.includes("d.advisory") || js.includes("showAdvisory"));
+  assert.ok(js.includes("at most three") || js.includes("At most three"));
+});

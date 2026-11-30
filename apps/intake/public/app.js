@@ -603,9 +603,9 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
         if (hintEl) hintEl.textContent = "You will only see your own items. FDE turns your message into a hashed requirements baseline. A person approves every gate.";
       } else {
         btn.disabled = false;
-        btn.textContent = "Send to FDE";
+        btn.textContent = "Send";
         if (note) note.textContent = "Live: your message goes to FDE's conversation endpoint.";
-        if (hintEl) hintEl.textContent = "FDE turns your message into a hashed requirements baseline. A person approves every gate.";
+        if (hintEl) hintEl.textContent = "Chat with FDE here. At most three clarifying questions, then FDE freezes the requirements once and Lead opens the request. A person approves every gate.";
       }
     } else {
       btn.disabled = true;
@@ -617,7 +617,80 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
       if (hintEl) hintEl.textContent = "This form is wired only to " + frontDoor.fdeConversationPath + ", which is not live and is not the site's destination. It will not send a request until that endpoint exists, is reviewed, and the front-door switch is changed from intake-webhook.";
     }
   };
-  if (fdeCustomerSelect) fdeCustomerSelect.addEventListener("change", async () => { await loadCustomerWork(); setFrontDoorLive(frontDoor.fdeConversationLive); });
+  const fdeThread = $("#fde-chat-thread");
+  const fdeChat = $("#fde-chat");
+  const fdeTyping = $("#fde-typing");
+  const chatKey = (id) => "rd-fde-chat:" + id;
+  const loadChatSession = (id) => {
+    try { return JSON.parse(sessionStorage.getItem(chatKey(id)) || "null"); } catch { return null; }
+  };
+  const saveChatSession = (id, rec) => {
+    try { sessionStorage.setItem(chatKey(id), JSON.stringify(rec)); } catch { /* ignore */ }
+  };
+  const appendTurn = (role, text) => {
+    if (!fdeThread || !text) return;
+    if (fdeChat) fdeChat.hidden = false;
+    const li = el("li", text, role === "fde" ? "fde" : "customer");
+    fdeThread.appendChild(li);
+    li.scrollIntoView({ block: "nearest" });
+  };
+  const resetThread = () => { if (fdeThread) fdeThread.replaceChildren(); if (fdeTyping) fdeTyping.hidden = true; };
+  const setTyping = (on) => { if (fdeTyping) fdeTyping.hidden = !on; };
+  const showTurns = (turns, fromId) => {
+    const seen = fromId || 0;
+    let max = seen;
+    for (const t of Array.isArray(turns) ? turns : []) {
+      if (!t || t.id <= seen) continue;
+      appendTurn(t.role, t.text);
+      if (t.id > max) max = t.id;
+    }
+    return max;
+  };
+  const pollPath = (sess) => "api/fde-conversation.php?requestId=" + encodeURIComponent(sess.requestId) + "&token=" + encodeURIComponent(sess.token) + "&since=" + encodeURIComponent(sess.cursor || 0);
+  let pollTimer = 0;
+  const stopPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; } };
+  const startPoll = (customerId, sess) => {
+    stopPoll();
+    setTyping(true);
+    let ticks = 0;
+    pollTimer = setInterval(async () => {
+      ticks += 1;
+      if (ticks > 45) { stopPoll(); setTyping(false); return; }
+      try {
+        const d = await (await fetch(pollPath(sess))).json();
+        if (!d || d.ok !== true) return;
+        sess.cursor = showTurns(d.turns, sess.cursor);
+        saveChatSession(customerId, sess);
+        if ((d.turns || []).some((t) => t.role === "fde")) { stopPoll(); setTyping(false); }
+      } catch { /* next tick */ }
+    }, 2000);
+  };
+  const showAdvisory = (advisory) => {
+    if (advisory && advisory.text) {
+      if (fdeChat) fdeChat.hidden = false;
+      if (fdeThread && !fdeThread.children.length) appendTurn("fde", advisory.text);
+    }
+  };
+
+  if (fdeCustomerSelect) fdeCustomerSelect.addEventListener("change", async () => {
+    stopPoll();
+    resetThread();
+    if (fdeChat) fdeChat.hidden = true;
+    await loadCustomerWork();
+    const id = fdeCustomerSelect.value;
+    if (id && selectedIsCurrent()) {
+      try {
+        const d = await (await fetch("api/fde-customers.php?customerId=" + encodeURIComponent(id))).json();
+        if (d && d.current === true) {
+          renderCustomerWork(Array.isArray(d.requests) ? d.requests : []);
+          showAdvisory(d.advisory);
+        }
+      } catch { /* keep work from loadCustomerWork */ }
+      const sess = loadChatSession(id);
+      if (sess && sess.requestId && sess.token) startPoll(id, sess);
+    }
+    setFrontDoorLive(frontDoor.fdeConversationLive);
+  });
   if (fdeKindSelect) fdeKindSelect.addEventListener("change", () => setFrontDoorLive(frontDoor.fdeConversationLive));
   const fdeSignupOpen = $("#fde-signup-open");
   if (fdeSignupOpen) fdeSignupOpen.addEventListener("click", () => { setFdeSignupMode(true); setFrontDoorLive(frontDoor.fdeConversationLive); });
@@ -665,16 +738,24 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
     if (!f.contactName.value.trim() || !f.email.value.trim() || !f.need.value.trim() || !f.consent.checked) {
       st.className = "error"; st.textContent = "Please add your name, email, what you need, and consent first."; return;
     }
+    const need = f.need.value;
     const btn = $("#fde-conversation-submit"); btn.disabled = true; btn.textContent = "Sending…";
     try {
       const path = String(frontDoor.fdeConversationPath || "/api/fde-conversation.php").replace(/^\//, "");
-      const [r, d] = await post(path, { customerId, kind, contactName: f.contactName.value, email: f.email.value, company: f.company.value, need: f.need.value, consent: f.consent.checked });
+      const sess = loadChatSession(customerId) || {};
+      const payload = { customerId, kind, contactName: f.contactName.value, email: f.email.value, company: f.company.value, need, consent: f.consent.checked };
+      if (sess.requestId && sess.token) { payload.requestId = sess.requestId; payload.token = sess.token; }
+      const [r, d] = await post(path, payload);
       if (d.error === "submissions_paused") { applyPause(true); st.className = "error"; st.textContent = d.message || PAUSE_MSG; return; }
       if (r.ok && d.ok) {
+        appendTurn("customer", need);
+        f.need.value = "";
+        const next = { requestId: d.requestId, token: d.token || sess.token, cursor: d.cursor || sess.cursor || 0 };
+        next.cursor = showTurns(d.turns, next.cursor);
+        saveChatSession(customerId, next);
         st.className = ""; st.textContent = d.message || ("Sent to FDE. Your reference is " + d.requestId + ".");
-        e.target.reset();
-        populateCustomers(currentCustomers);
-        renderCustomerWork([]);
+        if (d.pending || !(d.turns || []).some((t) => t.role === "fde")) startPoll(customerId, next);
+        else setTyping(false);
         return;
       }
       if (d.error === "fde_conversation_not_live") { setFrontDoorLive(false); st.className = "error"; st.textContent = d.message || FDE_NOT_LIVE_MSG; return; }

@@ -97,10 +97,14 @@
               </div>
               <label>What to start<select name="kind" id="fde-kind"><option value="">Select one</option><option value="er">Enhancement request (ER)</option><option value="nc">New application</option></select></label>
               <div id="fde-customer-work" class="wide" hidden></div>
+              <div id="fde-chat" class="wide fde-chat" hidden>
+                <ol id="fde-chat-thread" class="fde-chat-thread" aria-live="polite"></ol>
+                <p id="fde-typing" class="fde-typing" hidden>FDE is typing…</p>
+              </div>
               <label>Your name<input name="contactName" maxlength="120" autocomplete="name" /></label>
               <label>Email<input name="email" type="email" maxlength="200" autocomplete="email" /></label>
               <label class="wide">Company or organisation (optional)<input name="company" maxlength="200" autocomplete="organization" /></label>
-              <label class="wide">What you need<textarea name="need" rows="5" maxlength="4000" placeholder="Describe the change or the new application in your own words."></textarea></label>
+              <label class="wide">Message<textarea name="need" id="fde-need" rows="4" maxlength="4000" placeholder="Describe what you need, or answer FDE here."></textarea></label>
             </div>
             <label class="consent"><input type="checkbox" name="consent" />
               <span>I agree that these details will be stored and processed, including by an AI model, so FDE can prepare a requirements baseline. I won't include passwords or confidential data.</span></label>
