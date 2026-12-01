@@ -248,3 +248,7 @@ body.fde-live .legacy-intake { display: none !important; }
 .fde-chat-thread li.fde{background:var(--accent-soft);color:var(--accent);justify-self:start}
 .fde-chat-thread li.customer{background:var(--brand);color:var(--surface);justify-self:end}
 .fde-typing{margin:0;color:var(--muted);font-style:italic}
+
+#fde-conversation-form.in-chat .fde-intake-only{display:none}
+.fde-chat .chat-input{align-items:end}
+.fde-chat .chat-input textarea{flex:1;min-height:2.6em;resize:vertical}
