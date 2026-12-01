@@ -24,7 +24,7 @@ Two-week sprint. Planning is every other Monday at 09:00 America/New_York. The r
 | Test gate | Lead | Builder, Security | | Before the release window | Test report |
 | Release gate | Builder | Security, Standards | Release manager | Thursday week 2, 15:00 America/New_York | Release note, go/no-go |
 
-Finance approval is required on every enhancement, including work inside the sprint envelope. Change Analyst raises that gate. Security is mandatory and raises the security gate. One human signature of kind `red_team` or `security` opens the iteration gate. Builder raises the release gate. Bots do not sign for the human, and they do not auto-approve.
+After the FDE baseline is frozen, Lead may consult Standards and Security on that baseline in the same turn as the estimation stage-handoff; those consults are not the finance or security human gates, and they do not change stage order. Finance approval is required on every enhancement, including work inside the sprint envelope. Change Analyst raises that gate. Security is mandatory and raises the security gate. One human signature of kind `red_team` or `security` opens the iteration gate. Builder raises the release gate. Bots do not sign for the human, and they do not auto-approve.
 
 ## Human gates
 

@@ -55,7 +55,7 @@ flowchart TD
 
 ## Stage owners
 
-The owner bot drives the stage and, on a human gate, asks Vishal in its own chat. Consulting bots are asked with a `consult` message. Lead is the only writer of `pid.state`. Empty human-approver cells have no human gate.
+The owner bot drives the stage and, on a human gate, asks Vishal in its own chat. Consulting bots are asked with a `consult` message. Consulting work may run concurrently when it does not depend on a later artifact: after a frozen FDE baseline, Lead may consult Standards and Security in the same turn as the estimation stage-handoff. Stage order and human gates are unchanged. Finance-approval still follows a usable estimate; security-compliance-approval remains its own stage with a typed human decision. A Lead baseline consult is not that gate. Lead is the only writer of `pid.state`. Empty human-approver cells have no human gate.
 
 | Stage | PID | Owner bot | Consulting bots | Human approver |
 | --- | --- | --- | --- | --- |
