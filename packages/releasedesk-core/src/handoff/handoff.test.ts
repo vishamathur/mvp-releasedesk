@@ -618,4 +618,54 @@ describe("Intake is not a handoff actor", () => {
     );
     expect(missing.ok).toBe(true);
   });
+
+  it("accepts Lead consults to standards and security at intake or estimation, and still requires stage-handoff to the owner", () => {
+    const req = {
+      requirementsRef: "memory:pid.requirements.REQ-2026-0001.r1",
+      requirementsSha256: "ab".repeat(32),
+      requirementsRevision: 1,
+      scopeSha256: "cd".repeat(32),
+    };
+    const base = {
+      v: 1 as const,
+      pid: "PID-ER" as const,
+      pidVersion: "1.1.0",
+      requestId: "REQ-2026-0001",
+      thread: { channel: "lead-chat" as const, threadId: "thr_2026-0001" },
+      summary: "Frozen baseline assessment.",
+      artifactRefs: ["/workspace/releasedesk-state/REQ-2026-0001.json"],
+      memoryKey: "pid.state.REQ-2026-0001",
+      humanGate: null,
+      ...req,
+    };
+    for (const [to, stage] of [
+      ["standards", "intake"],
+      ["security", "intake"],
+      ["standards", "estimation"],
+      ["security", "estimation"],
+    ] as const) {
+      const result = validateHandoffMessage(
+        { ...base, kind: "consult", from: "lead", to, stage, action: "consult" },
+        processes,
+      );
+      expect(result.ok, `${to}@${stage}`).toBe(true);
+    }
+    const handoffToSecurity = validateHandoffMessage(
+      { ...base, kind: "stage-handoff", from: "lead", to: "security", stage: "estimation", action: "start" },
+      processes,
+    );
+    expect(handoffToSecurity.ok).toBe(false);
+    const handoffToOwner = validateHandoffMessage(
+      { ...base, kind: "stage-handoff", from: "lead", to: "change-analyst", stage: "estimation", action: "start" },
+      processes,
+    );
+    expect(handoffToOwner.ok).toBe(true);
+    const fdeStillLeadOnly = validateHandoffMessage(
+      { ...base, kind: "consult", from: "standards", to: "fde", stage: "intake", action: "consult" },
+      processes,
+    );
+    expect(fdeStillLeadOnly.ok).toBe(false);
+    if (!fdeStillLeadOnly.ok) expect(fdeStillLeadOnly.code).toBe("fde_only_with_lead");
+  });
+
 });

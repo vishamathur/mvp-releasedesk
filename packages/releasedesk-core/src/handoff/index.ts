@@ -67,3 +67,5 @@ export {
   CANONICAL_LOG_KEYS,
   type CanonicalLogEvent,
 } from "./live-log.js";
+
+export { dispatchKey, shouldDispatch, type DispatchKeyInput } from "./dispatch-key.js";
