@@ -236,3 +236,34 @@ test("POST live: a current store customer is accepted even when the relay omits 
   } finally { globalThis.fetch = real; }
   assert.equal(seen.length, 0);
 });
+
+test("POST live: a shaped follow-up omits an empty kind so FDE does not see invalid_shape", async () => {
+  const env = liveEnv({ CUSTOMER_STORE_JSON: JSON.stringify(TEMP_STORE) });
+  const seen = await withDelivered(async () => {
+    const r = await call(worker, env, jsonReq("/api/fde-conversation.php", {
+      requestId: "REQ-FDE-20261201-followup1",
+      token: "a".repeat(32),
+      customerId: "cust_temp_a",
+      kind: "",
+      messages: [{ role: "customer", text: "Black Friday 2027, and the banking/fintech set.", at: AT }],
+    }));
+    assert.equal(r.status, 200);
+    assert.equal(r.json.ok, true);
+    assert.equal(r.json.requestId, "REQ-FDE-20261201-followup1");
+  });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, FDE_URL + "/v1/conversation");
+  assert.equal(seen[0].body.customerId, "cust_temp_a");
+  assert.equal(Object.hasOwn(seen[0].body, "kind"), false);
+  const withKind = await withDelivered(async () => {
+    const r = await call(worker, env, jsonReq("/api/fde-conversation.php", {
+      requestId: "REQ-FDE-20261201-followup2",
+      token: "b".repeat(32),
+      customerId: "cust_temp_a",
+      kind: "nc",
+      messages: [{ role: "customer", text: "Keep kind when it is nc.", at: AT }],
+    }));
+    assert.equal(r.status, 200);
+  });
+  assert.equal(withKind[0].body.kind, "nc");
+});
