@@ -80,3 +80,35 @@ export {
   type MetricSource,
   type LabeledMetric,
 } from "./evidence.js";
+
+export {
+  FLOW_RULES_ID,
+  FLOW_RULES_VERSION,
+  FLOW_PROCESS_VERSION,
+  EVIDENCE_KEYS,
+  PARALLEL_GROUPS,
+  REJECT_RETURNS_TO,
+  SCOPE_FREEZE_GATE,
+  AUTO_TEST_GATE,
+  MERGE_METHOD,
+  DEPLOY_BY,
+  type EvidenceKey,
+  type ParallelKind,
+  type ParallelGroup,
+} from "./flow-rules.js";
+
+export {
+  initialFlowState,
+  nextActions,
+  type FlowStatus,
+  type HeadReview,
+  type FlowChecks,
+  type WavePlan,
+  type FlowState,
+  type FlowHandoffKind,
+  type FlowHandoffAction,
+  type FlowAction,
+  type FlowErrorCode,
+  type NextActionsResult,
+  type NextActionsOptions,
+} from "./flow-engine.js";

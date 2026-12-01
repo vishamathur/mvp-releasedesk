@@ -258,6 +258,13 @@ export {
   type HumanGateId,
   type HandoffMessage,
   type HandoffCode,
+  FLOW_RULES_VERSION,
+  FLOW_PROCESS_VERSION,
+  initialFlowState,
+  nextActions,
+  type FlowState,
+  type FlowAction,
+  type NextActionsResult,
 } from "./handoff/index.js";
 
 export {
