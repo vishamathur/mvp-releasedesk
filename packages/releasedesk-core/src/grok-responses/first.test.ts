@@ -41,7 +41,7 @@ describe("responsesFirstFetch", () => {
     const res = await responsesFirstFetch(m.fetchImpl, { env: {} })(GROK_CHAT_COMPLETIONS_URL, chatInit());
     expect(m.urls).toEqual(["https://api.x.ai/v1/responses"]);
     expect(m.bodies[0]).toMatchObject({
-      model: "grok-4.6",
+      model: "grok-4.3",
       instructions: "sys",
       input: [{ role: "user", content: "usr" }],
       temperature: 0.1,
@@ -54,7 +54,7 @@ describe("responsesFirstFetch", () => {
     expect(typeof m.bodies[0]!.safety_identifier).toBe("string");
     const json = await res.json();
     expect(json.choices[0]).toMatchObject({ finish_reason: "stop", message: { content: '{"a":1}' } });
-    expect(buildGrokTelemetry({ requestedModel: "grok-4.6", body: json, latencyMs: 1 })).toMatchObject({ promptTokens: 70, completionTokens: 12, reasoningTokens: 5, totalTokens: 82 });
+    expect(buildGrokTelemetry({ requestedModel: "grok-4.3", body: json, latencyMs: 1 })).toMatchObject({ promptTokens: 70, completionTokens: 12, reasoningTokens: 5, totalTokens: 82 });
   });
 
   it("maps an incomplete Responses reply to finish_reason length", async () => {
@@ -99,6 +99,9 @@ describe("responsesFirstFetch", () => {
     const badModel = mock(() => Response.json(chatOk));
     await responsesFirstFetch(badModel.fetchImpl, { env: { RELEASEDESK_RESPONSES_MODEL: "grok-4.3" } })(GROK_CHAT_COMPLETIONS_URL, chatInit());
     expect(badModel.urls).toEqual([GROK_CHAT_COMPLETIONS_URL]);
+    const explicit = mock(() => Response.json(respOk));
+    await responsesFirstFetch(explicit.fetchImpl, { env: { RELEASEDESK_RESPONSES_MODEL: "grok-4.7" } })(GROK_CHAT_COMPLETIONS_URL, chatInit());
+    expect(explicit.bodies[0]).toMatchObject({ model: "grok-4.7" });
   });
 
   it("records usage.v1 with input/output tokens when a usageContext is given", async () => {

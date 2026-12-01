@@ -1,7 +1,7 @@
 import { GROK_CHAT_COMPLETIONS_URL } from "../grok-guardrails.js";
 import { buildGrokTelemetry } from "../grok-telemetry.js";
 import { recordUsageQuietly, usageV1FromTelemetry } from "../usage/index.js";
-import { GROK_RESPONSES_URL, resolveResponsesModel, responsesEnabled } from "./index.js";
+import { GROK_RESPONSES_URL, RESPONSES_MODEL_ENV, resolveResponsesModel, responsesEnabled } from "./index.js";
 
 /**
  * Responses-first transport for single-shot Grok callers (Release Intelligence, OWASP review,
@@ -10,7 +10,7 @@ import { GROK_RESPONSES_URL, resolveResponsesModel, responsesEnabled } from "./i
  * POST /v1/responses first and hands back a chat-shaped Response, so callers and their
  * telemetry (tokens from usage.input_tokens / output_tokens) need no other change.
  *
- * Fallback: one chat-completions attempt (original body, GROK_MODEL) when Responses throws,
+ * Model: the caller's own (GROK_MODEL) unless RELEASEDESK_RESPONSES_MODEL is set. Fallback: one chat-completions attempt (original body, GROK_MODEL) when Responses throws,
  * returns a non-2xx status, or returns no `output`. No fallback after the caller's own
  * timeout signal has fired. Opt out with RELEASEDESK_RESPONSES_API=0. A custom endpoint
  * (fault-injection tests) is passed straight through.
@@ -86,8 +86,11 @@ export function responsesFirstFetch(baseFetch: typeof fetch = fetch, opts: Respo
     let model: string;
     let chat: ChatBody;
     try {
-      model = resolveResponsesModel(env);
       chat = JSON.parse(init!.body as string) as ChatBody;
+      // These callers keep the model they already run on (GROK_MODEL) unless RELEASEDESK_RESPONSES_MODEL is set explicitly:
+      // a reasoning-heavy default made the OWASP review time out on large diffs.
+      model = env[RESPONSES_MODEL_ENV]?.trim() ? resolveResponsesModel(env) : String(chat.model ?? "");
+      if (!model) throw new Error("no model");
     } catch {
       return baseFetch(url, init);
     }
