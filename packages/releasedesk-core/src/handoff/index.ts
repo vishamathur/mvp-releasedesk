@@ -69,3 +69,14 @@ export {
 } from "./live-log.js";
 
 export { dispatchKey, shouldDispatch, type DispatchKeyInput } from "./dispatch-key.js";
+
+export {
+  evidenceMatches,
+  decideEvidenceReuse,
+  formatMetricsNote,
+  type EvidenceRow,
+  type EvidenceLookup,
+  type EvidenceReuseDecision,
+  type MetricSource,
+  type LabeledMetric,
+} from "./evidence.js";

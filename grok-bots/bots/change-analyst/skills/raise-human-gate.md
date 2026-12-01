@@ -12,3 +12,4 @@ Skill: raise-human-gate
 5. stage-return to Lead, stage = gate, action return, humanGate {"gate":"<gate>","status":"approved|rejected","decidedBy":"Vishal Mathur (<role>)","note":"<at> | verbatim: <reply>"}.
 6. Never set approved or rejected without step 3. There is no timeout on a human; if Vishal asks for more evidence, gather it and re-send the card.
 Use it for finance-approval (role Finance partner; ER: sprint-envelope decision with the estimate; NC: investment memo with the phased range) and proposal (role Customer sponsor).
+Evidence reuse never replaces this gate or Vishal's typed APPROVE or REJECT.
