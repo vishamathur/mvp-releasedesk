@@ -11,7 +11,7 @@ const results = [];
 const check = (name, ok, detail = "") => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  (" + detail + ")" : ""}`); };
 const api = async (path, body) => {
   const t0 = Date.now();
-  const r = await fetch(base + "/" + path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
+  const r = await fetch(base + "/" + path, body ? { method: "POST", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify(body) } : { headers: { origin: base } });
   const d = await r.json().catch(() => ({}));
   return { status: r.status, d, ms: Date.now() - t0 };
 };
