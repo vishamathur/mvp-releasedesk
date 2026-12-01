@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -79,4 +80,17 @@ test("prepareGrokCli chdirs to the repo root and preserves an absolute requireme
   assert.equal(result.root, dir);
   assert.equal(chdirTo, dir);
   assert.equal(argv[4], path.resolve(callerCwd, "baseline/r1.json"));
+});
+
+test("the grok CLI wrapper loads as ESM when tsx is launched from another cwd", () => {
+  const root = repoRootFromScript();
+  const tsx = path.join(root, "node_modules", ".bin", "tsx");
+  const wrapper = path.join(root, "scripts", "run-grok-function-calling.mts");
+  assert.ok(existsSync(tsx), "tsx binary");
+  assert.ok(existsSync(wrapper), "wrapper");
+  const result = spawnSync(tsx, [wrapper], { cwd: tmpdir(), encoding: "utf8", timeout: 30_000 });
+  const text = `${result.stdout ?? ""}
+${result.stderr ?? ""}`;
+  assert.doesNotMatch(text, /Top-level await|cjs output format/i);
+  assert.match(text, /--request REQ/);
 });

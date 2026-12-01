@@ -9,7 +9,7 @@
  *   npm run grok:release-evidence -- --request REQ-… --repo owner/name --sha <commit>
  *
  * Prefer `npm run grok:estimate` / `grok:release-evidence` (they go through
- * scripts/run-grok-function-calling.ts), which finds the repo root and builds
+ * scripts/run-grok-function-calling.mts), which finds the repo root and builds
  * @releasedesk/core if dist is missing, so the CLI works from any cwd.
  *
  * Output is JSON evidence for the existing human gates; it never approves.
