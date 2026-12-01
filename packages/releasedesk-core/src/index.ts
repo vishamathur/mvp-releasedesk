@@ -262,6 +262,7 @@ export {
   FLOW_PROCESS_VERSION,
   initialFlowState,
   nextActions,
+  flowStateFromRequestRecord,
   type FlowState,
   type FlowAction,
   type NextActionsResult,

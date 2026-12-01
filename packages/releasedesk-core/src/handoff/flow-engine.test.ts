@@ -500,6 +500,26 @@ describe("waves, QA failure, reject, and new head SHA", () => {
     );
   });
 
+  it("auto-advances the test gate when QA is not configured", () => {
+    const waiting: FlowState = {
+      ...stateOf(),
+      stage: "test-gate",
+      status: "waiting-checks",
+      owner: "lead",
+      scopeFrozen: true,
+      headSha: HEAD,
+      reviews: [
+        { commitSha: HEAD, actor: "security" },
+        { commitSha: HEAD, actor: "standards" },
+      ],
+      checks: { ciGreen: true, qaGreen: null, blockers: 0 },
+      ...HASHES,
+    };
+    const result = step(waiting, null);
+    expect(result.state.stage).toBe("release-gate");
+    expect(types(result.actions)).toContain("raise-human-gate");
+  });
+
   it("does not reuse Security's review of a new head SHA", () => {
     const waiting: FlowState = {
       ...stateOf(),
