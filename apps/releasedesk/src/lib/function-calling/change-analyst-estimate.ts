@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
+  resolveGrokModel,
   resolveResponsesModel,
   responsesEnabled,
   responsesUsageLines,
-  runFunctionCallingLoop,
+  runFunctionCallingLoopWithFallback,
   estimateRequestUsage,
   loadUsageHistory,
   resolveUsageDir,
@@ -185,7 +186,7 @@ export async function runChangeAnalystEstimate(
     inputHash,
     ...(usageEstimate ? { usageEstimate } : {}),
   };
-  if (!responsesEnabled(env)) return { ...base, status: "disabled", reason: "RELEASEDESK_RESPONSES_API is not 1; use the finance-estimate skill" };
+  if (!responsesEnabled(env)) return { ...base, status: "disabled", reason: "RELEASEDESK_RESPONSES_API=0; use the finance-estimate skill" };
   if (opts.cached?.inputHash === inputHash && opts.cached.estimate) {
     return { ...opts.cached, status: "cached", reason: "requirements unchanged: no new Grok call", usage: [] };
   }
@@ -193,9 +194,11 @@ export async function runChangeAnalystEstimate(
   if (!apiKey) return { ...base, status: "disabled", reason: `${CHANGE_ANALYST_KEY_ENV} is not set; use the finance-estimate skill` };
 
   const { tools, estimates, policies } = changeAnalystTools(input.pid, input.customerBudgetInr, input.urgency);
-  const result = await runFunctionCallingLoop({
+  const result = await runFunctionCallingLoopWithFallback({
     apiKey,
     model,
+    fallbackModel: resolveGrokModel(env),
+    env,
     instructions: INSTRUCTIONS,
     input: `Request ${input.requestId} (${input.pid}), urgency ${input.urgency}, stated budget ${input.customerBudgetInr ?? "none"} INR.\n<approved_requirements>\n${input.requirements.slice(0, 12_000)}\n</approved_requirements>`,
     tools,

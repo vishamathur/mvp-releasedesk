@@ -1,15 +1,13 @@
 #!/usr/bin/env npx tsx
 /**
- * Release Desk V2 Responses API function calling (library off unless RELEASEDESK_RESPONSES_API=1).
+ * Release Desk V2 Responses API function calling (on by default; set
+ * RELEASEDESK_RESPONSES_API=0 to opt out). A Responses error falls back once
+ * to chat-completions. Do not put the flag in box-secrets.json.
  *
  *   npm run grok:estimate -- --request REQ-… --pid PID-ER|PID-NC --requirements <approved FDE baseline file> \
  *       [--urgency standard|expedited|critical] [--budget <INR>] [--customer <name>]
  *   npm run grok:release-evidence -- --request REQ-… --repo owner/name --sha <commit>
  *
- * `npm run grok:release-evidence` sets RELEASEDESK_RESPONSES_API=1 only in that child
- * process (scripts/with-responses-api.sh). Do not put the flag in box-secrets.json or
- * the box environment — the host injects secret names, not feature flags.
- * `npm run grok:estimate` is unchanged and still requires the flag in its environment.
  * Output is JSON evidence for the existing human gates; it never approves.
  * For release-evidence, evaluation.conditions from the harness stay authoritative;
  * Grok only explains. If the API fails, keep those conditions and invent nothing.

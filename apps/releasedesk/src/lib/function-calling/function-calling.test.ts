@@ -27,10 +27,14 @@ describe("Change Analyst function calling (use case A)", () => {
     expect(calc.args.safeParse({ catalogueOptionId: "ER-KYC-LABELS", lines: [{ serviceId: "SVC-REL", qty: 1 }] }).success).toBe(false);
   });
 
-  it("is off by default and makes no call", async () => {
+  it("is on by default, and makes no call when RELEASEDESK_RESPONSES_API=0 or the key is missing", async () => {
     const rec = recorded([]);
-    const r = await runChangeAnalystEstimate({ requestId: "REQ-1", pid: "PID-ER", requirements: "r", urgency: "standard", customerBudgetInr: null }, { env: {}, fetchImpl: rec.fetchImpl });
-    expect(r.status).toBe("disabled");
+    const optedOut = await runChangeAnalystEstimate({ requestId: "REQ-1", pid: "PID-ER", requirements: "r", urgency: "standard", customerBudgetInr: null }, { env: { RELEASEDESK_RESPONSES_API: "0", RELEASEDESK_GROK_API_KEY_CHANGE_ANALYST: "k" }, fetchImpl: rec.fetchImpl });
+    expect(optedOut.status).toBe("disabled");
+    expect(optedOut.reason).toMatch(/=0/);
+    expect(rec.count()).toBe(0);
+    const missingKey = await runChangeAnalystEstimate({ requestId: "REQ-1", pid: "PID-ER", requirements: "r", urgency: "standard", customerBudgetInr: null }, { env: {}, fetchImpl: rec.fetchImpl });
+    expect(missingKey.status).toBe("disabled");
     expect(rec.count()).toBe(0);
   });
 
@@ -119,6 +123,20 @@ describe("Lead release evidence (use case B)", () => {
     expect(rec.count()).toBe(2);
     const off = await runLeadReleaseEvidence(e, { env: {} });
     expect(off).toMatchObject({ status: "disabled", model: null });
+    const optedOut = await runLeadReleaseEvidence(e, { env: { RELEASEDESK_RESPONSES_API: "0", RELEASEDESK_GROK_API_KEY_LEAD: "k" }, fetchImpl: rec.fetchImpl });
+    expect(optedOut.status).toBe("disabled");
+    expect(rec.count()).toBe(2);
+  });
+
+  it("calls Grok when the Responses flag is unset (default on)", async () => {
+    const e = await collectReleaseEvidence({ requestId: "REQ-3", repo: "acme/app", commitSha: SHA, trace: trace(), ledgerFile: null, gh });
+    const rec = recorded([
+      { id: "d1", model: "grok-4.6", usage, output: [{ type: "message", content: [{ type: "output_text", text: "Not ready." }] }] },
+    ]);
+    const r = await runLeadReleaseEvidence(e, { env: { RELEASEDESK_GROK_API_KEY_LEAD: "k" }, fetchImpl: rec.fetchImpl });
+    expect(r.status).toBe("ok");
+    expect(r.explanation).toBe("Not ready.");
+    expect(rec.count()).toBe(1);
   });
 });
 

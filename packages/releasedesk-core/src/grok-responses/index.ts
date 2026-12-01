@@ -1,12 +1,14 @@
 import type { ZodType } from "zod";
-import { GROK_GUIDELINES, hashSafetyIdentifier } from "../grok-guardrails.js";
+import { GROK_CHAT_COMPLETIONS_URL, GROK_GUIDELINES, hashSafetyIdentifier, resolveGrokModel } from "../grok-guardrails.js";
 import { buildGrokTelemetry, type GrokTelemetry } from "../grok-telemetry.js";
 import { recordUsageQuietly, usageV1FromTelemetry } from "../usage/index.js";
 
 /**
  * Bounded xAI Responses API function-calling loop for Release Desk's two V2 use cases
- * (Change Analyst commercial estimation, Lead release readiness). Existing Chat Completions
- * callers are not migrated.
+ * (Change Analyst commercial estimation, Lead release readiness). On by default;
+ * set RELEASEDESK_RESPONSES_API=0 to opt out. A Responses error falls back once
+ * to chat-completions. Existing Chat Completions callers (Release Intelligence,
+ * OWASP review, Intake, specialist grokComplete) are not migrated.
  *
  * Request and response shapes follow
  * https://docs.x.ai/developers/rest-api-reference/inference/responses and
@@ -33,8 +35,11 @@ export const RESPONSES_LIMITS = {
   tokenBudget: 40_000,
 } as const;
 
+/** On by default. Set RELEASEDESK_RESPONSES_API=0 to opt out. Any other value, including unset, is on. */
 export function responsesEnabled(env: Record<string, string | undefined> = process.env): boolean {
-  return env[RESPONSES_FLAG]?.trim() === "1";
+  const v = env[RESPONSES_FLAG];
+  if (v === undefined) return true;
+  return v.trim() !== "0";
 }
 
 /** grok-<major>.<minor>[-suffix] at or above 4.6, or throws. Multi-agent ids are refused (guidelines). */
@@ -62,7 +67,8 @@ export type FunctionTool<A = unknown> = {
 };
 
 export type ToolCallRecord = { name: string; callId: string; ok: boolean; error?: string; args?: unknown };
-export type ResponseCallRecord = { responseId: string | null; telemetry: GrokTelemetry };
+export type GrokFunctionApi = "responses" | "chat-completions";
+export type ResponseCallRecord = { responseId: string | null; telemetry: GrokTelemetry; api: GrokFunctionApi };
 
 export type FunctionLoopResult = {
   status: "ok" | "tool-limit" | "turn-limit" | "token-budget" | "error";
@@ -71,6 +77,7 @@ export type FunctionLoopResult = {
   toolCalls: ToolCallRecord[];
   calls: ResponseCallRecord[];
   totalTokens: number;
+  api: GrokFunctionApi;
 };
 
 type OutputItem = { type?: string; call_id?: string; name?: string; arguments?: string; content?: Array<{ type?: string; text?: string }> };
@@ -113,7 +120,7 @@ export async function runFunctionCallingLoop(input: {
     store: true,
   };
   if (input.promptCacheKey) base.prompt_cache_key = input.promptCacheKey;
-  const result: FunctionLoopResult = { status: "ok", text: "", toolCalls: [], calls: [], totalTokens: 0 };
+  const result: FunctionLoopResult = { status: "ok", text: "", toolCalls: [], calls: [], totalTokens: 0, api: "responses" };
   let previous: string | null = null;
   let pending: unknown[] | null = null;
 
@@ -149,7 +156,7 @@ export async function runFunctionCallingLoop(input: {
     }
     const telemetry = buildGrokTelemetry({ requestedModel: input.model, body: json, latencyMs: Date.now() - started });
     const responseId = typeof json.id === "string" ? json.id : null;
-    result.calls.push({ responseId, telemetry });
+    result.calls.push({ responseId, telemetry, api: "responses" });
     if (input.usageContext) {
       recordUsageQuietly(
         usageV1FromTelemetry({
@@ -215,6 +222,176 @@ export async function runFunctionCallingLoop(input: {
   return { ...result, status: "turn-limit", reason: `no final answer within ${limits.maxTurns} turns` };
 }
 
+
+type ChatToolCall = { id?: string; type?: string; function?: { name?: string; arguments?: string } };
+type ChatMessage = { role?: string; content?: string | null; tool_calls?: ChatToolCall[] };
+
+function chatOutputText(message: ChatMessage | undefined): string {
+  return typeof message?.content === "string" ? message.content.trim() : "";
+}
+
+/**
+ * Chat-completions function-calling loop used only as a fallback when the Responses API errors.
+ * Same allowlist, limits, guidelines, safety_identifier, and usage.v1 recording.
+ * Uses GROK_MODEL (via the provided model), not RELEASEDESK_RESPONSES_MODEL.
+ */
+export async function runChatCompletionsFunctionLoop(input: {
+  apiKey: string;
+  model: string;
+  instructions: string;
+  input: string;
+  tools: readonly FunctionTool<any>[];
+  safetySource: string;
+  promptCacheKey?: string;
+  limits?: Partial<Record<keyof typeof RESPONSES_LIMITS, number>>;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  usageContext?: { requestId: string; actor: string; stage: string | null; env?: Record<string, string | undefined> };
+}): Promise<FunctionLoopResult> {
+  const limits = { ...RESPONSES_LIMITS, ...input.limits };
+  const allow = new Map(input.tools.map((t) => [t.name, t]));
+  const toolSpecs = input.tools.map((t) => ({
+    type: "function",
+    function: { name: t.name, description: t.description, parameters: t.parameters },
+  }));
+  const messages: Array<Record<string, unknown>> = [
+    { role: "system", content: input.instructions },
+    { role: "user", content: input.input },
+  ];
+  const result: FunctionLoopResult = { status: "ok", text: "", toolCalls: [], calls: [], totalTokens: 0, api: "chat-completions" };
+
+  for (let turn = 0; turn < limits.maxTurns; turn++) {
+    const body: Record<string, unknown> = {
+      model: input.model,
+      messages,
+      tools: toolSpecs,
+      tool_choice: "auto",
+      max_tokens: limits.maxOutputTokens,
+      guidelines: GROK_GUIDELINES.map((g) => ({ ...g })),
+      safety_identifier: hashSafetyIdentifier(input.safetySource),
+    };
+    if (input.promptCacheKey) body.prompt_cache_key = input.promptCacheKey;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? RESPONSES_TIMEOUT_MS);
+    const started = Date.now();
+    let json: { id?: string; choices?: Array<{ message?: ChatMessage }> } & Record<string, unknown>;
+    try {
+      const res = await (input.fetchImpl ?? fetch)(GROK_CHAT_COMPLETIONS_URL, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${input.apiKey}`,
+          "Content-Type": "application/json",
+          ...(input.promptCacheKey ? { "x-grok-conv-id": input.promptCacheKey } : {}),
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const detail = res.status === 400 || res.status === 422 ? "request or guidelines rejected" : "request failed";
+        return { ...result, status: "error", reason: `Chat Completions API HTTP ${res.status}: ${detail}` };
+      }
+      json = (await res.json()) as typeof json;
+    } catch (err) {
+      return { ...result, status: "error", reason: controller.signal.aborted ? "Chat Completions API timed out" : err instanceof Error ? err.message : "request failed" };
+    } finally {
+      clearTimeout(timer);
+    }
+    const telemetry = buildGrokTelemetry({ requestedModel: input.model, body: json, latencyMs: Date.now() - started });
+    const responseId = typeof json.id === "string" ? json.id : null;
+    result.calls.push({ responseId, telemetry, api: "chat-completions" });
+    if (input.usageContext) {
+      recordUsageQuietly(
+        usageV1FromTelemetry({
+          requestId: input.usageContext.requestId,
+          stage: input.usageContext.stage,
+          actor: input.usageContext.actor,
+          telemetry,
+          responseId: responseId ?? undefined,
+        }),
+        input.usageContext.env,
+      );
+    }
+    result.totalTokens += telemetry.totalTokens ?? (telemetry.promptTokens ?? 0) + (telemetry.completionTokens ?? 0);
+
+    const message = json.choices?.[0]?.message;
+    const calls = (message?.tool_calls ?? []).filter((c) => (c.type ?? "function") === "function" || c.function?.name);
+    if (calls.length === 0) {
+      result.text = chatOutputText(message);
+      return result;
+    }
+    if (result.totalTokens >= limits.tokenBudget) {
+      return { ...result, status: "token-budget", reason: `token budget ${limits.tokenBudget} reached` };
+    }
+    if (result.toolCalls.length + calls.length > limits.maxToolCalls) {
+      return { ...result, status: "tool-limit", reason: `more than ${limits.maxToolCalls} tool calls requested` };
+    }
+    const assistantToolCalls = calls.map((call) => ({
+      id: String(call.id ?? ""),
+      type: "function",
+      function: { name: String(call.function?.name ?? ""), arguments: String(call.function?.arguments ?? "{}") },
+    }));
+    messages.push({ role: "assistant", content: message?.content ?? null, tool_calls: assistantToolCalls });
+    for (const call of assistantToolCalls) {
+      const callId = call.id;
+      const name = call.function.name;
+      const tool = allow.get(name);
+      let output: unknown;
+      if (!tool) {
+        result.toolCalls.push({ name, callId, ok: false, error: "not allowlisted" });
+        output = { error: `Function ${name} is not available.` };
+      } else {
+        let raw: unknown;
+        try {
+          raw = JSON.parse(call.function.arguments || "{}");
+        } catch {
+          raw = undefined;
+        }
+        const parsed = tool.args.safeParse(raw);
+        if (!parsed.success) {
+          const error = parsed.error.issues.map((i) => `${i.path.join(".") || "args"}: ${i.message}`).join("; ");
+          result.toolCalls.push({ name, callId, ok: false, error });
+          output = { error: `Invalid arguments: ${error}` };
+        } else {
+          try {
+            output = await tool.handler(parsed.data);
+            result.toolCalls.push({ name, callId, ok: true, args: parsed.data });
+          } catch (err) {
+            const error = err instanceof Error ? err.message : "tool failed";
+            result.toolCalls.push({ name, callId, ok: false, error, args: parsed.data });
+            output = { error };
+          }
+        }
+      }
+      messages.push({ role: "tool", tool_call_id: callId, content: JSON.stringify(output) });
+    }
+  }
+  return { ...result, status: "turn-limit", reason: `no final answer within ${limits.maxTurns} turns` };
+}
+
+/**
+ * Responses first. On a Responses `error` (HTTP, timeout, or network), one chat-completions
+ * attempt with the same tools and limits. Limit stops (tool/turn/token) are not retried.
+ * `fallbackModel` defaults to GROK_MODEL / grok-4.3; RELEASEDESK_RESPONSES_MODEL is unchanged.
+ */
+export async function runFunctionCallingLoopWithFallback(
+  input: Parameters<typeof runFunctionCallingLoop>[0] & {
+    fallbackModel?: string;
+    env?: Record<string, string | undefined>;
+  },
+): Promise<FunctionLoopResult> {
+  const primary = await runFunctionCallingLoop(input);
+  if (primary.status !== "error") return primary;
+  const fallbackModel = input.fallbackModel?.trim() || resolveGrokModel(input.env);
+  const fallback = await runChatCompletionsFunctionLoop({ ...input, model: fallbackModel });
+  const suffix = `fallback to chat-completions after Responses error: ${primary.reason ?? "request failed"}`;
+  return {
+    ...fallback,
+    calls: [...primary.calls, ...fallback.calls],
+    totalTokens: primary.totalTokens + fallback.totalTokens,
+    reason: fallback.reason ? `${fallback.reason}; ${suffix}` : suffix,
+  };
+}
+
 /** delivery-usage.v1 lines (see docs/grok-responses.md) for every Responses call, so the spend is recorded. */
 export function responsesUsageLines(input: {
   requestId: string;
@@ -228,7 +405,7 @@ export function responsesUsageLines(input: {
   return input.result.calls.map((c, index) => ({
     schema: "delivery-usage.v1",
     requestId: input.requestId,
-    source: "responses-api",
+    source: c.api === "chat-completions" ? "chat-completions" : "responses-api",
     surface: "grok-api",
     role: input.role,
     ...(input.customer ? { customer: input.customer } : {}),
