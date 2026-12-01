@@ -5,6 +5,10 @@
 import {
   matchCatalogue, draftProposal, decideEntry, isValidCatalogueId, anonymize,
 } from "./catalogue.mjs";
+import {
+  CC_CLARIFY_CAP, ccValidateChatInput, ccValidateConversationBody, ccBuildFrozenBody, ccStandardsFor, CC_STANDARDS_CHOICES,
+} from "../shared/customer-conversation.mjs";
+import { clarify, SUBMIT_CHIP } from "./clarifier.mjs";
 
 const INTAKE_BEARER_VARS = ["INTAKE_WEBHOOK_KEY", "LEAD_WEBHOOK_KEY"];
 const CUSTOMER_ID_RE = /^cust_[a-z0-9][a-z0-9_-]*$/;
@@ -28,6 +32,7 @@ export function resetPublicDirectoryForTests() {
 export function resetRelayStateForTests() {
   resetPublicDirectoryForTests();
   memoryConv.clear();
+  memoryChatIdx.clear();
   memoryAdvisory.clear();
   memoryCatalogue = { version: 1, entries: [], vectors: {} };
 }
@@ -112,11 +117,19 @@ async function saveDirectory(env, dir) {
   if (env?.CUSTOMERS_KV) await env.CUSTOMERS_KV.put(DIRECTORY_KEY, JSON.stringify(dir));
 }
 
+// SSRF guard (OWASP A10): the webhook destination must be on an allow-listed host.
+// api2.cursor.sh is FDE's hosted routine webhook; FDE_WEBHOOK_ALLOWED_HOSTS adds exact hosts (preview stand-in only).
+const FDE_WEBHOOK_HOSTS = ["api2.cursor.sh"];
+export function webhookHostAllowed(env, host) {
+  const extra = String(env?.FDE_WEBHOOK_ALLOWED_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+  return [...FDE_WEBHOOK_HOSTS, ...extra].includes(String(host).toLowerCase());
+}
 function hostedUrl(env) {
   const raw = String(env.FDE_ROUTINE_WEBHOOK_URL ?? "").trim();
   try {
     const u = new URL(raw);
-    if (u.protocol !== "https:" || u.search || u.hash || u.username || u.password) return "";
+    if (u.protocol !== "https:" || u.search || u.hash || u.username || u.password || u.port) return "";
+    if (!webhookHostAllowed(env, u.hostname)) return "";
     if (/public-intake/i.test(raw)) return "";
     return raw;
   } catch {
@@ -184,18 +197,21 @@ function publicTurns(rec, since = 0) {
   const n = Number(since) || 0;
   return (rec.turns ?? []).filter((t) => t.id > n).map((t) => ({
     id: t.id, role: t.role, text: t.text, at: t.at,
+    ...(Array.isArray(t.chips) && t.chips.length ? { chips: t.chips, chipKind: t.chipKind || "text" } : {}),
   }));
 }
 function lastId(rec) {
   const turns = rec.turns ?? [];
   return turns.length ? turns[turns.length - 1].id : 0;
 }
-function appendTurn(rec, role, text, at) {
+function appendTurn(rec, role, text, at, extra = {}) {
   const trimmed = cleanText(text);
   if (!trimmed) return rec;
   const next = { ...rec, turns: [...(rec.turns ?? [])], updatedAt: at };
   if (next.turns.length >= TURNS_MAX) return rec;
-  next.turns.push({ id: lastId(rec) + 1, role, text: trimmed, at });
+  const turn = { id: lastId(rec) + 1, role, text: trimmed, at };
+  if (Array.isArray(extra.chips) && extra.chips.length) { turn.chips = extra.chips; turn.chipKind = extra.chipKind || "text"; }
+  next.turns.push(turn);
   return next;
 }
 function fdeTurnCount(rec) {
@@ -227,12 +243,15 @@ function requestToken(request, body) {
 }
 
 async function forwardToFde(env, payload, kind, requestId) {
-  const dest = hostedUrl(env);
+  const dest = hostedUrl(env); // allow-listed host only (see webhookHostAllowed)
   const secret = String(env.FDE_ROUTINE_WEBHOOK_SECRET ?? "").trim();
   if (!dest || !secret) return { ok: false, status: 503, error: "not_configured" };
   const forwarded = { ...payload };
   delete forwarded.token;
-  const r = await fetch(dest, {
+  // Optional service binding (preview stand-in only; production has none and uses fetch).
+  const svc = env.FDE_WEBHOOK_SERVICE;
+  const doFetch = svc && typeof svc.fetch === "function" ? svc.fetch.bind(svc) : fetch;
+  const r = await doFetch(dest, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + secret },
     body: JSON.stringify(forwarded),
@@ -295,6 +314,153 @@ async function handleConversationPost(request, env, payload) {
     ...(forwarded.runUuid ? { "x-fde-run-uuid": forwarded.runUuid } : {}),
   });
 }
+
+
+// Chat records are scoped by customer: chat:<customerId>:<requestId>, with chatidx:<requestId> -> customerId.
+function chatKey(customerId, requestId) { return "chat:" + customerId + ":" + requestId; }
+function chatIdxKey(requestId) { return "chatidx:" + requestId; }
+const memoryChatIdx = new Map();
+async function loadChat(env, requestId) {
+  let cust = memoryChatIdx.get(requestId) ?? null;
+  if (env?.CUSTOMERS_KV) { try { cust = (await env.CUSTOMERS_KV.get(chatIdxKey(requestId))) || cust; } catch { /* memory */ } }
+  if (!cust || !CUSTOMER_ID_RE.test(cust)) return null;
+  if (env?.CUSTOMERS_KV) {
+    try { const raw = await env.CUSTOMERS_KV.get(chatKey(cust, requestId), "json"); if (raw) return raw.customerId === cust ? raw : null; } catch { /* memory */ }
+  }
+  const m = memoryConv.get(chatKey(cust, requestId));
+  return m && m.customerId === cust ? m : null;
+}
+async function saveChat(env, rec) {
+  const key = chatKey(rec.customerId, rec.requestId);
+  memoryConv.set(key, rec);
+  memoryChatIdx.set(rec.requestId, rec.customerId);
+  if (env?.CUSTOMERS_KV) {
+    await env.CUSTOMERS_KV.put(key, JSON.stringify(rec), kvPutOpts());
+    await env.CUSTOMERS_KV.put(chatIdxKey(rec.requestId), rec.customerId, kvPutOpts());
+  }
+}
+/** Audit entry for every state transition (no customer text). Also logged. */
+function audit(rec, event, to, extra = {}) {
+  const at = new Date().toISOString();
+  const entry = { at, event, from: rec.state ?? null, to, ...extra };
+  console.log(JSON.stringify({ event: "chat_audit", requestId: rec.requestId, customerId: rec.customerId, ...entry }));
+  return { ...rec, state: to, audit: [...(rec.audit ?? []), entry].slice(-40) };
+}
+
+// ---- Chat state machine (server-owned). States: clarifying -> frozen -> handed_off.
+// The relay answers clarifying turns itself in seconds (clarifier.mjs); FDE's webhook gets one frozen body.
+function newRequestId() {
+  const a = new Uint8Array(6);
+  crypto.getRandomValues(a);
+  return "REQ-FDE-" + new Date().toISOString().slice(0, 10).replace(/-/g, "") + "-" + [...a].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+/** Deterministic summary card (no LLM) shown before freeze: Edit or Confirm. */
+export function chatSummary(rec) {
+  const cust = (rec.turns ?? []).filter((t) => t.role === "customer").map((t) => t.text);
+  const skip = (t) => /^Standards: /.test(t) || t === SUBMIT_CHIP.label;
+  return {
+    kind: rec.kind === "er" ? "Enhancement" : "New application",
+    need: (cust[0] ?? "").slice(0, 400),
+    standards: rec.standards?.label ?? "Not chosen",
+    details: cust.slice(1).filter((t) => !skip(t)).map((t) => t.slice(0, 300)).slice(-4),
+  };
+}
+export function chatView(rec, since = 0) {
+  const confirmable = (rec.state ?? "clarifying") === "clarifying" && ((rec.clarifyTurns ?? 0) >= CC_CLARIFY_CAP || rec.readyToFreeze === true);
+  return {
+    ...(confirmable ? { summary: chatSummary(rec) } : {}),
+    ok: true, requestId: rec.requestId, state: rec.state ?? "clarifying", kind: rec.kind,
+    turns: publicTurns(rec, since), cursor: lastId(rec),
+    clarifyTurns: rec.clarifyTurns ?? 0, clarifyCap: CC_CLARIFY_CAP,
+    missing: rec.missing ?? [], standards: rec.standards?.choice ?? null,
+    handoff: rec.forwardedAt ? "sent" : (rec.frozenAt ? "pending" : "none"),
+    fdeInvocations: rec.fdeInvocations ?? 0, engine: rec.engine,
+  };
+}
+async function chatAdvance(env, rec, fetchImpl) {
+  const t0 = Date.now();
+  const out = await clarify(env, rec, fetchImpl);
+  const at = new Date().toISOString();
+  let next = appendTurn(rec, "fde", out.reply, at, { chips: out.chips, chipKind: out.chipKind });
+  next = { ...next, clarifyTurns: (rec.clarifyTurns ?? 0) + 1, missing: out.missing, engine: out.engine, readyToFreeze: out.readyToFreeze };
+  next = audit(next, "clarify", "clarifying", { turn: next.clarifyTurns, engine: out.engine, replyMs: Date.now() - t0 });
+  console.log(JSON.stringify({ event: "chat_clarify", requestId: rec.requestId, turn: next.clarifyTurns, engine: out.engine }));
+  return next;
+}
+export async function chatFreezeAndHandOff(env, rec, reason = "") {
+  let next = rec;
+  if (!next.frozenAt) {
+    const frozenAt = new Date().toISOString();
+    next = audit({ ...next, frozenAt }, reason || (rec.readyToFreeze ? "freeze_ready" : "freeze_cap"), "frozen", { clarifyTurns: next.clarifyTurns ?? 0, missing: next.missing ?? [] });
+    const body = ccBuildFrozenBody(next);
+    const v = ccValidateConversationBody(body);
+    if (!v.ok) {
+      console.log(JSON.stringify({ event: "chat_freeze_invalid", requestId: rec.requestId, errors: v.errors }));
+      next = { ...next, handoffError: "invalid_shape" };
+      await saveChat(env, next);
+      return next;
+    }
+    next = { ...next, frozenBody: body, frozenSha256: await sha256Hex(JSON.stringify(body)) };
+    await saveChat(env, next);
+  }
+  if (next.forwardedAt) return next;
+  const fwd = await forwardToFde(env, next.frozenBody, "conversation-frozen", next.requestId);
+  const at = new Date().toISOString();
+  if (fwd.ok) {
+    next = appendTurn(audit({ ...next, forwardedAt: at, runUuid: fwd.runUuid, handoffError: undefined, fdeInvocations: (next.fdeInvocations ?? 0) + 1 }, "handoff", "handed_off", { status: fwd.status }), "fde",
+      `Thanks. Your requirements are frozen under reference ${next.requestId} and have gone to Release Desk. A person approves every gate; you can track progress with this reference.`, at);
+  } else {
+    next = { ...next, handoffError: fwd.error || "fde_rejected", fdeInvocations: (next.fdeInvocations ?? 0) + 1 };
+    next = audit(next, "handoff_failed", "frozen", { status: fwd.status ?? null });
+  }
+  await saveChat(env, next);
+  return next;
+}
+async function handleChatPost(env, v, fetchImpl) {
+  const at = new Date().toISOString();
+  if (v.action === "start") {
+    const dir = await loadDirectory(env);
+    if (!dir.customers.some((c) => c.customerId === v.customerId)) {
+      console.log(JSON.stringify({ event: "chat_rejected", reason: "not_current_customer" }));
+      return json(403, { ok: false, error: "not_current_customer", message: "Only a current customer can start an enhancement or a new application." });
+    }
+    const token = randomToken();
+    let rec = {
+      requestId: newRequestId(), tokenHash: await sha256Hex(token), customerId: v.customerId, kind: v.kind,
+      state: null, turns: [], clarifyTurns: 0, fdeInvocations: 0, createdAt: at, updatedAt: at,
+    };
+    rec = audit(rec, "start", "clarifying");
+    rec = appendTurn(rec, "customer", v.text, at);
+    rec = await chatAdvance(env, rec, fetchImpl);
+    await saveChat(env, rec);
+    return json(200, { ...chatView(rec), token });
+  }
+  let rec = await loadChat(env, v.requestId);
+  if (!rec || !rec.state) return json(404, { ok: false, error: "unknown_request" });
+  if (rec.tokenHash !== await sha256Hex(v.token)) return json(403, { ok: false, error: "invalid_token" });
+  if (rec.state === "handed_off") return json(200, chatView(rec));
+  if (rec.state === "frozen") return json(200, chatView(await chatFreezeAndHandOff(env, rec)));
+  const afterId = lastId(rec);
+  const submit = v.choice === SUBMIT_CHIP.id;
+  let text = v.text ?? "";
+  if (v.choice && !submit) {
+    const std = ccStandardsFor(v.choice);
+    rec = { ...rec, standards: { choice: std.choice, label: std.label } };
+    if (!text) text = "Standards: " + std.label;
+  }
+  if (submit && !text) text = SUBMIT_CHIP.label;
+  rec = appendTurn(rec, "customer", text, at);
+  if (submit || (rec.clarifyTurns ?? 0) >= CC_CLARIFY_CAP) {
+    rec = await chatFreezeAndHandOff(env, rec, submit ? "freeze_confirmed" : "freeze_cap");
+  } else {
+    rec = await chatAdvance(env, rec, fetchImpl);
+    await saveChat(env, rec);
+  }
+  return json(200, chatView(rec, afterId));
+}
+export { CC_STANDARDS_CHOICES };
+/** Test hook: the stored chat record (scoped key), for audit and isolation checks. */
+export async function loadChatForTests(env, requestId) { return loadChat(env, requestId); }
 
 export default {
   async fetch(request, env) {
@@ -433,6 +599,17 @@ export default {
       return json(200, { ok: true, id, status: decided.entry.status, approvedBy: decided.entry.approvedBy ?? null, approvedAt: decided.entry.approvedAt ?? null });
     }
 
+    if (url.pathname === "/v1/conversation" && request.method === "GET") {
+      if (!authorized(env, request)) return unauthorized();
+      const requestId = (url.searchParams.get("requestId") ?? "").trim();
+      if (!REQUEST_ID_RE.test(requestId)) return json(400, { ok: false, error: "invalid_request_id" });
+      const rec = await loadChat(env, requestId);
+      if (!rec) return json(404, { ok: false, error: "unknown_request" });
+      const token = requestToken(request, null);
+      if (!token || rec.tokenHash !== await sha256Hex(token)) return json(403, { ok: false, error: "invalid_token" });
+      return json(200, chatView(rec, Number(url.searchParams.get("since") ?? 0) || 0));
+    }
+
     const relayPaths = new Set(["/v1/conversation", "/v1/signup"]);
     if (request.method !== "POST" || !relayPaths.has(url.pathname)) {
       return json(404, { ok: false, error: "not_found" });
@@ -442,7 +619,13 @@ export default {
     let payload;
     try { payload = await request.json(); } catch { return json(400, { ok: false, error: "invalid_json" }); }
 
+    if (url.pathname === "/v1/conversation" && payload && typeof payload === "object" && "action" in payload) {
+      const v = ccValidateChatInput(payload);
+      if (!v.ok) return json(400, { ok: false, error: "validation", fields: v.fields });
+      return handleChatPost(env, v.value, globalThis.fetch);
+    }
     if (url.pathname === "/v1/conversation") {
+      // Legacy shape (PROBE path and older clients): forwarded unchanged to FDE's webhook.
       return handleConversationPost(request, env, payload);
     }
 

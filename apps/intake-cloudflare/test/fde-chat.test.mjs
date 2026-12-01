@@ -34,7 +34,7 @@ test("GET /api/fde-conversation.php polls the relay with the server bearer, not 
     assert.equal(r.json.turns[0].role, "fde");
     assert.equal(r.json.turns[0].text, "What outcome do you need?");
     assert.equal(seen.length, 1);
-    assert.equal(seen[0].url.includes("/v1/conversation-reply?"), true);
+    assert.equal(seen[0].url.includes("/v1/conversation?"), true);
     assert.equal(seen[0].url.includes("requestId=REQ-FDE-20261130-aaaaaaaaaaaa"), true);
     assert.equal(seen[0].url.includes("token=" + token), true);
     assert.equal(seen[0].auth, "Bearer lead-key-for-tests");

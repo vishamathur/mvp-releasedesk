@@ -8,7 +8,12 @@ compatibility_date = "2026-11-01"
 workers_dev = true
 preview_urls = false
 
+# Optional: GROK_API_KEY (secret) turns on the Grok clarifier; without it the relay uses canned questions.
+#   printf %s "$KEY" | wrangler secret put GROK_API_KEY --name releasedesk-fde
+
 [vars]
+# Clarifier model only (fast, low cost). GROK_MODEL on the Pages project is separate and unchanged.
+CLARIFIER_MODEL = "grok-4-1-fast-non-reasoning"
 # Hosted FDE on-customer-conversation routine webhook (not a Lead URL).
 FDE_ROUTINE_WEBHOOK_URL = "https://api2.cursor.sh/automations/webhook/a840d092-13d8-5357-88a7-f24dc664ce90"
 

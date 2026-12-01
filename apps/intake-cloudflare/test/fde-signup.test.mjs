@@ -177,32 +177,3 @@ test("front end: New customer is available even when the current list is empty",
   assert.ok(!js.includes("Submit to Release Desk Lead"));
 });
 
-test("GET /api/fde-customers.php: uses the relay directory when live and falls back to the store snapshot", async () => {
-  const store = {
-    version: 1,
-    customers: [
-      { customerId: "cust_temp_a", name: "Store A", status: "active", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" },
-      { customerId: "cust_temp_pending", name: "Store Pending", status: "pending", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" },
-    ],
-    requests: [],
-  };
-  const fallback = await call(worker, testEnv({ CUSTOMER_STORE_JSON: JSON.stringify(store) }), getReq("/api/fde-customers.php"));
-  assert.deepEqual(fallback.json.customers.map((c) => c.customerId), ["cust_temp_a"]);
-
-  const seen = [];
-  const real = globalThis.fetch;
-  globalThis.fetch = async (url) => {
-    seen.push(String(url));
-    return new Response(JSON.stringify({ ok: true, customers: [{ customerId: "cust_temp_b", name: "Relay B" }] }), { status: 200, headers: { "content-type": "application/json" } });
-  };
-  try {
-    const r = await call(worker, liveEnv({ CUSTOMER_STORE_JSON: JSON.stringify(store) }), getReq("/api/fde-customers.php"));
-    assert.equal(r.status, 200);
-    assert.deepEqual(r.json.customers, [
-      { customerId: "cust_temp_a", name: "Store A" },
-      { customerId: "cust_temp_b", name: "Relay B" },
-    ]);
-    assert.equal(r.json.customers.some((c) => c.customerId === "cust_temp_pending"), false);
-  } finally { globalThis.fetch = real; }
-  assert.deepEqual(seen, [FDE_URL + "/v1/customers"]);
-});

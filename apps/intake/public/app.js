@@ -473,7 +473,7 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
 
 
   // ---- FDE front door (current-customer conversation + public new-customer signup)
-  const FDE_NOT_LIVE_MSG = "The FDE conversation front door is not live. This site still posts to Intake's webhook. Use the request form.";
+  const FDE_NOT_LIVE_MSG = "The chat is unavailable right now. Please try again later.";
   const FDE_NO_CUSTOMER_MSG = "Only a listed current customer can start an enhancement request or a new application.";
   const FDE_SIGNUP_PATH = "api/fde-signup.php";
   const FDE_SIGNUP_OK_MSG = "received, pending review";
@@ -529,12 +529,6 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
   let frontDoor = { mode: "intake-webhook", liveDestination: "intake-webhook", fdeConversationPath: "/api/fde-conversation.php", fdeConversationLive: false };
   let currentCustomers = [];
   const fdeCustomerSelect = $("#fde-customer");
-  const fdeKindSelect = $("#fde-kind");
-  const fdeWork = $("#fde-customer-work");
-  const selectedIsCurrent = () => {
-    const id = fdeCustomerSelect && fdeCustomerSelect.value;
-    return !!(id && currentCustomers.some((c) => c.customerId === id));
-  };
   const populateCustomers = (list) => {
     currentCustomers = Array.isArray(list) ? list.filter((c) => c && c.customerId) : [];
     if (!fdeCustomerSelect) return;
@@ -542,207 +536,28 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
     fdeCustomerSelect.replaceChildren();
     const ph = document.createElement("option");
     ph.value = "";
-    ph.textContent = currentCustomers.length ? "Select a current customer" : "No current customers";
+    ph.textContent = currentCustomers.length ? "Select your organisation" : "No current customers";
     fdeCustomerSelect.appendChild(ph);
     for (const c of currentCustomers) {
       const o = document.createElement("option");
       o.value = c.customerId;
-      o.textContent = c.name && c.name !== c.customerId ? (c.customerId + " — " + c.name) : c.customerId;
+      o.textContent = c.name || c.customerId;
       fdeCustomerSelect.appendChild(o);
     }
     if (prev && currentCustomers.some((c) => c.customerId === prev)) fdeCustomerSelect.value = prev;
   };
-  const renderCustomerWork = (requests) => {
-    if (!fdeWork) return;
-    fdeWork.replaceChildren();
-    if (!selectedIsCurrent()) { fdeWork.hidden = true; return; }
-    const items = Array.isArray(requests) ? requests : [];
-    fdeWork.hidden = false;
-    fdeWork.appendChild(el("p", items.length ? "Your items" : "No items for this customer.", "hint"));
-    if (!items.length) return;
-    const ul = document.createElement("ul");
-    ul.className = "fde-customer-items";
-    for (const item of items) {
-      const li = document.createElement("li");
-      li.append(el("strong", item.id || ""), el("span", item.title ? " — " + item.title : ""), el("p", item.summary || "", "hint"));
-      ul.appendChild(li);
-    }
-    fdeWork.appendChild(ul);
-  };
-  const loadCustomerWork = async () => {
-    const id = fdeCustomerSelect && fdeCustomerSelect.value;
-    if (!id || !selectedIsCurrent()) { renderCustomerWork([]); return; }
-    try {
-      const d = await (await fetch("api/fde-customers.php?customerId=" + encodeURIComponent(id))).json();
-      renderCustomerWork(d && d.current === true && Array.isArray(d.requests) ? d.requests : []);
-    } catch { renderCustomerWork([]); }
-  };
   const setFrontDoorLive = (live) => {
-    const btn = $("#fde-conversation-submit");
-    const note = $("#front-door-live-note");
-    const hintEl = $("#fde-conversation-hint");
     document.body.classList.toggle("fde-live", !!live);
     if (document.body.classList.contains("submissions-paused")) return;
-    if (!btn) return;
-    const kind = fdeKindSelect && fdeKindSelect.value;
-    const canCreate = !!live && selectedIsCurrent() && (kind === "er" || kind === "nc");
+    const btn = $("#fde-conversation-submit");
+    if (btn) { btn.disabled = !live; btn.textContent = live ? "Start chat" : "Chat unavailable"; }
+    const note = $("#front-door-live-note");
+    if (note) note.textContent = live ? "Three quick steps. A person approves every gate." : "The chat is unavailable right now. Please try again later.";
     const signupBtn = $("#fde-signup-submit");
     const signupHint = $("#fde-signup-hint");
-    if (live) {
-      btn.classList.remove("not-live");
-      if (signupBtn) { signupBtn.classList.remove("not-live"); signupBtn.disabled = false; signupBtn.textContent = "Submit for review"; }
-      if (signupHint) signupHint.textContent = "A person reviews this request. You will only see a confirmation, not whether a name is already listed.";
-      if (!currentCustomers.length) {
-        btn.disabled = true;
-        btn.textContent = "Start an ER or application (no current customers)";
-        if (note) note.textContent = "Live destination is FDE. Listed current customers can start an ER or a new application. New organisations can use New customer.";
-        if (hintEl) hintEl.textContent = FDE_NO_CUSTOMER_MSG + " Use New customer to request to be listed.";
-      } else if (!canCreate) {
-        btn.disabled = true;
-        btn.textContent = "Select a customer and ER or new application";
-        if (note) note.textContent = "Live: choose your customer and whether this is an enhancement request or a new application, or use New customer.";
-        if (hintEl) hintEl.textContent = "You will only see your own items. FDE turns your message into a hashed requirements baseline. A person approves every gate.";
-      } else {
-        btn.disabled = false;
-        btn.textContent = "Send";
-        if (note) note.textContent = "Live: your message goes to FDE's conversation endpoint.";
-        if (hintEl) hintEl.textContent = "Chat with FDE here. At most three clarifying questions, then FDE freezes the requirements once and Lead opens the request. A person approves every gate.";
-      }
-    } else {
-      btn.disabled = true;
-      btn.classList.add("not-live");
-      btn.textContent = "Start with FDE (not live)";
-      if (signupBtn) { signupBtn.disabled = true; signupBtn.classList.add("not-live"); signupBtn.textContent = "Submit for review (not live)"; }
-      if (signupHint) signupHint.textContent = "This form posts only to /api/fde-signup.php. It is not live until the FDE front door is live.";
-      if (note) note.textContent = "This path is not live. The site's destination is still Intake's webhook. Use the request form below.";
-      if (hintEl) hintEl.textContent = "This form is wired only to " + frontDoor.fdeConversationPath + ", which is not live and is not the site's destination. It will not send a request until that endpoint exists, is reviewed, and the front-door switch is changed from intake-webhook.";
-    }
+    if (signupBtn) { signupBtn.classList.toggle("not-live", !live); signupBtn.disabled = !live; signupBtn.textContent = live ? "Submit for review" : "Submit for review (not live)"; }
+    if (signupHint) signupHint.textContent = live ? "A person reviews every request." : "Not live yet.";
   };
-  const fdeThread = $("#fde-chat-thread");
-  const fdeChat = $("#fde-chat");
-  const fdeTyping = $("#fde-typing");
-  const chatKey = (id) => "rd-fde-chat:" + id;
-  const loadChatSession = (id) => {
-    try { return JSON.parse(sessionStorage.getItem(chatKey(id)) || "null"); } catch { return null; }
-  };
-  const saveChatSession = (id, rec) => {
-    try { sessionStorage.setItem(chatKey(id), JSON.stringify(rec)); } catch { /* ignore */ }
-  };
-  const appendTurn = (role, text) => {
-    if (!fdeThread || !text) return;
-    if (fdeChat) fdeChat.hidden = false;
-    const li = el("li", text, role === "fde" ? "fde" : "customer");
-    fdeThread.appendChild(li);
-    li.scrollIntoView({ block: "nearest" });
-  };
-  const resetThread = () => { if (fdeThread) fdeThread.replaceChildren(); if (fdeTyping) fdeTyping.hidden = true; };
-  const setTyping = (on) => { if (fdeTyping) fdeTyping.hidden = !on; };
-  const showTurns = (turns, fromId) => {
-    const seen = fromId || 0;
-    let max = seen;
-    for (const t of Array.isArray(turns) ? turns : []) {
-      if (!t || t.id <= seen) continue;
-      appendTurn(t.role, t.text);
-      if (t.id > max) max = t.id;
-    }
-    return max;
-  };
-  const pollPath = (sess, since) => "api/fde-conversation.php?requestId=" + encodeURIComponent(sess.requestId) + "&token=" + encodeURIComponent(sess.token) + "&since=" + encodeURIComponent(since != null ? since : (sess.cursor || 0));
-  const fdeReplyForm = $("#fde-chat-reply");
-  const fdeReplyInput = $("#fde-chat-reply-input");
-  const persistSession = (customerId, sess) => {
-    const kind = (sess && sess.kind) || (fdeKindSelect && fdeKindSelect.value) || "";
-    const next = { ...sess, kind, customerId };
-    saveChatSession(customerId, next);
-    return next;
-  };
-  const sessionForActiveChat = () => {
-    const selected = (fdeCustomerSelect && fdeCustomerSelect.value || "").trim();
-    if (selected) {
-      const s = loadChatSession(selected);
-      if (s && s.requestId && s.token) return { customerId: s.customerId || selected, sess: s };
-    }
-    for (const c of currentCustomers) {
-      const s = loadChatSession(c.customerId);
-      if (s && s.requestId && s.token) return { customerId: s.customerId || c.customerId, sess: s };
-    }
-    return null;
-  };
-  const enterChatMode = (customerId, sess) => {
-    if (fdeChat) fdeChat.hidden = false;
-    if (fdeConversationForm) fdeConversationForm.classList.add("in-chat");
-    if (fdeReplyForm) fdeReplyForm.hidden = false;
-    if (sess && sess.kind && fdeKindSelect && !fdeKindSelect.value) fdeKindSelect.value = sess.kind;
-    persistSession(customerId, sess);
-  };
-  let pollTimer = 0;
-  let pollTick = null;
-  const stopPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; } };
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && pollTick) pollTick(); });
-  const startPoll = (customerId, sess) => {
-    stopPoll();
-    if (!sess || !sess.requestId || !sess.token) return;
-    enterChatMode(customerId, sess);
-    const tick = async () => {
-      if (document.hidden) return;
-      try {
-        const d = await (await fetch(pollPath(sess))).json();
-        if (!d || d.ok !== true) return;
-        const before = sess.cursor || 0;
-        sess.cursor = showTurns(d.turns, sess.cursor);
-        persistSession(customerId, sess);
-        if ((d.turns || []).some((t) => t.role === "fde" && t.id > before)) setTyping(false);
-      } catch { /* next tick */ }
-    };
-    pollTick = tick;
-    pollTimer = setInterval(tick, 3000);
-    tick();
-  };
-  const restoreChat = async (customerId, sess) => {
-    if (!sess || !sess.requestId || !sess.token) return;
-    enterChatMode(customerId, sess);
-    try {
-      const d = await (await fetch(pollPath(sess, 0))).json();
-      if (d && d.ok === true) {
-        resetThread();
-        sess.cursor = showTurns(d.turns, 0);
-        persistSession(customerId, sess);
-        const turns = Array.isArray(d.turns) ? d.turns : [];
-        const last = turns.length ? turns[turns.length - 1] : null;
-        setTyping(!last || last.role !== "fde");
-      }
-    } catch { /* startPoll will retry */ }
-    startPoll(customerId, sess);
-  };
-  const showAdvisory = (advisory) => {
-    if (advisory && advisory.text) {
-      if (fdeChat) fdeChat.hidden = false;
-      if (fdeThread && !fdeThread.children.length) appendTurn("fde", advisory.text);
-    }
-  };
-
-  if (fdeCustomerSelect) fdeCustomerSelect.addEventListener("change", async () => {
-    stopPoll();
-    resetThread();
-    if (fdeChat) fdeChat.hidden = true;
-    if (fdeConversationForm) fdeConversationForm.classList.remove("in-chat");
-    if (fdeReplyForm) fdeReplyForm.hidden = true;
-    await loadCustomerWork();
-    const id = fdeCustomerSelect.value;
-    if (id && selectedIsCurrent()) {
-      try {
-        const d = await (await fetch("api/fde-customers.php?customerId=" + encodeURIComponent(id))).json();
-        if (d && d.current === true) {
-          renderCustomerWork(Array.isArray(d.requests) ? d.requests : []);
-          showAdvisory(d.advisory);
-        }
-      } catch { /* keep work from loadCustomerWork */ }
-      const sess = loadChatSession(id);
-      if (sess && sess.requestId && sess.token) restoreChat(id, sess);
-    }
-    setFrontDoorLive(frontDoor.fdeConversationLive);
-  });
-  if (fdeKindSelect) fdeKindSelect.addEventListener("change", () => setFrontDoorLive(frontDoor.fdeConversationLive));
   const fdeSignupOpen = $("#fde-signup-open");
   if (fdeSignupOpen) fdeSignupOpen.addEventListener("click", () => { setFdeSignupMode(true); setFrontDoorLive(frontDoor.fdeConversationLive); });
   const fdeSignupBack = $("#fde-signup-back");
@@ -775,105 +590,187 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
     } catch { if (st) { st.className = "error"; st.textContent = "Network error. Please try again."; } }
     finally { if (!document.body.classList.contains("submissions-paused")) setFrontDoorLive(frontDoor.fdeConversationLive); }
   });
-  $("#fde-conversation-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const st = $("#fde-conversation-status"); st.textContent = ""; st.className = "";
-    if (document.body.classList.contains("submissions-paused")) { st.className = "error"; st.textContent = PAUSE_MSG; return; }
-    if (!frontDoor.fdeConversationLive) { st.className = "error"; st.textContent = FDE_NOT_LIVE_MSG; return; }
-    const f = e.target.elements;
-    const customerId = (f.customerId && f.customerId.value || "").trim();
-    const kind = (f.kind && f.kind.value || "").trim();
-    if (!selectedIsCurrent() || (kind !== "er" && kind !== "nc")) {
-      st.className = "error"; st.textContent = FDE_NO_CUSTOMER_MSG; return;
-    }
-    if (!f.contactName.value.trim() || !f.email.value.trim() || !f.need.value.trim() || !f.consent.checked) {
-      st.className = "error"; st.textContent = "Please add your name, email, what you need, and consent first."; return;
-    }
-    const need = f.need.value;
-    const btn = $("#fde-conversation-submit"); btn.disabled = true; btn.textContent = "Sending…";
-    try {
-      const path = String(frontDoor.fdeConversationPath || "/api/fde-conversation.php").replace(/^\//, "");
-      const sess = loadChatSession(customerId) || {};
-      const payload = { customerId, kind, contactName: f.contactName.value, email: f.email.value, company: f.company.value, need, consent: f.consent.checked };
-      if (sess.requestId && sess.token) { payload.requestId = sess.requestId; payload.token = sess.token; }
-      const [r, d] = await post(path, payload);
-      if (d.error === "submissions_paused") { applyPause(true); st.className = "error"; st.textContent = d.message || PAUSE_MSG; return; }
-      if (r.ok && d.ok) {
-        appendTurn("customer", need);
-        f.need.value = "";
-        const prev = sess.cursor || 0;
-        const shownCustomer = (d.turns || []).find((t) => t && t.role === "customer" && t.id > prev);
-        const next = { requestId: d.requestId, token: d.token || sess.token, cursor: prev, kind };
-        next.cursor = showTurns(d.turns, shownCustomer ? shownCustomer.id : prev);
-        persistSession(customerId, next);
-        st.className = ""; st.textContent = d.message || ("Sent to FDE. Your reference is " + d.requestId + ".");
-        setTyping(!(d.turns || []).some((t) => t.role === "fde"));
-        startPoll(customerId, next);
-        return;
-      }
-      if (d.error === "fde_conversation_not_live") { setFrontDoorLive(false); st.className = "error"; st.textContent = d.message || FDE_NOT_LIVE_MSG; return; }
-      if (d.error === "not_current_customer") { st.className = "error"; st.textContent = d.message || FDE_NO_CUSTOMER_MSG; return; }
-      if (d.error === "validation") { st.className = "error"; st.textContent = "Please check: " + (d.fields || []).join(", ") + "."; return; }
-      st.className = "error";
-      st.textContent = r.status === 429 ? "Too many submissions. Please try again later." : (d.message || "The FDE conversation front door is not live. Use the request form.");
-    } catch { st.className = "error"; st.textContent = "Network error. Please try again."; }
-    finally { if (!document.body.classList.contains("submissions-paused")) setFrontDoorLive(frontDoor.fdeConversationLive); }
-  });
-  const sendChatFollowUp = async () => {
-    const st = $("#fde-conversation-status"); st.textContent = ""; st.className = "";
-    if (document.body.classList.contains("submissions-paused")) { st.className = "error"; st.textContent = PAUSE_MSG; return; }
-    if (!frontDoor.fdeConversationLive) { st.className = "error"; st.textContent = FDE_NOT_LIVE_MSG; return; }
-    const text = (fdeReplyInput && fdeReplyInput.value || "").trim();
-    if (!text) return;
-    const active = sessionForActiveChat();
-    const customerId = active && (active.customerId || (active.sess && active.sess.customerId));
-    const sess = active && active.sess || {};
-    if (!customerId || !sess.requestId || !sess.token) {
-      st.className = "error"; st.textContent = FDE_NO_CUSTOMER_MSG; return;
-    }
-    const kind = (sess.kind || (fdeKindSelect && fdeKindSelect.value) || "").trim();
-    const path = String(frontDoor.fdeConversationPath || "/api/fde-conversation.php").replace(/^\//, "");
-    const btn = $("#fde-chat-reply-send"); if (btn) btn.disabled = true;
-    setTyping(true);
-    try {
-      const payload = {
-        requestId: sess.requestId,
-        token: sess.token,
-        customerId,
-        messages: [{ role: "customer", text, at: new Date().toISOString() }],
-      };
-      if (kind === "er" || kind === "nc") payload.kind = kind;
-      const [r, d] = await post(path, payload);
-      if (d.error === "submissions_paused") { applyPause(true); st.className = "error"; st.textContent = d.message || PAUSE_MSG; return; }
-      if (r.ok && d.ok) {
-        appendTurn("customer", text);
-        if (fdeReplyInput) fdeReplyInput.value = "";
-        const prev = sess.cursor || 0;
-        const shownCustomer = (d.turns || []).find((t) => t && t.role === "customer" && t.id > prev);
-        sess.cursor = showTurns(d.turns, shownCustomer ? shownCustomer.id : prev);
-        persistSession(customerId, sess);
-        setTyping(!(d.turns || []).some((t) => t.role === "fde"));
-        startPoll(customerId, sess);
-        if (fdeCustomerSelect && !fdeCustomerSelect.value) fdeCustomerSelect.value = customerId;
-        return;
-      }
-      if (d.error === "not_current_customer") { st.className = "error"; st.textContent = d.message || FDE_NO_CUSTOMER_MSG; return; }
-      st.className = "error";
-      st.textContent = r.status === 429 ? "Too many submissions. Please try again later." : (d.message || "FDE did not accept the message. Please try again shortly.");
-    } catch { st.className = "error"; st.textContent = "Network error. Please try again."; }
-    finally { if (btn) btn.disabled = false; }
-  };
+
+  // ---- FDE chat: 3 steps (choose, fchat, done). The relay owns the conversation state; this page only renders it.
+  const CHAT_PATH = "api/fde-conversation.php";
+  const SESSION_KEY = "rd-fde-chat-v2";
+  const fdeThread = $("#fde-chat-thread");
+  const fdeChat = $("#fde-chat");
+  const fdeTyping = $("#fde-typing");
+  const fdeChips = $("#fde-chips");
+  const fdeSummary = $("#fde-summary");
+  const fdeReplyForm = $("#fde-chat-reply");
+  const fdeReplyInput = $("#fde-chat-reply-input");
   const fdeReplySend = $("#fde-chat-reply-send");
-  if (fdeReplySend) fdeReplySend.addEventListener("click", (e) => { e.preventDefault(); sendChatFollowUp(); });
-  if (fdeReplyInput) fdeReplyInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChatFollowUp(); }
-  });
-  if (fdeConversationForm) fdeConversationForm.addEventListener("submit", (e) => {
-    if (fdeConversationForm.classList.contains("in-chat")) {
-      e.preventDefault();
-      sendChatFollowUp();
+  const fdeDone = $("#fde-done");
+  const chatErr = $("#fde-chat-error");
+  let fchat = null; // { requestId, token, cursor, state }
+  let pending = false;
+  const loadSession = () => { try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch { return null; } };
+  const saveSession = (s) => { try { if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s)); else localStorage.removeItem(SESSION_KEY); } catch { /* private mode */ } };
+  const setStep = (n) => {
+    $$("#fde-steps li").forEach((li) => { if (Number(li.dataset.step) === n) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current"); li.classList.toggle("done", Number(li.dataset.step) < n); });
+    if (fdeConversationForm) fdeConversationForm.hidden = n !== 1 || fdeSignupMode;
+    if (fdeChat) fdeChat.hidden = n !== 2;
+    if (fdeDone) fdeDone.hidden = n !== 3;
+  };
+  const fieldError = (id, msg) => { const e = $("#" + id); if (!e) return; e.textContent = msg || ""; e.hidden = !msg; };
+  const showChatError = (msg) => { if (!chatErr) return; chatErr.textContent = msg || ""; chatErr.hidden = !msg; };
+  const setPending = (on) => {
+    pending = on;
+    if (fdeTyping) fdeTyping.hidden = !on;
+    if (fdeReplySend) fdeReplySend.disabled = on;
+    if (fdeReplyInput) fdeReplyInput.setAttribute("aria-busy", String(on));
+    $$("button", fdeChips || document.createElement("div")).forEach((b) => { b.disabled = on; });
+    const confirm = $("#fde-summary-confirm"); if (confirm) confirm.disabled = on;
+  };
+  const appendTurn = (role, text) => {
+    if (!fdeThread || !text) return;
+    const li = el("li", null, role === "fde" ? "fde" : "customer");
+    li.append(el("span", role === "fde" ? "FDE" : "You", "who sr-only"), el("p", text));
+    fdeThread.appendChild(li);
+    li.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+  const renderChips = (turn) => {
+    if (!fdeChips) return;
+    fdeChips.replaceChildren();
+    const chips = turn && Array.isArray(turn.chips) ? turn.chips : [];
+    const visible = chips.filter((c) => !(fdeSummary && !fdeSummary.hidden && (c.id === "submit" || c.label === "Add one more detail")));
+    fdeChips.hidden = !visible.length;
+    fdeChips.classList.toggle("standards", turn && turn.chipKind === "standards");
+    for (const c of visible) {
+      const b = el("button", null, "chip" + (c.id === "standard-template" ? " primary-chip" : ""));
+      b.type = "button";
+      b.append(el("strong", c.label));
+      if (c.note) b.append(el("small", c.note));
+      b.addEventListener("click", () => {
+        if (c.id) sendTurn({ choice: c.id }, c.label);
+        else if (fdeReplyInput) { fdeReplyInput.value = c.label === "Add one more detail" ? "" : c.label; fdeReplyInput.focus(); }
+      });
+      fdeChips.appendChild(b);
     }
-  }, true);
+  };
+  const renderSummary = (s) => {
+    if (!fdeSummary) return;
+    fdeSummary.hidden = !s;
+    if (!s) return;
+    const dl = $("#fde-summary-list"); dl.replaceChildren();
+    const rows = [["Type", s.kind], ["Need", s.need], ["Standards", s.standards], ["Details", (s.details || []).join(" · ") || "None"]];
+    for (const [k, v] of rows) dl.append(el("dt", k), el("dd", v));
+  };
+  const showDone = (view) => {
+    const ref = $("#fde-done-ref"); if (ref) ref.textContent = view.requestId;
+    const track = $("#fde-done-track");
+    if (track) track.href = "#chat=" + encodeURIComponent(view.requestId) + "&t=" + encodeURIComponent(fchat.token);
+    setStep(3);
+    if (fdeDone) fdeDone.focus();
+  };
+  const applyView = (view, opts = {}) => {
+    if (!view || !view.requestId) return;
+    fchat = { requestId: view.requestId, token: view.token || (fchat && fchat.token), cursor: view.cursor || 0, state: view.state };
+    saveSession(fchat);
+    let lastFde = null;
+    for (const t of view.turns || []) {
+      if (opts.skipCustomerUpTo != null && t.role === "customer" && t.id <= opts.skipCustomerUpTo) continue;
+      if (opts.skipEcho && t.role === "customer") continue;
+      appendTurn(t.role, t.text);
+      if (t.role === "fde") lastFde = t;
+    }
+    renderSummary(view.summary);
+    renderChips(lastFde);
+    if (view.state === "handed_off") { showDone(view); return; }
+    if (view.state === "frozen") {
+      showChatError("Your requirements are saved. Sending them to Release Desk is taking longer than usual.");
+      renderChips({ chips: [{ id: "submit", label: "Try sending again" }] });
+    }
+    setStep(2);
+  };
+  const sendTurn = async (extra, echo) => {
+    if (pending || !fchat) return;
+    showChatError("");
+    appendTurn("customer", echo);
+    setPending(true);
+    try {
+      const [r, d] = await post(CHAT_PATH, { action: "turn", requestId: fchat.requestId, token: fchat.token, ...extra });
+      if (d.error === "submissions_paused") { applyPause(true); showChatError(d.message || PAUSE_MSG); return; }
+      if (r.ok && d.ok) { applyView(d, { skipEcho: true }); return; }
+      if (d.error === "invalid_token" || d.error === "unknown_request") { saveSession(null); showChatError(d.message || "This conversation has expired. Please start again."); return; }
+      showChatError(r.status === 429 ? "You're sending messages quickly. Please wait a moment." : (d.message || "That didn't go through. Please try again."));
+    } catch { showChatError("Network problem. Check your connection and try again."); }
+    finally { setPending(false); if (fdeReplyInput && !fdeChat.hidden) fdeReplyInput.focus(); }
+  };
+  if (fdeReplyForm) fdeReplyForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (pending) return;
+    if (fchat && fchat.draft) { startChat(); return; }
+    const text = (fdeReplyInput.value || "").trim();
+    if (!text) { showChatError("Type a message first."); fdeReplyInput.focus(); return; }
+    fdeReplyInput.value = "";
+    sendTurn({ text }, text);
+  });
+  if (fdeReplyInput) fdeReplyInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); fdeReplyForm.requestSubmit(); }
+  });
+  const editBtn = $("#fde-summary-edit");
+  if (editBtn) editBtn.addEventListener("click", () => { if (fdeReplyInput) { fdeReplyInput.placeholder = "What should change?"; fdeReplyInput.focus(); } });
+  const confirmBtn = $("#fde-summary-confirm");
+  if (confirmBtn) confirmBtn.addEventListener("click", () => sendTurn({ choice: "submit" }, "Confirmed"));
+  const newBtn = $("#fde-done-new");
+  if (newBtn) newBtn.addEventListener("click", () => { saveSession(null); fchat = null; if (fdeThread) fdeThread.replaceChildren(); renderSummary(null); renderChips(null); setStep(1); if (fdeCustomerSelect) fdeCustomerSelect.focus(); });
+
+  // Step 1: inline validation, then the first message opens the fchat.
+  if (fdeConversationForm) fdeConversationForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = fdeConversationForm.elements;
+    const customerId = (f.customerId.value || "").trim();
+    const kindEl = fdeConversationForm.querySelector('input[name="kind"]:checked');
+    const errs = [];
+    fieldError("fde-customer-err", customerId ? "" : "Choose your organisation."); if (!customerId) errs.push(f.customerId);
+    fieldError("fde-kind-err", kindEl ? "" : "Choose one."); if (!kindEl) errs.push(fdeConversationForm.querySelector('input[name="kind"]'));
+    fieldError("fde-consent-err", f.consent.checked ? "" : "Please agree to continue."); if (!f.consent.checked) errs.push(f.consent);
+    if (errs.length) { errs[0].focus(); return; }
+    if (!frontDoor.fdeConversationLive) { const st = $("#fde-conversation-status"); st.className = "error"; st.textContent = FDE_NOT_LIVE_MSG; return; }
+    fchat = { draft: { customerId, kind: kindEl.value } };
+    if (fdeThread) fdeThread.replaceChildren();
+    appendTurn("fde", kindEl.value === "er" ? "Hi! Which application should change, and what should it do differently?" : "Hi! What should the new application do, and who is it for?");
+    setStep(2);
+    if (fdeReplyInput) { fdeReplyInput.placeholder = "Describe what you need"; fdeReplyInput.focus(); }
+  });
+  // The first chat message is the start turn.
+  const startChat = async () => {
+    const text = (fdeReplyInput.value || "").trim();
+    if (text.length < 10) { showChatError("A sentence or two helps FDE (10+ characters)."); fdeReplyInput.focus(); return; }
+    showChatError("");
+    fdeReplyInput.value = "";
+    appendTurn("customer", text);
+    setPending(true);
+    try {
+      const [r, d] = await post(CHAT_PATH, { action: "start", customerId: fchat.draft.customerId, kind: fchat.draft.kind, text, consent: true });
+      if (d.error === "submissions_paused") { applyPause(true); showChatError(d.message || PAUSE_MSG); return; }
+      if (r.ok && d.ok) { fchat = null; applyView(d, { skipEcho: true }); fdeReplyInput.placeholder = "Type your message"; return; }
+      if (d.error === "not_current_customer") { showChatError(d.message || FDE_NO_CUSTOMER_MSG); return; }
+      if (d.error === "validation") { showChatError("Please check your message and try again."); return; }
+      showChatError(r.status === 429 ? "Too many new chats. Please try again in a few minutes." : (d.message || "That didn't go through. Please try again."));
+    } catch { showChatError("Network problem. Check your connection and try again."); }
+    finally { setPending(false); fdeReplyInput.focus(); }
+  };
+
+  const restoreFrom = async (s) => {
+    if (!s || !s.requestId || !s.token) return false;
+    try {
+      const r = await fetch(CHAT_PATH + "?requestId=" + encodeURIComponent(s.requestId) + "&token=" + encodeURIComponent(s.token) + "&since=0");
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) { if (r.status === 403 || r.status === 404) saveSession(null); return false; }
+      fchat = { requestId: s.requestId, token: s.token };
+      if (fdeThread) fdeThread.replaceChildren();
+      applyView({ ...d, token: s.token });
+      return true;
+    } catch { return false; }
+  };
+  const sessionFromHash = () => {
+    const m = /^#chat=([^&]+)&t=([0-9a-f]{32,128})$/i.exec(location.hash || "");
+    return m ? { requestId: decodeURIComponent(m[1]), token: m[2] } : null;
+  };
 
   (async () => {
     try {
@@ -889,17 +786,7 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
     } catch { populateCustomers([]); }
     setFrontDoorLive(frontDoor.fdeConversationLive);
     if (frontDoor.fdeConversationLive && !currentCustomers.length) setFdeSignupMode(true);
-    const resume = currentCustomers.find((c) => {
-      const s = loadChatSession(c.customerId);
-      return s && s.requestId && s.token;
-    });
-    if (resume && fdeCustomerSelect) {
-      fdeCustomerSelect.value = resume.customerId;
-      setFrontDoorLive(frontDoor.fdeConversationLive);
-      await loadCustomerWork();
-      const sess = loadChatSession(resume.customerId);
-      if (sess) restoreChat(resume.customerId, sess);
-    }
+    if (!(await restoreFrom(sessionFromHash()))) await restoreFrom(loadSession());
   })();
 
   (async () => {

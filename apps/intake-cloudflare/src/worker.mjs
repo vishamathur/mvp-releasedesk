@@ -4,6 +4,7 @@
 // There is no mock mode and no fallback: Grok and the Lead webhook either work or return a real error.
 // scripts/build.mjs concatenates catalogue-data.mjs and this file into dist/_worker.js.
 import { CATALOGUE_RAW } from "./catalogue-data.mjs";
+import * as CC from "../../shared/customer-conversation.mjs";
 
 // ---------------------------------------------------------------- common (common.php)
 
@@ -2123,23 +2124,16 @@ export async function loadPublicCustomerDirectory(cfg) {
   }
 }
 
-/** Dropdown and Send gate: every current (active, non-demo) store customer, union the relay directory. */
+/**
+ * One customer directory: the FDE relay's GET /v1/customers (FDE publishes it from the customer store).
+ * The dropdown and the relay's start gate read the same list. CUSTOMER_STORE_JSON is no longer a gate;
+ * it is used only to list a listed customer's own requests. Fail closed when the relay is unavailable.
+ */
 export async function loadCurrentCustomersPublic(cfg) {
   const store = customerStoreFromCfg(cfg);
-  const fromStore = listCurrentCustomersPublic(store);
   const fromRelay = await loadPublicCustomerDirectory(cfg);
-  if (!fromRelay && fromStore.length === 0) {
-    return { store, customers: [], source: "none" };
-  }
-  const byId = new Map();
-  for (const row of fromStore) byId.set(row.customerId, { customerId: row.customerId, name: row.name });
-  if (fromRelay) {
-    for (const row of fromRelay) {
-      if (!byId.has(row.customerId)) byId.set(row.customerId, { customerId: row.customerId, name: row.name });
-    }
-  }
-  const customers = [...byId.values()].sort((a, b) => a.customerId.localeCompare(b.customerId));
-  return { store, customers, source: fromRelay ? (fromStore.length ? "union" : "relay") : "store" };
+  if (!fromRelay) return { store, customers: [], source: "none" };
+  return { store, customers: fromRelay, source: "relay" };
 }
 
 async function apiFdeCustomers(c) {
@@ -2226,7 +2220,7 @@ async function apiFdeConversationPoll(c) {
   }
   let r, d = {};
   try {
-    const dest = fdeConversationUrl(c.cfg) + "/v1/conversation-reply?requestId=" + encodeURIComponent(requestId) + "&token=" + encodeURIComponent(token) + "&since=" + encodeURIComponent(since);
+    const dest = fdeConversationUrl(c.cfg) + "/v1/conversation?requestId=" + encodeURIComponent(requestId) + "&token=" + encodeURIComponent(token) + "&since=" + encodeURIComponent(since);
     r = await fetch(dest, { headers: { accept: "application/json", authorization: "Bearer " + fdeConversationBearer(c.cfg) } });
     try { d = await r.json(); } catch { d = {}; }
   } catch {
@@ -2235,14 +2229,62 @@ async function apiFdeConversationPoll(c) {
   if (r.status === 403) return respond(403, { ok: false, error: "invalid_token" });
   if (r.status === 404) return respond(404, { ok: false, error: "unknown_request" });
   if (!r.ok || d.ok !== true) return respond(502, { ok: false, error: "fde_rejected", status: r.status });
-  return respond(200, {
-    ok: true, requestId,
+  return respond(200, chatViewOut(d, requestId), { "Cache-Control": "no-store" });
+}
+
+/** Public view of a relay chat record. Same fields for start, turn and restore. */
+function chatViewOut(d, requestId) {
+  return CC.ccCompact({
+    ok: true, requestId: typeof d.requestId === "string" ? d.requestId : requestId,
+    state: CC.CC_STATES.includes(d.state) ? d.state : "clarifying",
+    kind: CC.CC_KINDS.includes(d.kind) ? d.kind : undefined,
     turns: Array.isArray(d.turns) ? d.turns.slice(0, 50) : [],
     cursor: typeof d.cursor === "number" ? d.cursor : 0,
-    pending: d.pending === true,
-    clarifyTurns: d.clarifyTurns ?? 0,
-    clarifyCap: d.clarifyCap ?? 3,
-  }, { "Cache-Control": "no-store" });
+    clarifyTurns: d.clarifyTurns ?? 0, clarifyCap: CC.CC_CLARIFY_CAP,
+    missing: Array.isArray(d.missing) ? d.missing : undefined,
+    standards: typeof d.standards === "string" ? d.standards : undefined,
+    summary: d.summary && typeof d.summary === "object" ? d.summary : undefined,
+    handoff: typeof d.handoff === "string" ? d.handoff : undefined,
+    token: typeof d.token === "string" ? d.token : undefined,
+    trackUrl: "#track",
+  });
+}
+
+/** Chat turn (start or turn): shape-checked here with the shared schema; the relay owns state and the customer gate. */
+async function apiFdeChatTurn(c, body) {
+  const v = CC.ccValidateChatInput(body);
+  if (!v.ok) return respond(400, { ok: false, error: "validation", fields: v.fields });
+  const start = v.value.action === "start";
+  const [ok, retry] = start
+    ? await appRateLimit(c, "fde-conversation", phpInt(c.cfg.RATE_LIMIT_MAX ?? 5), phpInt(c.cfg.RATE_LIMIT_WINDOW_SEC ?? 600))
+    : await appRateLimit(c, "fde-chat-turn", phpInt(c.cfg.CHAT_RATE_LIMIT_MAX ?? 30), phpInt(c.cfg.RATE_LIMIT_WINDOW_SEC ?? 600));
+  if (!ok) return respond(429, { ok: false, error: "rate_limited", message: "Too many messages. Please wait a moment." }, { "Retry-After": String(retry) });
+  const payload = start ? { ...v.value, consent: true } : v.value;
+  let r, d = {};
+  try {
+    r = await fetch(fdeConversationUrl(c.cfg) + "/v1/conversation", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + fdeConversationBearer(c.cfg) },
+      body: JSON.stringify(payload),
+    });
+    try { d = await r.json(); } catch { d = {}; }
+  } catch {
+    await appLog(c, { event: "fde_chat_failed", reason: "unreachable" });
+    return respond(502, { ok: false, error: "fde_unreachable", message: "We couldn't reach FDE. Please try again." });
+  }
+  if (r.status === 403 && d.error === FDE_NOT_CURRENT_CUSTOMER) {
+    await appLog(c, { event: "fde_conversation_rejected", reason: FDE_NOT_CURRENT_CUSTOMER });
+    return respond(403, { ok: false, error: FDE_NOT_CURRENT_CUSTOMER, message: "Only a current customer can start an enhancement or a new application." });
+  }
+  if (r.status === 403) return respond(403, { ok: false, error: "invalid_token", message: "This conversation link has expired. Please start again." });
+  if (r.status === 404) return respond(404, { ok: false, error: "unknown_request", message: "We couldn't find this conversation. Please start again." });
+  if (r.status === 400) return respond(400, { ok: false, error: "validation", fields: Array.isArray(d.fields) ? d.fields : [] });
+  if (!r.ok || d.ok !== true) {
+    await appLog(c, { event: "fde_chat_failed", reason: "status_" + r.status });
+    return respond(502, { ok: false, error: "fde_rejected", message: "FDE couldn't take that message. Please try again." });
+  }
+  await appLog(c, { event: "fde_chat_turn", requestId: d.requestId, action: v.value.action, state: d.state });
+  return respond(200, chatViewOut(d, v.value.requestId));
 }
 
 async function apiFdeConversation(c) {
@@ -2251,6 +2293,10 @@ async function apiFdeConversation(c) {
   if (submissionsPaused(c.cfg)) return submissionsPausedResponse();
   const [body, err] = await appReadJson(c);
   if (err) return respond(...err);
+  if (body && typeof body === "object" && "action" in body) {
+    if (!fdeConversationLive(c.cfg)) return respond(503, { ok: false, error: FDE_CONVERSATION_NOT_LIVE, message: FDE_CONVERSATION_NOT_LIVE_MESSAGE, liveDestination: null });
+    return apiFdeChatTurn(c, body);
+  }
   const [ok, retry] = await appRateLimit(c, "fde-conversation", phpInt(c.cfg.RATE_LIMIT_MAX ?? 5), phpInt(c.cfg.RATE_LIMIT_WINDOW_SEC ?? 600));
   if (!ok) return respond(429, { ok: false, error: "rate_limited", message: "Too many submissions. Please try again later." }, { "Retry-After": String(retry) });
   if (!fdeConversationLive(c.cfg)) {
@@ -2259,7 +2305,12 @@ async function apiFdeConversation(c) {
     return respond(503, { ok: false, error: FDE_CONVERSATION_NOT_LIVE, message: FDE_CONVERSATION_NOT_LIVE_MESSAGE, liveDestination: null });
   }
   const probe = isFdeProbeBody(body);
-  const listed = probe ? { customers: [] } : await loadCurrentCustomersPublic(c.cfg);
+  if (!probe) {
+    // One path: customer chat turns use {action:"start"|"turn"} (apiFdeChatTurn). The old form and
+    // messages shapes are kept only for the PROBE-E2E authenticated-post test.
+    return respond(400, { ok: false, error: "validation", fields: ["action"], message: "Please use the chat to talk to FDE." });
+  }
+  const listed = { customers: [] };
   if (isFdeConversationShaped(body)) {
     const requestId = String(body.requestId).trim();
     if (!/^REQ-[A-Za-z0-9-]+$/.test(requestId)) return respond(400, { ok: false, error: "validation", fields: ["requestId"] });
