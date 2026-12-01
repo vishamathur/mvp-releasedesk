@@ -289,7 +289,8 @@ button.primary,a.button{min-height:44px}
 .fde-summary dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0}
 .fde-summary dt{font-weight:600;color:var(--muted)}.fde-summary dd{margin:0;overflow-wrap:anywhere}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.fde-chat .chat-input{position:sticky;bottom:0;background:var(--surface);padding:8px 0}
+.fde-chat .chat-input{background:var(--surface);padding:8px 0}
+body.fde-live #assistant-open{display:none}
 .fde-chat .chat-input textarea{font:inherit;padding:10px;border:1px solid var(--line-strong);border-radius:var(--r-sm);min-height:44px}
 .fde-done{display:grid;gap:12px;padding:16px;border-radius:var(--r);background:var(--ok-soft)}
 @media (min-width:640px){

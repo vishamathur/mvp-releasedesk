@@ -53,7 +53,7 @@ function cannedTurn(rec) {
     };
   }
   return {
-    reply: "Thanks. I'll freeze these requirements and pass them to Release Desk, where a person reviews every gate. Anything else to add first?",
+    reply: "Thanks, that's enough to start. Check the summary below, then confirm to send it to Release Desk, or edit to add more.",
     chips: [SUBMIT_CHIP, MORE_CHIP], chipKind: "text", missing: [], readyToFreeze: false,
   };
 }

@@ -240,7 +240,10 @@ async function forwardToFde(env, payload, kind, requestId) {
   if (!dest || !secret) return { ok: false, status: 503, error: "not_configured" };
   const forwarded = { ...payload };
   delete forwarded.token;
-  const r = await fetch(dest, {
+  // Optional service binding (preview stand-in only; production has none and uses fetch).
+  const svc = env.FDE_WEBHOOK_SERVICE;
+  const doFetch = svc && typeof svc.fetch === "function" ? svc.fetch.bind(svc) : fetch;
+  const r = await doFetch(dest, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + secret },
     body: JSON.stringify(forwarded),
