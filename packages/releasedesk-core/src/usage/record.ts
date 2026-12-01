@@ -58,7 +58,10 @@ export function parseUsageV1Jsonl(text: string): { records: UsageV1[]; malformed
     const trimmed = raw.trim();
     if (!trimmed) return;
     try {
-      const parsed = UsageV1Schema.safeParse(JSON.parse(trimmed));
+      const json: unknown = JSON.parse(trimmed);
+      // usage-<id>.jsonl is shared with delivery-usage.v1 lines (grok:estimate, grok:release-evidence). Not malformed, not counted here.
+      if (json && typeof json === "object" && (json as { schema?: unknown }).schema === "delivery-usage.v1") return;
+      const parsed = UsageV1Schema.safeParse(json);
       if (parsed.success) records.push(parsed.data);
       else malformed.push({ line: index + 1, error: parsed.error.issues[0]?.message ?? "invalid" });
     } catch (err) {

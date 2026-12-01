@@ -393,3 +393,12 @@ describe("log proxy, rollup and reconcile", () => {
     expect(groupBy([measured(), ...proxies], "actor").lead?.totalTokens).toBeNull();
   });
 });
+
+describe("parseUsageV1Jsonl with shared usage files", () => {
+  it("skips delivery-usage.v1 lines without calling them malformed, and still flags real garbage", () => {
+    const row = JSON.stringify({ schema: "usage.v1", requestId: "REQ-1", stage: null, actor: "lead", model: null, inputTokens: 1, cachedTokens: null, outputTokens: 2, reasoningTokens: null, costUsd: null, billedUsd: null, durationMs: null, at: "2026-12-01T00:00:00Z", measurement: "measured", source: "grok-api" });
+    const out = parseUsageV1Jsonl([row, JSON.stringify({ schema: "delivery-usage.v1", requestId: "REQ-1" }), "not json"].join("\n"));
+    expect(out.records).toHaveLength(1);
+    expect(out.malformed).toHaveLength(1);
+  });
+});
