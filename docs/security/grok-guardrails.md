@@ -21,7 +21,7 @@ Chat completions from Release Desk and the public intake use the documented xAI 
 
 The body does not set `stop` or `n`. Multi-agent model ids are rejected before the request is sent. The API rejects those combinations with `400` when guidelines are present.
 
-Calls go only to `https://api.x.ai/v1/chat/completions`, with a 30 second timeout. Keys stay in environment variables or the host secret store and are not written to logs.
+Calls go only to `https://api.x.ai/v1/responses` first (default; `RELEASEDESK_RESPONSES_API=0` opts out) with one fallback to `https://api.x.ai/v1/chat/completions`, with a 30 second timeout. Keys stay in environment variables or the host secret store and are not written to logs.
 
 A `400` or `422` from a guidelines check is a hard failure. The caller does not invent a result.
 

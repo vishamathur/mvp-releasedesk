@@ -12,6 +12,7 @@
 import {
   assertGrokChatStatus,
   buildGrokChatCompletionBody,
+  responsesFirstFetch,
   buildGrokTelemetry,
   GROK_API_KEY_ENV,
   GROK_CHAT_COMPLETIONS_URL,
@@ -321,7 +322,7 @@ export async function runGrokReleaseIntel(
   const timeoutMs = resolveReleaseIntelTimeoutMs(env, opts?.timeoutMs);
   const endpoint = opts?.endpoint?.trim() || GROK_CHAT_COMPLETIONS_URL;
 
-  const fetchImpl = opts?.fetchImpl ?? fetch;
+  const fetchImpl = responsesFirstFetch(opts?.fetchImpl ?? fetch, { env });
   const promptCacheKey = releaseIntelPromptCacheKey(input.repository, input.pullRequest);
   const system = RELEASE_INTEL_SYSTEM_PROMPT;
   const user = buildReleaseIntelUserContent({

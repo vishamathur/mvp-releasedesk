@@ -40,6 +40,31 @@ describe("grok-api-intel (Builder exclusive key)", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("calls Grok through Responses first with the Builder key, and falls back to chat-completions once on error", async () => {
+    const urls: string[] = [];
+    const chat = { choices: [{ message: { content: "Themes: security, standards" } }] };
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const headers = init?.headers as Record<string, string>;
+      expect(headers.Authorization).toBe("Bearer builder-exclusive-key");
+      urls.push(String(url));
+      if (String(url).endsWith("/responses")) {
+        return Response.json({ id: "r", model: "grok-4.6", usage: { input_tokens: 9, output_tokens: 3 }, output: [{ type: "message", content: [{ type: "output_text", text: "Themes: security, standards" }] }] });
+      }
+      return Response.json(chat);
+    });
+    const ok = await classifyReleaseFindings(sample, { env: { RELEASEDESK_GROK_API_KEY_BUILDER: "builder-exclusive-key" }, fetchImpl: fetchImpl as unknown as typeof fetch });
+    expect(ok.text).toContain("security");
+    expect(urls).toEqual(["https://api.x.ai/v1/responses"]);
+    urls.length = 0;
+    const failing = vi.fn(async (url: RequestInfo | URL) => {
+      urls.push(String(url));
+      return String(url).endsWith("/responses") ? new Response("x", { status: 503 }) : Response.json(chat);
+    });
+    const fb = await classifyReleaseFindings(sample, { env: { RELEASEDESK_GROK_API_KEY_BUILDER: "builder-exclusive-key" }, fetchImpl: failing as unknown as typeof fetch });
+    expect(fb.text).toContain("security");
+    expect(urls).toEqual(["https://api.x.ai/v1/responses", "https://api.x.ai/v1/chat/completions"]);
+  });
+
   it("calls Grok with Builder key via explicit resolve path", async () => {
     const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
       const headers = init?.headers as Record<string, string>;
@@ -56,6 +81,7 @@ describe("grok-api-intel (Builder exclusive key)", () => {
       env: {
         RELEASEDESK_GROK_API_KEY_BUILDER: "builder-exclusive-key",
         XAI_API_KEY: "shared-ignored",
+        RELEASEDESK_RESPONSES_API: "0",
       },
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });

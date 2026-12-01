@@ -13,6 +13,7 @@ import {
   resolveGrokModel,
 } from "../grok-guardrails.js";
 import { billedUsdFromTicks, buildGrokTelemetry, type GrokTelemetry } from "../grok-telemetry.js";
+import { responsesFirstFetch } from "../grok-responses/first.js";
 import {
   DESIGN_LEVEL_CONTROL_IDS,
   isOwaspControlId,
@@ -449,7 +450,7 @@ async function callOwaspModelOnce(input: {
   });
   try {
     const startedAt = performance.now();
-    const res = await input.fetchImpl(GROK_CHAT_COMPLETIONS_URL, {
+    const res = await responsesFirstFetch(input.fetchImpl, { env: input.env })(GROK_CHAT_COMPLETIONS_URL, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${input.apiKey}`,

@@ -324,3 +324,30 @@ test("inline static: build --inline-static serves the front end from the worker,
   assert.equal(W.inlineStaticFile("/", files).body, "i");
   assert.equal(W.inlineStaticFile("/api/chat.php", files), null);
 });
+
+test("grokJson: Responses first, one chat-completions fallback on error, =0 opts out", async () => {
+  const real = globalThis.fetch;
+  const schema = { type: "object", required: ["a"] };
+  const run = (c) => W.grokJson({ ...cfg, GROK_API_KEY: "k", ...c }, "sys", "usr", "n", schema, "REQ-1");
+  const respOk = { id: "r", output: [{ type: "message", content: [{ type: "output_text", text: '{"a":1}' }] }] };
+  try {
+    let urls = [], bodies = [];
+    globalThis.fetch = async (url, init) => { urls.push(String(url)); bodies.push(JSON.parse(init.body)); return Response.json(respOk); };
+    assert.deepEqual(await run({}), { a: 1 });
+    assert.deepEqual(urls, ["https://api.x.ai/v1/responses"]);
+    assert.equal(bodies[0].model, "grok-4.3"); assert.equal(bodies[0].instructions, "sys"); assert.equal(bodies[0].text.format.type, "json_schema");
+    assert.ok(bodies[0].guidelines && bodies[0].safety_identifier); assert.equal(bodies[0].store, false);
+    urls = [];
+    globalThis.fetch = async (url) => { urls.push(String(url)); return String(url).endsWith("/responses") ? new Response("x", { status: 503 }) : Response.json({ choices: [{ message: { content: '{"a":2}' } }] }); };
+    assert.deepEqual(await run({}), { a: 2 });
+    assert.deepEqual(urls, ["https://api.x.ai/v1/responses", "https://api.x.ai/v1/chat/completions"]);
+    urls = [];
+    assert.deepEqual(await run({ RELEASEDESK_RESPONSES_API: "0" }), { a: 2 });
+    assert.deepEqual(urls, ["https://api.x.ai/v1/chat/completions"]);
+    globalThis.fetch = async () => new Response("x", { status: 422 });
+    assert.ok(await rejectsWith(() => run({}), (m) => m === "grok_guidelines_rejected"), "guidelines rejection still hard-fails");
+    const body = await W.grokChatBody(cfg, "s", [{ type: "text", text: "t" }, { type: "image_url", image_url: { url: "data:image/png;base64,AA" } }], "n", schema, "REQ-1");
+    const vision = W.grokResponsesBody({ ...body, messages: [{ role: "system", content: "s" }, { role: "user", content: body.messages[1].content }] }, cfg);
+    assert.deepEqual(vision.input[0].content, [{ type: "input_text", text: "t" }, { type: "input_image", image_url: "data:image/png;base64,AA" }]);
+  } finally { globalThis.fetch = real; }
+});

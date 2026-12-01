@@ -7,6 +7,7 @@ import {
   GROK_REQUEST_TIMEOUT_MS,
   GrokGuidelineError,
   resolveGrokModel,
+  responsesFirstFetch,
   MissingCredentialError,
   resolveAgentGrokApiKey,
   type GrokKeyedAgentRole,
@@ -33,6 +34,8 @@ export type GrokClientOptions = {
   env?: NodeJS.ProcessEnv;
   /** Internal id hashed into safety_identifier. Defaults to the agent role. */
   safetySource?: string;
+  /** When set, a usage.v1 row is recorded for the Responses call. */
+  usageContext?: { requestId: string; actor: string; stage: string | null };
 };
 
 export function resolveGrokApiKeyForAgent(
@@ -66,7 +69,7 @@ export async function grokComplete(
   const endpoint = opts.endpoint ?? GROK_CHAT_COMPLETIONS_URL;
   assertGrokChatEndpoint(endpoint);
   const model = opts.model ?? resolveGrokModel(env);
-  const fetchImpl = opts.fetchImpl ?? fetch;
+  const fetchImpl = responsesFirstFetch(opts.fetchImpl ?? fetch, { env, usageContext: opts.usageContext });
   const body = buildGrokChatCompletionBody({
     model,
     safetySource: opts.safetySource ?? `bot:${opts.agentRole ?? "grok"}`,
