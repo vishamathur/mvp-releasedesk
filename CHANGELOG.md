@@ -9,6 +9,7 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 - `npm run fde:frozen-sync` copies a relay-frozen conversation draft byte-for-byte to `/workspace/releasedesk-state/fde-conversations/<requestId>.json`, verifies sha256, and never prints the draft or the bearer key. `--watch` polls a local queue of request IDs; the relay has no list-frozen endpoint, so new IDs are not discovered automatically.
 
 ### Changed
+- Responses API is the default for Change Analyst `npm run grok:estimate` and Lead `npm run grok:release-evidence`. Set `RELEASEDESK_RESPONSES_API=0` to opt out. A Responses error falls back once to chat-completions. `usage.v1` still records Responses `input_tokens` / `output_tokens` (and chat-completions `prompt_tokens` / `completion_tokens` on fallback). `GROK_MODEL` and `RELEASEDESK_RESPONSES_MODEL` are unchanged. Release Intelligence, OWASP review, Intake, and specialist `grokComplete` stay on chat-completions. Delivery-report and usage-reconcile flags stay off.
 - Retired the Intake bot as a runtime dependency. FDE is the public front door. `/api/intake.php` stays a 410 stub. Handoff no longer accepts `intake` as an actor or the `intake-request` / `public-status` kinds. The Lead-owned process stage is still named intake.
 
 ### Added

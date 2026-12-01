@@ -50,7 +50,7 @@ The following exclusive specialist keys and Cursor API keys are **not** in this 
 
 Names such as `RELEASEDESK_RESPONSES_API`, `RELEASEDESK_RESPONSES_MODEL`, `GROK_MODEL`, `RELEASEDESK_DELIVERY_REPORT`, and `RELEASEDESK_XAI_USAGE_RECONCILE` are not in this store and must not be added to it. The host injects only the secret names listed above. Putting a feature flag in `box-secrets.json` would not make Lead see it, and would mix a non-secret with secrets.
 
-Lead's `npm run grok:release-evidence` sets `RELEASEDESK_RESPONSES_API=1` only in that child process (`scripts/with-responses-api.sh`). Leave the box environment and this store flag-off.
+Responses is on by default in library code. Set `RELEASEDESK_RESPONSES_API=0` to opt out. Do not add this flag to the host secrets store or `box-secrets.json`.
 
 ## How the Collections management key is read
 

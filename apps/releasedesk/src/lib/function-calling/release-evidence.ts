@@ -6,10 +6,11 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import {
   FindingLedgerSchema,
+  resolveGrokModel,
   resolveResponsesModel,
   responsesEnabled,
   responsesUsageLines,
-  runFunctionCallingLoop,
+  runFunctionCallingLoopWithFallback,
   type FunctionLoopResult,
   type FunctionTool,
   type HandoffTrace,
@@ -212,16 +213,18 @@ export async function runLeadReleaseEvidence(
   const evaluation = evaluateReleaseConditions(evidence, required);
   const hash = evidenceHash(evidence);
   const base = { requestId: evidence.requestId, commitSha: evidence.commitSha, evidenceHash: hash, evaluation, explanation: "", model: null, toolCalls: [], usage: [] };
-  if (!responsesEnabled(env)) return { ...base, status: "disabled", reason: "RELEASEDESK_RESPONSES_API is not 1: deterministic conditions only" };
+  if (!responsesEnabled(env)) return { ...base, status: "disabled", reason: "RELEASEDESK_RESPONSES_API=0: deterministic conditions only" };
   if (opts.cached?.evidenceHash === hash && opts.cached.explanation) {
     return { ...opts.cached, evaluation, status: "cached", reason: "evidence unchanged: no new Grok call", usage: [] };
   }
   const apiKey = env[LEAD_KEY_ENV]?.trim();
   if (!apiKey) return { ...base, status: "disabled", reason: `${LEAD_KEY_ENV} is not set: deterministic conditions only` };
   const model = resolveResponsesModel(env);
-  const result = await runFunctionCallingLoop({
+  const result = await runFunctionCallingLoopWithFallback({
     apiKey,
     model,
+    fallbackModel: resolveGrokModel(env),
+    env,
     instructions: INSTRUCTIONS,
     input: `Bound request ${evidence.requestId}, repo ${evidence.repo}, commit ${evidence.commitSha}.\nHarness result (final): ${JSON.stringify(evaluation.conditions.map((x) => ({ id: x.id, met: x.met })))}`,
     tools: leadEvidenceTools(evidence),
@@ -229,6 +232,7 @@ export async function runLeadReleaseEvidence(
     promptCacheKey: `rd-release-${evidence.requestId}`,
     limits: { maxToolCalls: 4, maxTurns: 3 },
     fetchImpl: opts.fetchImpl,
+    usageContext: { requestId: evidence.requestId, actor: "lead", stage: "release-gate", env },
   });
   return {
     ...base,
