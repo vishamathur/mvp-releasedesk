@@ -379,11 +379,11 @@ async function chatAdvance(env, rec, fetchImpl) {
   console.log(JSON.stringify({ event: "chat_clarify", requestId: rec.requestId, turn: next.clarifyTurns, engine: out.engine }));
   return next;
 }
-export async function chatFreezeAndHandOff(env, rec) {
+export async function chatFreezeAndHandOff(env, rec, reason = "") {
   let next = rec;
   if (!next.frozenAt) {
     const frozenAt = new Date().toISOString();
-    next = audit({ ...next, frozenAt }, rec.readyToFreeze ? "freeze_ready" : "freeze_cap", "frozen", { clarifyTurns: next.clarifyTurns ?? 0, missing: next.missing ?? [] });
+    next = audit({ ...next, frozenAt }, reason || (rec.readyToFreeze ? "freeze_ready" : "freeze_cap"), "frozen", { clarifyTurns: next.clarifyTurns ?? 0, missing: next.missing ?? [] });
     const body = ccBuildFrozenBody(next);
     const v = ccValidateConversationBody(body);
     if (!v.ok) {
@@ -443,7 +443,7 @@ async function handleChatPost(env, v, fetchImpl) {
   if (submit && !text) text = SUBMIT_CHIP.label;
   rec = appendTurn(rec, "customer", text, at);
   if (submit || (rec.clarifyTurns ?? 0) >= CC_CLARIFY_CAP) {
-    rec = await chatFreezeAndHandOff(env, rec);
+    rec = await chatFreezeAndHandOff(env, rec, submit ? "freeze_confirmed" : "freeze_cap");
   } else {
     rec = await chatAdvance(env, rec, fetchImpl);
     await saveChat(env, rec);
