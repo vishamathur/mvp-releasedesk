@@ -3,7 +3,10 @@
  *
  * Until closed-request rollups exist, this is "heuristic v0" — documented constants,
  * not measured history. History, when present, is preferred and blended while n < 3.
- * Scope is counts only (criteria, waves, files). This module never reads requirements text (F1).
+ * Unsized rollups (criteria, waves and files all 0) are ignored, and scaled
+ * predictions more than 3× the median (or less than one third) are dropped so
+ * one huge run cannot dominate. Scope is counts only (criteria, waves, files).
+ * This module never reads requirements text (F1).
  */
 import {
   GROK_PRICE_TABLE_CHECKED,
@@ -88,26 +91,48 @@ export function costUsdForTokens(totalTokens: number, model = USAGE_ESTIMATE_MOD
   return priced.estUsd ?? 0;
 }
 
+function scopeCounts(scope: ScopeSize): number {
+  return nonnegInt(scope.criteriaCount) + nonnegInt(scope.waves) + nonnegInt(scope.files);
+}
+
+function median(values: number[]): number {
+  const s = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 === 1 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
+}
+
+/** Drop values outside [median/3, 3*median]. If every value would go, keep the set. */
+export function excludeMedianOutliers(values: number[]): number[] {
+  if (values.length <= 1) return values;
+  const m = median(values);
+  if (!(m > 0)) return values;
+  const kept = values.filter((v) => v <= 3 * m && v >= m / 3);
+  return kept.length > 0 ? kept : values;
+}
+
 function historyPrediction(scope: ScopeSize, history: SavedRollup[]): { tokens: number; costUsd: number; n: number } | null {
-  const usable = history.filter(
-    (h) => h.actualTokens !== null && h.actualTokens > 0 && sizeWeight({ criteriaCount: h.criteriaCount, waves: h.waves, files: h.files }) > 0,
-  );
+  // Unsized rollups have only the heuristic base weight. Scaling a whole-run
+  // total (for example REQ-2026-0001) by target/base would dominate the mean.
+  const usable = history.filter((h) => {
+    if (h.actualTokens === null || h.actualTokens <= 0) return false;
+    const sized = { criteriaCount: h.criteriaCount, waves: h.waves, files: h.files };
+    return scopeCounts(sized) > 0 && sizeWeight(sized) > 0;
+  });
   if (usable.length === 0) return null;
   const target = sizeWeight(scope);
-  let tokens = 0;
-  let cost = 0;
-  let costN = 0;
-  for (const h of usable) {
+  const scaled = usable.map((h) => {
     const w = sizeWeight({ criteriaCount: h.criteriaCount, waves: h.waves, files: h.files });
-    tokens += (h.actualTokens as number) * (target / w);
-    if (h.actualCostUsd !== null) {
-      cost += h.actualCostUsd * (target / w);
-      costN += 1;
-    }
-  }
-  tokens = Math.round(tokens / usable.length);
-  const costUsd = costN > 0 ? cost / costN : costUsdForTokens(tokens);
-  return { tokens, costUsd, n: usable.length };
+    const tokens = (h.actualTokens as number) * (target / w);
+    const cost = h.actualCostUsd !== null ? h.actualCostUsd * (target / w) : null;
+    return { tokens, cost };
+  });
+  const tokenInliers = excludeMedianOutliers(scaled.map((s) => s.tokens));
+  const inlierSet = new Set(tokenInliers);
+  const kept = scaled.filter((s) => inlierSet.has(s.tokens));
+  const tokens = Math.round(median(kept.map((s) => s.tokens)));
+  const costs = kept.map((s) => s.cost).filter((c): c is number => c !== null);
+  const costUsd = costs.length > 0 ? median(costs) : costUsdForTokens(tokens);
+  return { tokens, costUsd, n: kept.length };
 }
 
 export function estimateRequestUsage(input: {

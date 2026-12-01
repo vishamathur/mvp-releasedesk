@@ -4,6 +4,11 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+- `npm run grok:estimate` and `grok:release-evidence` resolve the monorepo root and build `@releasedesk/core` when `dist/index.js` is missing, so Change Analyst can run them from any working directory.
+- Usage writers default to `/workspace/releasedesk-log` when `RELEASEDESK_LOG_DIR` and `RELEASEDESK_REPORT_DATA_DIR` are unset, so bots record `usage.v1` without an environment change. A failed write is still skipped.
+- Token-cost history ignores unsized rollups and drops predictions more than 3× the median, so a large run such as REQ-2026-0001 cannot dominate the estimate.
+
 ### Added
 - Always-on per-request token costing (`usage.v1`) and `npm run usage:report -- --request <id>`. Measured Grok API `usage` fields are recorded beside the Release Desk Log; Grok Bot turns are a labelled message/turn proxy. The xAI Management API (`POST /v1/billing/teams/{team_id}/usage`, team id from `GET /auth/management-keys/validation`) is the authoritative actual cost, reconciled against per-call records. A token/cost estimate (`estimatedTokens`, `estimatedCostUsd`, `basis`) is computed at estimation from scope counts and, when present, past rollups; until then it is marked `heuristic v0`. This path does not turn on `RELEASEDESK_DELIVERY_REPORT` or `RELEASEDESK_XAI_USAGE_RECONCILE`. Pricing: https://docs.x.ai/developers/pricing (checked 2026-11-30).
 - `npm run fde:frozen-sync` copies a relay-frozen conversation draft byte-for-byte to `/workspace/releasedesk-state/fde-conversations/<requestId>.json`, verifies sha256, and never prints the draft or the bearer key. `--watch` polls a local queue of request IDs; the relay has no list-frozen endpoint, so new IDs are not discovered automatically.

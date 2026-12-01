@@ -18,7 +18,7 @@
     "build:specialists": "npm run build -w @releasedesk/specialists",
     "start": "npm run start -w @northwind/kyc",
     "start:desk": "npm run start -w @releasedesk/ui",
-    "test": "npm run build:core && npm run build:lead && npm run build:specialists && npm run test -w @northwind/kyc && npm run test -w @releasedesk/core && npm run test -w @releasedesk/lead && npm run test -w @releasedesk/specialists && npm run test -w @releasedesk/ui && npm run test:flow-next && npm run test:customers-activate",
+    "test": "npm run build:core && npm run build:lead && npm run build:specialists && npm run test -w @northwind/kyc && npm run test -w @releasedesk/core && npm run test -w @releasedesk/lead && npm run test -w @releasedesk/specialists && npm run test -w @releasedesk/ui && npm run test:flow-next && npm run test:ensure-repo-root && npm run test:customers-activate",
     "test:kyc": "npm run test -w @northwind/kyc",
     "test:core": "npm run test -w @releasedesk/core",
     "test:lead": "npm run test -w @releasedesk/lead",
@@ -27,8 +27,8 @@
     "eval:release-intel": "tsx evals/release-intel/run.ts",
     "check:release": "npm run check -w @releasedesk/specialists --",
     "check:release:lead": "npm run check -w @releasedesk/lead --",
-    "grok:estimate": "tsx scripts/grok-function-calling.ts estimate",
-    "grok:release-evidence": "bash scripts/with-responses-api.sh tsx scripts/grok-function-calling.ts release-evidence",
+    "grok:estimate": "tsx scripts/run-grok-function-calling.ts estimate",
+    "grok:release-evidence": "bash scripts/with-responses-api.sh tsx scripts/run-grok-function-calling.ts release-evidence",
     "report:delivery": "tsx scripts/delivery-report.ts",
     "usage:report": "tsx scripts/usage-report.ts",
     "lint": "npm run lint -w @northwind/kyc",
@@ -45,6 +45,7 @@
     "fde:frozen-sync": "node scripts/fde-frozen-sync.mjs",
     "flow:next": "tsx scripts/flow-next.ts",
     "test:flow-next": "node --import tsx --test scripts/flow-next.test.ts",
+    "test:ensure-repo-root": "node --import tsx --test scripts/ensure-repo-root.test.ts",
     "test:fde-frozen-sync": "node --test scripts/fde-frozen-sync.test.mjs"
   },
   "engines": {

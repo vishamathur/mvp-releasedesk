@@ -1,8 +1,10 @@
 /**
  * Append and read usage.v1 JSONL beside the Release Desk Log.
  * Path: ${RELEASEDESK_LOG_DIR}/usage-<requestId>.jsonl
- * Falls back to RELEASEDESK_REPORT_DATA_DIR when the log dir is unset.
- * A missing dir skips the write (Grok calls must not fail because usage is off-box).
+ * Falls back to RELEASEDESK_REPORT_DATA_DIR, then to DEFAULT_USAGE_LOG_DIR
+ * (/workspace/releasedesk-log) when both env vars are unset, so bots record
+ * usage.v1 without an environment change. A failed mkdir or write is skipped
+ * (Grok calls must not fail because usage is off-box).
  */
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,12 +12,15 @@ import { parseUsageV1Jsonl, type UsageV1 } from "./record.js";
 
 export const USAGE_LOG_DIR_ENV = "RELEASEDESK_LOG_DIR";
 export const USAGE_REPORT_DIR_ENV = "RELEASEDESK_REPORT_DATA_DIR";
+/** Box default when neither env var is set. Bots record usage.v1 without env changes. */
+export const DEFAULT_USAGE_LOG_DIR = "/workspace/releasedesk-log";
 
 export function resolveUsageDir(env: Record<string, string | undefined> = process.env): string | null {
   const log = env[USAGE_LOG_DIR_ENV]?.trim();
   if (log) return log;
   const report = env[USAGE_REPORT_DIR_ENV]?.trim();
-  return report || null;
+  if (report) return report;
+  return DEFAULT_USAGE_LOG_DIR;
 }
 
 export function usageFilePath(requestId: string, dir: string): string {

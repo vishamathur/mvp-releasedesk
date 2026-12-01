@@ -13,6 +13,9 @@ import {
   heuristicV0Tokens,
   HEURISTIC_V0,
   costUsdForTokens,
+  DEFAULT_USAGE_LOG_DIR,
+  resolveUsageDir,
+  excludeMedianOutliers,
   actorFromKeyLabel,
   resolveTeamFromValidationBody,
   fetchTeamUsage,
@@ -115,8 +118,21 @@ describe("usage.v1 record", () => {
     expect(read.records[0]?.actor).toBe("change-analyst");
   });
 
-  it("skips the write when no dir is configured, without throwing", () => {
-    expect(appendUsageV1(measured(), {}).ok).toBe(false);
+  it("defaults to /workspace/releasedesk-log when no dir env is set", () => {
+    expect(resolveUsageDir({})).toBe(DEFAULT_USAGE_LOG_DIR);
+    expect(DEFAULT_USAGE_LOG_DIR).toBe("/workspace/releasedesk-log");
+  });
+
+  it("prefers RELEASEDESK_LOG_DIR over the default", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rd-usage-pref-"));
+    expect(resolveUsageDir({ RELEASEDESK_LOG_DIR: dir })).toBe(dir);
+  });
+
+  it("skips the write when the dir cannot be created, without throwing", () => {
+    // A regular file cannot be used as a directory; mkdir fails and the write is skipped.
+    const blocker = join(mkdtempSync(join(tmpdir(), "rd-usage-block-")), "not-a-dir");
+    writeFileSync(blocker, "nope");
+    expect(appendUsageV1(measured(), { RELEASEDESK_LOG_DIR: blocker }).ok).toBe(false);
   });
 });
 
@@ -160,6 +176,42 @@ describe("heuristic v0 and history estimate", () => {
     expect(est.estimatedTokens).toBe(100_000);
     expect(est.estimatedCostUsd).toBe(0.5);
     expect(est.basis).toBe("history n=3; model grok-4.3");
+  });
+
+  it("ignores unsized rollups so a huge whole-run total cannot dominate", () => {
+    const scope = { criteriaCount: 3, waves: 1, files: 1 };
+    const est = estimateRequestUsage({
+      scope,
+      history: [
+        { requestId: "REQ-2026-0001", criteriaCount: 0, waves: 0, files: 0, actualTokens: 6_902_158, actualCostUsd: 8.4387173 },
+        { requestId: "REQ-2026-0005", criteriaCount: 0, waves: 0, files: 0, actualTokens: 384_428, actualCostUsd: 0.4950616652 },
+        { requestId: "REQ-FDE-20261201-8505cd0cd88b", criteriaCount: 0, waves: 0, files: 0, actualTokens: 604_971, actualCostUsd: 0.7421932764 },
+      ],
+    });
+    // Same scope as the overnight request REQ-FDE-20261201-fa02caacf4b0.
+    const heuristic = heuristicV0Tokens(scope);
+    expect(heuristic).toBe(166_000);
+    expect(est.estimatedTokens).toBe(heuristic);
+    expect(est.estimatedTokens).toBeGreaterThanOrEqual(100_000);
+    expect(est.estimatedTokens).toBeLessThanOrEqual(300_000);
+    expect(est.basis).toContain("heuristic v0");
+    expect(est.basis).toContain("no historical rollups");
+  });
+
+  it("drops a history point more than 3x the median and uses the rest", () => {
+    const scope = { criteriaCount: 2, waves: 1, files: 2 };
+    const history = [
+      { requestId: "REQ-2026-0002", criteriaCount: 2, waves: 1, files: 2, actualTokens: 90_000, actualCostUsd: 0.2 },
+      { requestId: "REQ-2026-0003", criteriaCount: 2, waves: 1, files: 2, actualTokens: 100_000, actualCostUsd: 0.22 },
+      { requestId: "REQ-2026-0004", criteriaCount: 2, waves: 1, files: 2, actualTokens: 110_000, actualCostUsd: 0.24 },
+      { requestId: "REQ-2026-0001", criteriaCount: 2, waves: 1, files: 2, actualTokens: 6_900_000, actualCostUsd: 8.4 },
+    ];
+    const est = estimateRequestUsage({ scope, history });
+    expect(est.estimatedTokens).toBe(100_000);
+    expect(est.estimatedTokens).toBeGreaterThanOrEqual(100_000);
+    expect(est.estimatedTokens).toBeLessThanOrEqual(300_000);
+    expect(est.basis).toBe("history n=3; model grok-4.3");
+    expect(excludeMedianOutliers([90_000, 100_000, 110_000, 6_900_000])).toEqual([90_000, 100_000, 110_000]);
   });
 });
 
