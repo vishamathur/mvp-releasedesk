@@ -95,20 +95,25 @@
                 <button type="button" id="fde-signup-open" class="secondary">New customer</button>
                 <p class="hint" id="fde-signup-open-hint">New organisations can request to be listed. A person reviews every request.</p>
               </div>
-              <label>What to start<select name="kind" id="fde-kind"><option value="">Select one</option><option value="er">Enhancement request (ER)</option><option value="nc">New application</option></select></label>
+              <label class="fde-intake-only">What to start<select name="kind" id="fde-kind"><option value="">Select one</option><option value="er">Enhancement request (ER)</option><option value="nc">New application</option></select></label>
               <div id="fde-customer-work" class="wide" hidden></div>
               <div id="fde-chat" class="wide fde-chat" hidden>
                 <ol id="fde-chat-thread" class="fde-chat-thread" aria-live="polite"></ol>
                 <p id="fde-typing" class="fde-typing" hidden>FDE is typing…</p>
+                <form id="fde-chat-reply" class="chat-input" hidden>
+                  <label class="sr-only" for="fde-chat-reply-input">Reply to FDE</label>
+                  <textarea id="fde-chat-reply-input" name="reply" rows="2" maxlength="4000" placeholder="Reply to FDE" required></textarea>
+                  <button type="submit" id="fde-chat-reply-send">Send</button>
+                </form>
               </div>
-              <label>Your name<input name="contactName" maxlength="120" autocomplete="name" /></label>
-              <label>Email<input name="email" type="email" maxlength="200" autocomplete="email" /></label>
-              <label class="wide">Company or organisation (optional)<input name="company" maxlength="200" autocomplete="organization" /></label>
-              <label class="wide">Message<textarea name="need" id="fde-need" rows="4" maxlength="4000" placeholder="Describe what you need, or answer FDE here."></textarea></label>
+              <label class="fde-intake-only">Your name<input name="contactName" maxlength="120" autocomplete="name" /></label>
+              <label class="fde-intake-only">Email<input name="email" type="email" maxlength="200" autocomplete="email" /></label>
+              <label class="wide fde-intake-only">Company or organisation (optional)<input name="company" maxlength="200" autocomplete="organization" /></label>
+              <label class="wide fde-intake-only">Message<textarea name="need" id="fde-need" rows="4" maxlength="4000" placeholder="Describe what you need, or answer FDE here."></textarea></label>
             </div>
-            <label class="consent"><input type="checkbox" name="consent" />
+            <label class="consent fde-intake-only"><input type="checkbox" name="consent" />
               <span>I agree that these details will be stored and processed, including by an AI model, so FDE can prepare a requirements baseline. I won't include passwords or confidential data.</span></label>
-            <div class="submit-row">
+            <div class="submit-row fde-intake-only">
               <button type="submit" id="fde-conversation-submit" class="not-live" disabled>Start with FDE (not live)</button>
               <p class="hint" id="fde-conversation-hint">This form is wired only to /api/fde-conversation.php, which is not live and is not the site's destination. It will not send a request until that endpoint exists, is reviewed, and the front-door switch is changed from intake-webhook.</p>
             </div>

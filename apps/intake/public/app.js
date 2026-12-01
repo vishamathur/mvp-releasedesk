@@ -647,24 +647,60 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
     }
     return max;
   };
-  const pollPath = (sess) => "api/fde-conversation.php?requestId=" + encodeURIComponent(sess.requestId) + "&token=" + encodeURIComponent(sess.token) + "&since=" + encodeURIComponent(sess.cursor || 0);
+  const pollPath = (sess, since) => "api/fde-conversation.php?requestId=" + encodeURIComponent(sess.requestId) + "&token=" + encodeURIComponent(sess.token) + "&since=" + encodeURIComponent(since != null ? since : (sess.cursor || 0));
+  const fdeReplyForm = $("#fde-chat-reply");
+  const fdeReplyInput = $("#fde-chat-reply-input");
+  const persistSession = (customerId, sess) => {
+    const kind = (sess && sess.kind) || (fdeKindSelect && fdeKindSelect.value) || "";
+    const next = { ...sess, kind };
+    saveChatSession(customerId, next);
+    return next;
+  };
+  const enterChatMode = (customerId, sess) => {
+    if (fdeChat) fdeChat.hidden = false;
+    if (fdeConversationForm) fdeConversationForm.classList.add("in-chat");
+    if (fdeReplyForm) fdeReplyForm.hidden = false;
+    if (sess && sess.kind && fdeKindSelect && !fdeKindSelect.value) fdeKindSelect.value = sess.kind;
+    persistSession(customerId, sess);
+  };
   let pollTimer = 0;
+  let pollTick = null;
   const stopPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; } };
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && pollTick) pollTick(); });
   const startPoll = (customerId, sess) => {
     stopPoll();
-    setTyping(true);
-    let ticks = 0;
-    pollTimer = setInterval(async () => {
-      ticks += 1;
-      if (ticks > 45) { stopPoll(); setTyping(false); return; }
+    if (!sess || !sess.requestId || !sess.token) return;
+    enterChatMode(customerId, sess);
+    const tick = async () => {
+      if (document.hidden) return;
       try {
         const d = await (await fetch(pollPath(sess))).json();
         if (!d || d.ok !== true) return;
+        const before = sess.cursor || 0;
         sess.cursor = showTurns(d.turns, sess.cursor);
-        saveChatSession(customerId, sess);
-        if ((d.turns || []).some((t) => t.role === "fde")) { stopPoll(); setTyping(false); }
+        persistSession(customerId, sess);
+        if ((d.turns || []).some((t) => t.role === "fde" && t.id > before)) setTyping(false);
       } catch { /* next tick */ }
-    }, 2000);
+    };
+    pollTick = tick;
+    pollTimer = setInterval(tick, 3000);
+    tick();
+  };
+  const restoreChat = async (customerId, sess) => {
+    if (!sess || !sess.requestId || !sess.token) return;
+    enterChatMode(customerId, sess);
+    try {
+      const d = await (await fetch(pollPath(sess, 0))).json();
+      if (d && d.ok === true) {
+        resetThread();
+        sess.cursor = showTurns(d.turns, 0);
+        persistSession(customerId, sess);
+        const turns = Array.isArray(d.turns) ? d.turns : [];
+        const last = turns.length ? turns[turns.length - 1] : null;
+        setTyping(!last || last.role !== "fde");
+      }
+    } catch { /* startPoll will retry */ }
+    startPoll(customerId, sess);
   };
   const showAdvisory = (advisory) => {
     if (advisory && advisory.text) {
@@ -677,6 +713,8 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
     stopPoll();
     resetThread();
     if (fdeChat) fdeChat.hidden = true;
+    if (fdeConversationForm) fdeConversationForm.classList.remove("in-chat");
+    if (fdeReplyForm) fdeReplyForm.hidden = true;
     await loadCustomerWork();
     const id = fdeCustomerSelect.value;
     if (id && selectedIsCurrent()) {
@@ -688,7 +726,7 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
         }
       } catch { /* keep work from loadCustomerWork */ }
       const sess = loadChatSession(id);
-      if (sess && sess.requestId && sess.token) startPoll(id, sess);
+      if (sess && sess.requestId && sess.token) restoreChat(id, sess);
     }
     setFrontDoorLive(frontDoor.fdeConversationLive);
   });
@@ -751,12 +789,14 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
       if (r.ok && d.ok) {
         appendTurn("customer", need);
         f.need.value = "";
-        const next = { requestId: d.requestId, token: d.token || sess.token, cursor: d.cursor || sess.cursor || 0 };
-        next.cursor = showTurns(d.turns, next.cursor);
-        saveChatSession(customerId, next);
+        const prev = sess.cursor || 0;
+        const shownCustomer = (d.turns || []).find((t) => t && t.role === "customer" && t.id > prev);
+        const next = { requestId: d.requestId, token: d.token || sess.token, cursor: prev, kind };
+        next.cursor = showTurns(d.turns, shownCustomer ? shownCustomer.id : prev);
+        persistSession(customerId, next);
         st.className = ""; st.textContent = d.message || ("Sent to FDE. Your reference is " + d.requestId + ".");
-        if (d.pending || !(d.turns || []).some((t) => t.role === "fde")) startPoll(customerId, next);
-        else setTyping(false);
+        setTyping(!(d.turns || []).some((t) => t.role === "fde"));
+        startPoll(customerId, next);
         return;
       }
       if (d.error === "fde_conversation_not_live") { setFrontDoorLive(false); st.className = "error"; st.textContent = d.message || FDE_NOT_LIVE_MSG; return; }
@@ -766,6 +806,49 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
       st.textContent = r.status === 429 ? "Too many submissions. Please try again later." : (d.message || "The FDE conversation front door is not live. Use the request form.");
     } catch { st.className = "error"; st.textContent = "Network error. Please try again."; }
     finally { if (!document.body.classList.contains("submissions-paused")) setFrontDoorLive(frontDoor.fdeConversationLive); }
+  });
+  if (fdeReplyForm) fdeReplyForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const st = $("#fde-conversation-status"); st.textContent = ""; st.className = "";
+    if (document.body.classList.contains("submissions-paused")) { st.className = "error"; st.textContent = PAUSE_MSG; return; }
+    if (!frontDoor.fdeConversationLive) { st.className = "error"; st.textContent = FDE_NOT_LIVE_MSG; return; }
+    const customerId = (fdeCustomerSelect && fdeCustomerSelect.value || "").trim();
+    const text = (fdeReplyInput && fdeReplyInput.value || "").trim();
+    const sess = loadChatSession(customerId) || {};
+    if (!selectedIsCurrent() || !sess.requestId || !sess.token) {
+      st.className = "error"; st.textContent = FDE_NO_CUSTOMER_MSG; return;
+    }
+    if (!text) return;
+    const kind = (sess.kind || (fdeKindSelect && fdeKindSelect.value) || "").trim();
+    const path = String(frontDoor.fdeConversationPath || "/api/fde-conversation.php").replace(/^\//, "");
+    const btn = $("#fde-chat-reply-send"); if (btn) btn.disabled = true;
+    setTyping(true);
+    try {
+      const payload = {
+        requestId: sess.requestId,
+        token: sess.token,
+        customerId,
+        kind,
+        messages: [{ role: "customer", text, at: new Date().toISOString() }],
+      };
+      const [r, d] = await post(path, payload);
+      if (d.error === "submissions_paused") { applyPause(true); st.className = "error"; st.textContent = d.message || PAUSE_MSG; return; }
+      if (r.ok && d.ok) {
+        appendTurn("customer", text);
+        if (fdeReplyInput) fdeReplyInput.value = "";
+        const prev = sess.cursor || 0;
+        const shownCustomer = (d.turns || []).find((t) => t && t.role === "customer" && t.id > prev);
+        sess.cursor = showTurns(d.turns, shownCustomer ? shownCustomer.id : prev);
+        persistSession(customerId, sess);
+        setTyping(!(d.turns || []).some((t) => t.role === "fde"));
+        startPoll(customerId, sess);
+        return;
+      }
+      if (d.error === "not_current_customer") { st.className = "error"; st.textContent = d.message || FDE_NO_CUSTOMER_MSG; return; }
+      st.className = "error";
+      st.textContent = r.status === 429 ? "Too many submissions. Please try again later." : (d.message || "FDE did not accept the message. Please try again shortly.");
+    } catch { st.className = "error"; st.textContent = "Network error. Please try again."; }
+    finally { if (btn) btn.disabled = false; }
   });
   (async () => {
     try {
@@ -781,6 +864,17 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
     } catch { populateCustomers([]); }
     setFrontDoorLive(frontDoor.fdeConversationLive);
     if (frontDoor.fdeConversationLive && !currentCustomers.length) setFdeSignupMode(true);
+    const resume = currentCustomers.find((c) => {
+      const s = loadChatSession(c.customerId);
+      return s && s.requestId && s.token;
+    });
+    if (resume && fdeCustomerSelect) {
+      fdeCustomerSelect.value = resume.customerId;
+      setFrontDoorLive(frontDoor.fdeConversationLive);
+      await loadCustomerWork();
+      const sess = loadChatSession(resume.customerId);
+      if (sess) restoreChat(resume.customerId, sess);
+    }
   })();
 
   (async () => {

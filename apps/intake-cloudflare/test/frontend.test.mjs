@@ -114,4 +114,9 @@ test("front end: FDE chat thread, typing indicator, poll and textContent-only tu
   assert.ok(css.includes(".fde-chat-thread") && css.includes(".fde-typing"));
   assert.ok(js.includes("d.advisory") || js.includes("showAdvisory"));
   assert.ok(js.includes("at most three") || js.includes("At most three"));
+  assert.ok(html.includes('id="fde-chat-reply"') && html.includes('id="fde-chat-reply-input"'));
+  assert.ok(js.includes("restoreChat") && js.includes("pollPath(sess, 0)"));
+  assert.ok(!js.includes("ticks > 45"), "poll must keep running so late FDE replies appear");
+  assert.ok(js.includes("messages: [{ role: \"customer\"") || js.includes("role: \"customer\", text"));
+  assert.ok(css.includes("in-chat") && css.includes("fde-intake-only"));
 });
