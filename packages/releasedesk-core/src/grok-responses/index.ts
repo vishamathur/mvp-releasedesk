@@ -1,6 +1,7 @@
 import type { ZodType } from "zod";
 import { GROK_GUIDELINES, hashSafetyIdentifier } from "../grok-guardrails.js";
 import { buildGrokTelemetry, type GrokTelemetry } from "../grok-telemetry.js";
+import { recordUsageQuietly, usageV1FromTelemetry } from "../usage/index.js";
 
 /**
  * Bounded xAI Responses API function-calling loop for Release Desk's two V2 use cases
@@ -95,6 +96,8 @@ export async function runFunctionCallingLoop(input: {
   limits?: Partial<Record<keyof typeof RESPONSES_LIMITS, number>>;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** When set, append usage.v1 to the request log dir. Independent of delivery-report flags. */
+  usageContext?: { requestId: string; actor: string; stage: string | null; env?: Record<string, string | undefined> };
 }): Promise<FunctionLoopResult> {
   const limits = { ...RESPONSES_LIMITS, ...input.limits };
   const allow = new Map(input.tools.map((t) => [t.name, t]));
@@ -145,7 +148,20 @@ export async function runFunctionCallingLoop(input: {
       clearTimeout(timer);
     }
     const telemetry = buildGrokTelemetry({ requestedModel: input.model, body: json, latencyMs: Date.now() - started });
-    result.calls.push({ responseId: typeof json.id === "string" ? json.id : null, telemetry });
+    const responseId = typeof json.id === "string" ? json.id : null;
+    result.calls.push({ responseId, telemetry });
+    if (input.usageContext) {
+      recordUsageQuietly(
+        usageV1FromTelemetry({
+          requestId: input.usageContext.requestId,
+          stage: input.usageContext.stage,
+          actor: input.usageContext.actor,
+          telemetry,
+          responseId: responseId ?? undefined,
+        }),
+        input.usageContext.env,
+      );
+    }
     result.totalTokens += telemetry.totalTokens ?? (telemetry.promptTokens ?? 0) + (telemetry.completionTokens ?? 0);
 
     const calls = (json.output ?? []).filter((item) => item.type === "function_call");

@@ -5,8 +5,13 @@ import {
   responsesEnabled,
   responsesUsageLines,
   runFunctionCallingLoop,
+  estimateRequestUsage,
+  loadUsageHistory,
+  resolveUsageDir,
   type FunctionLoopResult,
   type FunctionTool,
+  type ScopeSize,
+  type UsageCostEstimate,
 } from "@releasedesk/core";
 import {
   cataloguePublic,
@@ -45,6 +50,8 @@ export type EstimateInput = {
   urgency: Urgency;
   customerBudgetInr: number | null;
   customer?: string;
+  /** Counts only (F1). Used to attach a token/cost estimate. */
+  scopeSize?: ScopeSize;
 };
 
 export type EstimateRun = {
@@ -59,6 +66,8 @@ export type EstimateRun = {
   toolCalls: FunctionLoopResult["toolCalls"];
   usage: Record<string, unknown>[];
   inputHash: string;
+  /** Token/cost estimate for the request. Absent when scopeSize was not provided. */
+  usageEstimate?: UsageCostEstimate;
 };
 
 export function estimateInputHash(model: string, input: EstimateInput): string {
@@ -158,6 +167,12 @@ export async function runChangeAnalystEstimate(
   const env = opts.env ?? process.env;
   const model = resolveResponsesModel(env);
   const inputHash = estimateInputHash(model, input);
+  const usageEstimate = input.scopeSize
+    ? estimateRequestUsage({
+        scope: input.scopeSize,
+        history: resolveUsageDir(env) ? loadUsageHistory(resolveUsageDir(env)!) : [],
+      })
+    : undefined;
   const base = {
     requestId: input.requestId,
     model,
@@ -168,6 +183,7 @@ export async function runChangeAnalystEstimate(
     toolCalls: [],
     usage: [],
     inputHash,
+    ...(usageEstimate ? { usageEstimate } : {}),
   };
   if (!responsesEnabled(env)) return { ...base, status: "disabled", reason: "RELEASEDESK_RESPONSES_API is not 1; use the finance-estimate skill" };
   if (opts.cached?.inputHash === inputHash && opts.cached.estimate) {
@@ -186,6 +202,7 @@ export async function runChangeAnalystEstimate(
     safetySource: `change-analyst:${input.requestId}`,
     promptCacheKey: `rd-estimate-${input.requestId}`,
     fetchImpl: opts.fetchImpl,
+    usageContext: { requestId: input.requestId, actor: "change-analyst", stage: "estimation", env: env },
   });
   // The recommended estimate is the last one the policy check ran on, else the last one calculated.
   const checked = [...policies.keys()].pop();
