@@ -132,3 +132,14 @@ test("front end: follow-up composer is not a nested form and sends session custo
   assert.ok(js.includes("sessionForActiveChat") && js.includes("sendChatFollowUp"));
   assert.ok(js.includes("customerId,") && js.includes("sess.customerId"));
 });
+
+test("front end: standards picker templates, locked binding chips, and confirm path", () => {
+  assert.ok(html.includes('id="fde-standards-picker"'));
+  assert.ok(css.includes(".fde-std") && css.includes(".fde-std-chip") && css.includes(".fde-std-confirm"));
+  assert.ok(js.includes("Use standard template") && js.includes("Banking/fintech") && js.includes("SaaS/cloud") && js.includes("Internal tool"));
+  assert.ok(js.includes("I'll share our own documents"));
+  assert.ok(js.includes("RD-ENG-001_engineering-and-code-quality.txt") && js.includes("RD-UX-001_user-experience-and-accessibility.txt"));
+  assert.ok(js.includes("aria-disabled") && js.includes("formatStdChoice") && js.includes("sendChatFollowUp(formatStdChoice())"));
+  assert.ok(js.includes("Standards: template") && js.includes("custom-pending"));
+  assert.ok(!js.includes("innerHTML"), "picker must not use innerHTML");
+});

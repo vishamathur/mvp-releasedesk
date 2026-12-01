@@ -668,12 +668,132 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
     }
     return null;
   };
+
+  const STD_CATS = [
+    { key: "engineering", label: "Engineering", binding: "RD-ENG-001_engineering-and-code-quality.txt", supporting: ["conventional-commits-1.0.0.md", "google-eng-practices-standard-of-code-review.md", "google-eng-practices-what-to-look-for-in-code-review.md", "scrum-guide-2020.txt"] },
+    { key: "architecture", label: "Architecture", binding: "RD-ARC-001_architecture-and-infrastructure.txt", supporting: ["twelve-factor-app.md"] },
+    { key: "application-security", label: "Application security", binding: "RD-SEC-001_application-and-api-security.txt", supporting: ["owasp-asvs-5.0.0.md", "owasp-top10-2025.md", "nist-sp-800-218-ssdf-1.1.txt", "nist-csf-2.0.txt", "owasp-authentication-cheat-sheet.md", "owasp-secure-code-review-cheat-sheet.md"] },
+    { key: "data-protection", label: "Data protection", binding: "RD-DATA-001_data-protection-and-retention.txt", supporting: ["nist-privacy-framework-1.0.txt"] },
+    { key: "ai-governance", label: "AI governance", binding: "RD-AI-001_ai-and-agent-governance.txt", supporting: ["nist-ai-rmf-1.0.txt"] },
+    { key: "testing", label: "Testing", binding: "RD-TST-001_testing-and-acceptance.txt", supporting: ["owasp-wstg-v4.2.txt"] },
+    { key: "release-governance", label: "Release governance", binding: "RD-REL-001_release-governance-and-remediation.txt", supporting: ["slsa-spec-v1.2.md", "keep-a-changelog-1.1.0.md", "semver-2.0.0.md", "releasedesk-previous-releases-policy.md"] },
+    { key: "ux-accessibility", label: "UX and accessibility", binding: "RD-UX-001_user-experience-and-accessibility.txt", supporting: ["wcag-2.2.txt"] },
+  ];
+  const STD_TEMPLATES = [
+    { id: "standard", label: "Use standard template", environment: "", extras: {} },
+    { id: "banking-fintech", label: "Banking/fintech", environment: "banking-fintech", extras: {
+      engineering: ["google-eng-practices-standard-of-code-review.md", "google-eng-practices-what-to-look-for-in-code-review.md"],
+      "application-security": ["owasp-asvs-5.0.0.md", "owasp-top10-2025.md", "nist-sp-800-218-ssdf-1.1.txt", "nist-csf-2.0.txt", "owasp-authentication-cheat-sheet.md", "owasp-secure-code-review-cheat-sheet.md"],
+      "data-protection": ["nist-privacy-framework-1.0.txt"],
+      "release-governance": ["semver-2.0.0.md", "keep-a-changelog-1.1.0.md"],
+    } },
+    { id: "saas-cloud", label: "SaaS/cloud", environment: "saas-cloud", extras: Object.fromEntries(STD_CATS.map((c) => [c.key, c.supporting.slice()])) },
+    { id: "internal-tool", label: "Internal tool", environment: "internal-tool", extras: {
+      engineering: ["conventional-commits-1.0.0.md", "scrum-guide-2020.txt"],
+      architecture: ["twelve-factor-app.md"],
+      "application-security": ["owasp-top10-2025.md", "nist-sp-800-218-ssdf-1.1.txt"],
+      "release-governance": ["semver-2.0.0.md"],
+    } },
+  ];
+  const fdeStdPicker = $("#fde-standards-picker");
+  const emptyStdSel = () => Object.fromEntries(STD_CATS.map((c) => [c.key, []]));
+  let stdSel = emptyStdSel();
+  let stdTemplate = "standard";
+  let stdCustom = false;
+  const applyStdTemplate = (id) => {
+    const t = STD_TEMPLATES.find((x) => x.id === id) || STD_TEMPLATES[0];
+    stdTemplate = t.id;
+    stdCustom = false;
+    stdSel = emptyStdSel();
+    STD_CATS.forEach((c) => { stdSel[c.key] = (t.extras[c.key] || []).slice(); });
+  };
+  const matchStdTemplate = () => {
+    if (stdCustom) return "";
+    return (STD_TEMPLATES.find((t) => STD_CATS.every((c) => {
+      const a = (stdSel[c.key] || []).slice().sort().join("\n");
+      const b = (t.extras[c.key] || []).slice().sort().join("\n");
+      return a === b;
+    })) || { id: "mixed" }).id;
+  };
+  const formatStdChoice = () => {
+    if (stdCustom) return "Standards: I'll share our own documents; standards: custom-pending";
+    const tid = matchStdTemplate();
+    const t = STD_TEMPLATES.find((x) => x.id === tid);
+    const name = t ? t.label : "mixed";
+    const env = t && t.environment ? t.environment : (tid === "mixed" ? "mixed" : "");
+    const refs = STD_CATS.map((c) => c.label + ": " + [c.binding].concat(stdSel[c.key] || []).join(", ")).join("; ");
+    return "Standards: template " + name + (env ? "; environment: " + env : "") + "; refs: " + refs;
+  };
+  const turnsHaveStandards = (turns) => (Array.isArray(turns) ? turns : []).some((t) => t && t.role === "customer" && /^Standards:/i.test(String(t.text || "").trim()));
+  const paintStdPicker = () => {
+    if (!fdeStdPicker) return;
+    fdeStdPicker.replaceChildren();
+    const title = el("h3", "Standards set");
+    const hint = el("p", "Choose a template, or toggle supporting documents in each category. Binding Release Desk policy is required and already selected.", "hint");
+    const trow = document.createElement("div"); trow.className = "fde-std-templates";
+    STD_TEMPLATES.forEach((t) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = t.label; b.setAttribute("aria-pressed", stdTemplate === t.id && !stdCustom ? "true" : "false");
+      b.addEventListener("click", () => { applyStdTemplate(t.id); paintStdPicker(); });
+      trow.appendChild(b);
+    });
+    fdeStdPicker.append(title, hint, trow);
+    STD_CATS.forEach((c) => {
+      const block = document.createElement("section"); block.className = "fde-std-cat";
+      block.appendChild(el("h4", c.label));
+      const chips = document.createElement("div"); chips.className = "fde-std-chips";
+      const bind = document.createElement("button");
+      bind.type = "button"; bind.className = "fde-std-chip"; bind.textContent = c.binding;
+      bind.setAttribute("aria-pressed", "true"); bind.setAttribute("aria-disabled", "true"); bind.disabled = true;
+      chips.appendChild(bind);
+      (c.supporting || []).forEach((name) => {
+        const on = (stdSel[c.key] || []).includes(name);
+        const chip = document.createElement("button");
+        chip.type = "button"; chip.className = "fde-std-chip"; chip.textContent = name;
+        chip.setAttribute("aria-pressed", on ? "true" : "false");
+        chip.addEventListener("click", () => {
+          const cur = new Set(stdSel[c.key] || []);
+          if (cur.has(name)) cur.delete(name); else cur.add(name);
+          stdSel[c.key] = c.supporting.filter((n) => cur.has(n));
+          stdCustom = false;
+          stdTemplate = matchStdTemplate() || "mixed";
+          paintStdPicker();
+        });
+        chips.appendChild(chip);
+      });
+      block.appendChild(chips);
+      fdeStdPicker.appendChild(block);
+    });
+    const actions = document.createElement("div"); actions.className = "fde-std-actions";
+    const customBtn = document.createElement("button");
+    customBtn.type = "button"; customBtn.className = "fde-std-custom"; customBtn.textContent = "I'll share our own documents";
+    customBtn.setAttribute("aria-pressed", stdCustom ? "true" : "false");
+    customBtn.addEventListener("click", () => { stdCustom = !stdCustom; if (stdCustom) stdTemplate = ""; paintStdPicker(); });
+    const confirm = document.createElement("button");
+    confirm.type = "button"; confirm.className = "fde-std-confirm"; confirm.id = "fde-std-confirm"; confirm.textContent = "Confirm";
+    confirm.addEventListener("click", () => sendChatFollowUp(formatStdChoice()));
+    actions.append(customBtn, confirm);
+    fdeStdPicker.appendChild(actions);
+  };
+  const syncStdPicker = (sess, turns) => {
+    if (!fdeStdPicker) return;
+    const chosen = !!(sess && sess.standards) || turnsHaveStandards(turns);
+    if (sess && chosen && !sess.standards) { sess.standards = "selected"; }
+    if (chosen || !sess || !sess.requestId) { fdeStdPicker.hidden = true; return; }
+    if (!fdeStdPicker.hidden && fdeStdPicker.childElementCount) return;
+    if (!stdTemplate || stdTemplate === "mixed") { /* keep current chip state */ }
+    else applyStdTemplate(stdTemplate);
+    paintStdPicker();
+    fdeStdPicker.hidden = false;
+  };
+
   const enterChatMode = (customerId, sess) => {
     if (fdeChat) fdeChat.hidden = false;
     if (fdeConversationForm) fdeConversationForm.classList.add("in-chat");
     if (fdeReplyForm) fdeReplyForm.hidden = false;
     if (sess && sess.kind && fdeKindSelect && !fdeKindSelect.value) fdeKindSelect.value = sess.kind;
     persistSession(customerId, sess);
+    syncStdPicker(sess);
   };
   let pollTimer = 0;
   let pollTick = null;
@@ -710,6 +830,7 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
         const turns = Array.isArray(d.turns) ? d.turns : [];
         const last = turns.length ? turns[turns.length - 1] : null;
         setTyping(!last || last.role !== "fde");
+        syncStdPicker(sess, turns);
       }
     } catch { /* startPoll will retry */ }
     startPoll(customerId, sess);
@@ -727,6 +848,7 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
     if (fdeChat) fdeChat.hidden = true;
     if (fdeConversationForm) fdeConversationForm.classList.remove("in-chat");
     if (fdeReplyForm) fdeReplyForm.hidden = true;
+    if (fdeStdPicker) fdeStdPicker.hidden = true;
     await loadCustomerWork();
     const id = fdeCustomerSelect.value;
     if (id && selectedIsCurrent()) {
@@ -819,11 +941,11 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
     } catch { st.className = "error"; st.textContent = "Network error. Please try again."; }
     finally { if (!document.body.classList.contains("submissions-paused")) setFrontDoorLive(frontDoor.fdeConversationLive); }
   });
-  const sendChatFollowUp = async () => {
+  const sendChatFollowUp = async (preset) => {
     const st = $("#fde-conversation-status"); st.textContent = ""; st.className = "";
     if (document.body.classList.contains("submissions-paused")) { st.className = "error"; st.textContent = PAUSE_MSG; return; }
     if (!frontDoor.fdeConversationLive) { st.className = "error"; st.textContent = FDE_NOT_LIVE_MSG; return; }
-    const text = (fdeReplyInput && fdeReplyInput.value || "").trim();
+    const text = (typeof preset === "string" && preset.trim() ? preset.trim() : (fdeReplyInput && fdeReplyInput.value || "")).trim();
     if (!text) return;
     const active = sessionForActiveChat();
     const customerId = active && (active.customerId || (active.sess && active.sess.customerId));
@@ -851,6 +973,10 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
         const prev = sess.cursor || 0;
         const shownCustomer = (d.turns || []).find((t) => t && t.role === "customer" && t.id > prev);
         sess.cursor = showTurns(d.turns, shownCustomer ? shownCustomer.id : prev);
+        if (/^Standards:/i.test(text)) {
+          sess.standards = /custom-pending/i.test(text) ? "custom-pending" : "selected";
+          if (fdeStdPicker) fdeStdPicker.hidden = true;
+        }
         persistSession(customerId, sess);
         setTyping(!(d.turns || []).some((t) => t.role === "fde"));
         startPoll(customerId, sess);
