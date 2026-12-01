@@ -77,17 +77,35 @@ async function grokTurn(env, rec, fetchImpl) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), GROK_TIMEOUT_MS);
   try {
+    const headers = { "content-type": "application/json", authorization: "Bearer " + key };
+    const messages = [{ role: "system", content: CLARIFIER_PROMPT }, { role: "user", content: modelInput(rec) }];
+    // Responses first (RELEASEDESK_RESPONSES_API=0 opts out), same configured model; one chat-completions fallback on any error.
+    if (String(env?.RELEASEDESK_RESPONSES_API ?? "").trim() !== "0") {
+      try {
+        const rr = await fetchImpl(base + "/responses", {
+          method: "POST", signal: ctl.signal, headers,
+          body: JSON.stringify({
+            model, temperature: 0.2, max_output_tokens: 400, store: false, text: { format: { type: "json_object" } },
+            instructions: CLARIFIER_PROMPT, input: [{ role: "user", content: messages[1].content }],
+          }),
+        });
+        if (rr.ok) {
+          const rd = await rr.json();
+          const text = Array.isArray(rd?.output) ? rd.output.filter((i) => i?.type === "message").flatMap((i) => i.content ?? []).filter((c) => c?.type === "output_text").map((c) => c.text).join("\n") : "";
+          if (text) {
+            if (rd?.usage) console.log(JSON.stringify({ event: "clarifier_usage", api: "responses", prompt: rd.usage.input_tokens ?? null, completion: rd.usage.output_tokens ?? null }));
+            return sanitizeModelJson(text);
+          }
+        }
+      } catch { if (ctl.signal.aborted) return null; }
+    }
     const r = await fetchImpl(base + "/chat/completions", {
-      method: "POST", signal: ctl.signal,
-      headers: { "content-type": "application/json", authorization: "Bearer " + key },
-      body: JSON.stringify({
-        model, temperature: 0.2, max_tokens: 400, response_format: { type: "json_object" },
-        messages: [{ role: "system", content: CLARIFIER_PROMPT }, { role: "user", content: modelInput(rec) }],
-      }),
+      method: "POST", signal: ctl.signal, headers,
+      body: JSON.stringify({ model, temperature: 0.2, max_tokens: 400, response_format: { type: "json_object" }, messages }),
     });
     if (!r.ok) return null;
     const d = await r.json();
-    if (d?.usage) console.log(JSON.stringify({ event: "clarifier_usage", prompt: d.usage.prompt_tokens ?? null, completion: d.usage.completion_tokens ?? null }));
+    if (d?.usage) console.log(JSON.stringify({ event: "clarifier_usage", api: "chat-completions", prompt: d.usage.prompt_tokens ?? null, completion: d.usage.completion_tokens ?? null }));
     return sanitizeModelJson(d?.choices?.[0]?.message?.content ?? "");
   } catch {
     return null;

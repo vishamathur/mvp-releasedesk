@@ -137,3 +137,17 @@ test("GET /v1/conversation-frozen: bearer only; 400 bad id, 404 before freeze, e
   assert.equal(d.frozenSha256.length, 64);
   assert.ok(!JSON.stringify(d).includes(s.token));
 });
+
+test("clarifier: Responses first, one chat-completions fallback, =0 opts out", async () => {
+  const rec = { turns: [{ id: 1, role: "customer", text: "site" }], clarifyTurns: 1 };
+  const reply = '{"reply":"Who are the users?","missing":[],"readyToFreeze":false}';
+  let urls = [];
+  const ok = await clarify({ GROK_API_KEY: "k", GROK_MODEL: "m" }, rec, async (u) => { urls.push(String(u)); return Response.json({ output: [{ type: "message", content: [{ type: "output_text", text: reply }] }] }); });
+  assert.equal(ok.engine, "grok"); assert.deepEqual(urls.map((u) => u.split("/v1")[1]), ["/responses"]);
+  urls = [];
+  const fb = await clarify({ GROK_API_KEY: "k" }, rec, async (u) => { urls.push(String(u)); return String(u).endsWith("/responses") ? new Response("x", { status: 503 }) : Response.json({ choices: [{ message: { content: reply } }] }); });
+  assert.equal(fb.engine, "grok"); assert.deepEqual(urls.map((u) => u.split("/v1")[1]), ["/responses", "/chat/completions"]);
+  urls = [];
+  await clarify({ GROK_API_KEY: "k", RELEASEDESK_RESPONSES_API: "0" }, rec, async (u) => { urls.push(String(u)); return Response.json({ choices: [{ message: { content: reply } }] }); });
+  assert.deepEqual(urls.map((u) => u.split("/v1")[1]), ["/chat/completions"]);
+});

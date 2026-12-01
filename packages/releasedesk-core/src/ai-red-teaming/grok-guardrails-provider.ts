@@ -1,5 +1,6 @@
 import { MissingCredentialError } from "../config-error.js";
 import { resolveAgentGrokApiKey } from "../agent-credentials.js";
+import { responsesFirstFetch } from "../grok-responses/first.js";
 import {
   assertGrokChatEndpoint,
   assertGrokChatStatus,
@@ -161,7 +162,7 @@ export function createGrokGuardrailsProvider(
       const safetySource =
         options.safetySource ??
         `security:${target.repository ?? target.appLabel ?? "red-team"}`;
-      const fetchImpl = options.fetchImpl ?? fetch;
+      const fetchImpl = responsesFirstFetch(options.fetchImpl ?? fetch, { env });
       const findings: AiRedTeamFinding[] = [];
 
       for (const probe of GROK_GUARDRAIL_PROBES) {

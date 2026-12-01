@@ -293,19 +293,62 @@ export async function grokChatBody(cfg, system, user, schemaName, schema, safety
     safety_identifier: await grokSafetyIdentifier(safetySource),
   };
 }
+/** Responses is the default. RELEASEDESK_RESPONSES_API=0 opts out. */
+export function grokResponsesEnabled(cfg) {
+  return String(cfg.RELEASEDESK_RESPONSES_API ?? "").trim() !== "0";
+}
+export function grokResponsesUrl(cfg) {
+  return grokChatUrl(cfg).replace(/\/chat\/completions$/, "/responses");
+}
+/** Chat vision parts (text, image_url) -> Responses parts (input_text, input_image). Strings pass through. */
+function grokResponsesContent(content) {
+  if (!Array.isArray(content)) return content;
+  return content.map((part) => part?.type === "image_url"
+    ? { type: "input_image", image_url: part.image_url?.url ?? part.image_url }
+    : part?.type === "text" ? { type: "input_text", text: part.text } : part);
+}
+/** Chat-completions body -> Responses body. Same model unless RELEASEDESK_RESPONSES_MODEL is set (this path stays on its configured fast model). */
+export function grokResponsesBody(chat, cfg) {
+  const rf = chat.response_format?.json_schema;
+  return {
+    model: phpTrim(String(cfg.RELEASEDESK_RESPONSES_MODEL ?? "")) || chat.model,
+    instructions: chat.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n"),
+    input: chat.messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: grokResponsesContent(m.content) })),
+    text: { format: { type: "json_schema", name: rf.name, schema: rf.schema, strict: true } },
+    temperature: chat.temperature,
+    max_output_tokens: chat.max_tokens,
+    guidelines: chat.guidelines,
+    safety_identifier: chat.safety_identifier,
+    store: false,
+  };
+}
+function grokResponsesText(parsed) {
+  if (!Array.isArray(parsed?.output)) return null;
+  const text = parsed.output.filter((i) => i?.type === "message").flatMap((i) => i.content ?? [])
+    .filter((c) => c?.type === "output_text" && typeof c.text === "string").map((c) => c.text).join("\n");
+  return text === "" ? null : text;
+}
 export async function grokJson(cfg, system, user, schemaName, schema, safetySource, maxTokens = 1200) {
   const key = String(cfg.GROK_API_KEY ?? "");
   if (key === "") throw new RuntimeError("grok_key_missing");
   const payload = await grokChatBody(cfg, system, user, schemaName, schema, safetySource, maxTokens);
-  const [code, raw, err] = await appHttpPostJson(grokChatUrl(cfg), { Authorization: "Bearer " + key }, payload, 30);
-  if (raw === null) throw new RuntimeError("grok_transport:" + err.slice(0, 60));
-  if (code === 400 || code === 422) throw new RuntimeError("grok_guidelines_rejected");
-  if (code < 200 || code >= 300) throw new RuntimeError(`grok_http_${code}`);
+  const headers = { Authorization: "Bearer " + key };
+  let text = null;
+  if (grokResponsesEnabled(cfg)) {
+    const [rcode, rraw] = await appHttpPostJson(grokResponsesUrl(cfg), headers, grokResponsesBody(payload, cfg), 30);
+    if (rraw !== null && rcode >= 200 && rcode < 300) {
+      try { text = grokResponsesText(JSON.parse(rraw)); } catch { text = null; }
+    }
+  }
+  if (text === null) { // one chat-completions fallback on any Responses error
+    const [code, raw, err] = await appHttpPostJson(grokChatUrl(cfg), headers, payload, 30);
+    if (raw === null) throw new RuntimeError("grok_transport:" + err.slice(0, 60));
+    if (code === 400 || code === 422) throw new RuntimeError("grok_guidelines_rejected");
+    if (code < 200 || code >= 300) throw new RuntimeError(`grok_http_${code}`);
+    try { text = JSON.parse(raw)?.choices?.[0]?.message?.content; } catch { text = null; }
+  }
   let out = null;
-  try {
-    const text = JSON.parse(raw)?.choices?.[0]?.message?.content;
-    out = typeof text === "string" ? JSON.parse(text) : null;
-  } catch { out = null; }
+  try { out = typeof text === "string" ? JSON.parse(text) : null; } catch { out = null; }
   if (!isPhpArray(out)) throw new RuntimeError("grok_not_json");
   for (const k of schema.required ?? []) if (!hasOwn(out, k)) throw new RuntimeError(`grok_missing_${k}`);
   return out;

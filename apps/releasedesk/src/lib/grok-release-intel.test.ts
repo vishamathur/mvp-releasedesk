@@ -242,6 +242,21 @@ describe("runGrokReleaseIntel model, max_tokens and telemetry", () => {
     expect(seen.body?.model).toBe("grok-4.3");
   });
 
+  it("calls Responses first, reads input/output tokens from it, and keeps GROK_MODEL for the chat fallback", async () => {
+    const urls: string[] = [];
+    const fetchImpl: typeof fetch = async (url) => {
+      urls.push(String(url));
+      return Response.json({ id: "r1", model: "grok-4.6", usage: { input_tokens: 111, output_tokens: 22, total_tokens: 133 }, output: [{ type: "message", content: [{ type: "output_text", text: INTEL_CONTENT }] }] });
+    };
+    const result = await runGrokReleaseIntel(INPUT, { env: LEAD_ENV, fetchImpl });
+    expect(urls).toEqual(["https://api.x.ai/v1/responses"]);
+    expect(result.telemetry).toMatchObject({ promptTokens: 111, completionTokens: 22, totalTokens: 133 });
+    expect(result.model).toBe("grok-4.6");
+    const off: string[] = [];
+    await runGrokReleaseIntel(INPUT, { env: { ...LEAD_ENV, RELEASEDESK_RESPONSES_API: "0" }, fetchImpl: async (url) => { off.push(String(url)); return Response.json({ choices: [{ message: { content: INTEL_CONTENT } }] }); } });
+    expect(off).toEqual(["https://api.x.ai/v1/chat/completions"]);
+  });
+
   it("reports the served model when it differs from the requested one", async () => {
     const result = await runGrokReleaseIntel(INPUT, {
       env: { ...LEAD_ENV, GROK_MODEL: "grok-3" },

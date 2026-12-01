@@ -580,7 +580,7 @@ describe("runOwaspReview", () => {
 
     let timeouts = 0;
     const timeout = await runOwaspReview(reviewInput(clean), {
-      env,
+      env: { ...env, RELEASEDESK_RESPONSES_API: "0" },
       retryDelayMs: 0,
       sleepImpl: async () => undefined,
       fetchImpl: async () => {
@@ -608,7 +608,7 @@ describe("runOwaspReview", () => {
   });
 
   it("retries a 5xx once and then accepts the live judgement", async () => {
-    const env = { RELEASEDESK_GROK_API_KEY_LEAD: LEAD_KEY };
+    const env = { RELEASEDESK_GROK_API_KEY_LEAD: LEAD_KEY, RELEASEDESK_RESPONSES_API: "0" };
     let calls = 0;
     const delays: number[] = [];
     const report = await runOwaspReview(reviewInput(clean), {
