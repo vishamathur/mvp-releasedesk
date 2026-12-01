@@ -599,6 +599,18 @@ export default {
       return json(200, { ok: true, id, status: decided.entry.status, approvedBy: decided.entry.approvedBy ?? null, approvedAt: decided.entry.approvedAt ?? null });
     }
 
+    // FDE reads the frozen draft (bearer only; no customer token). Nothing before freeze.
+    if (url.pathname === "/v1/conversation-frozen") {
+      if (request.method !== "GET") return json(405, { ok: false, error: "method_not_allowed" });
+      if (!authorized(env, request)) return unauthorized();
+      const requestId = (url.searchParams.get("requestId") ?? "").trim();
+      if (!REQUEST_ID_RE.test(requestId)) return json(400, { ok: false, error: "invalid_request_id" });
+      const rec = await loadChat(env, requestId);
+      if (!rec || !["frozen", "handed_off"].includes(rec.state) || !rec.frozenBody) return json(404, { ok: false, error: "not_frozen" });
+      console.log(JSON.stringify({ event: "chat_frozen_read", requestId }));
+      return json(200, { requestId: rec.requestId, customerId: rec.customerId, kind: rec.kind, frozenSha256: rec.frozenSha256, frozenBody: rec.frozenBody });
+    }
+
     if (url.pathname === "/v1/conversation" && request.method === "GET") {
       if (!authorized(env, request)) return unauthorized();
       const requestId = (url.searchParams.get("requestId") ?? "").trim();

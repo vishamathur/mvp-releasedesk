@@ -118,3 +118,22 @@ test("SSRF guard: webhook host allow-list; non-listed host means no hand-off", a
   assert.equal(r.state, "frozen");
   assert.equal(posts.length, 0, "no request to a non-allow-listed host");
 });
+
+test("GET /v1/conversation-frozen: bearer only; 400 bad id, 404 before freeze, exact fields after", async () => {
+  const get = (q, headers = auth) => worker.fetch(new Request("https://relay.example/v1/conversation-frozen?" + q, { headers }), env);
+  const s = (await post({ action: "start", customerId: CUST, kind: "nc", text: "A Black Friday information website, no logins.", consent: true })).d;
+  assert.equal((await get("requestId=" + s.requestId, {})).status, 401);
+  assert.equal((await get("requestId=" + s.requestId, { authorization: "Bearer wrong" })).status, 401);
+  assert.equal((await get("requestId=bad id")).status, 400);
+  assert.equal((await get("requestId=" + s.requestId)).status, 404);
+  assert.equal((await get("requestId=REQ-FDE-unknown")).status, 404);
+  await post({ action: "turn", requestId: s.requestId, token: s.token, choice: "submit" });
+  const r = await get("requestId=" + s.requestId);
+  assert.equal(r.status, 200);
+  const d = await r.json();
+  assert.deepEqual(Object.keys(d).sort(), ["customerId", "frozenBody", "frozenSha256", "kind", "requestId"]);
+  assert.equal(d.customerId, CUST);
+  assert.equal(d.frozenBody.requestId, s.requestId);
+  assert.equal(d.frozenSha256.length, 64);
+  assert.ok(!JSON.stringify(d).includes(s.token));
+});
