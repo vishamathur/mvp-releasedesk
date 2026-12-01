@@ -120,3 +120,15 @@ test("front end: FDE chat thread, typing indicator, poll and textContent-only tu
   assert.ok(js.includes("messages: [{ role: \"customer\"") || js.includes("role: \"customer\", text"));
   assert.ok(css.includes("in-chat") && css.includes("fde-intake-only"));
 });
+
+test("front end: follow-up composer is not a nested form and sends session customerId", () => {
+  const start = html.indexOf('<form id="fde-conversation-form"');
+  const end = html.indexOf('<form id="fde-signup-form"');
+  assert.ok(start >= 0 && end > start);
+  const block = html.slice(start, end);
+  assert.equal((block.match(/<form/g) || []).length, 1, "reply composer must not be a nested form");
+  assert.ok(block.includes('<div id="fde-chat-reply"'));
+  assert.ok(block.includes('id="fde-chat-reply-send"') && block.includes('type="button"'));
+  assert.ok(js.includes("sessionForActiveChat") && js.includes("sendChatFollowUp"));
+  assert.ok(js.includes("customerId,") && js.includes("sess.customerId"));
+});

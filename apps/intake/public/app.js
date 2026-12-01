@@ -652,9 +652,21 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
   const fdeReplyInput = $("#fde-chat-reply-input");
   const persistSession = (customerId, sess) => {
     const kind = (sess && sess.kind) || (fdeKindSelect && fdeKindSelect.value) || "";
-    const next = { ...sess, kind };
+    const next = { ...sess, kind, customerId };
     saveChatSession(customerId, next);
     return next;
+  };
+  const sessionForActiveChat = () => {
+    const selected = (fdeCustomerSelect && fdeCustomerSelect.value || "").trim();
+    if (selected) {
+      const s = loadChatSession(selected);
+      if (s && s.requestId && s.token) return { customerId: s.customerId || selected, sess: s };
+    }
+    for (const c of currentCustomers) {
+      const s = loadChatSession(c.customerId);
+      if (s && s.requestId && s.token) return { customerId: s.customerId || c.customerId, sess: s };
+    }
+    return null;
   };
   const enterChatMode = (customerId, sess) => {
     if (fdeChat) fdeChat.hidden = false;
@@ -807,18 +819,18 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
     } catch { st.className = "error"; st.textContent = "Network error. Please try again."; }
     finally { if (!document.body.classList.contains("submissions-paused")) setFrontDoorLive(frontDoor.fdeConversationLive); }
   });
-  if (fdeReplyForm) fdeReplyForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  const sendChatFollowUp = async () => {
     const st = $("#fde-conversation-status"); st.textContent = ""; st.className = "";
     if (document.body.classList.contains("submissions-paused")) { st.className = "error"; st.textContent = PAUSE_MSG; return; }
     if (!frontDoor.fdeConversationLive) { st.className = "error"; st.textContent = FDE_NOT_LIVE_MSG; return; }
-    const customerId = (fdeCustomerSelect && fdeCustomerSelect.value || "").trim();
     const text = (fdeReplyInput && fdeReplyInput.value || "").trim();
-    const sess = loadChatSession(customerId) || {};
-    if (!selectedIsCurrent() || !sess.requestId || !sess.token) {
+    if (!text) return;
+    const active = sessionForActiveChat();
+    const customerId = active && (active.customerId || (active.sess && active.sess.customerId));
+    const sess = active && active.sess || {};
+    if (!customerId || !sess.requestId || !sess.token) {
       st.className = "error"; st.textContent = FDE_NO_CUSTOMER_MSG; return;
     }
-    if (!text) return;
     const kind = (sess.kind || (fdeKindSelect && fdeKindSelect.value) || "").trim();
     const path = String(frontDoor.fdeConversationPath || "/api/fde-conversation.php").replace(/^\//, "");
     const btn = $("#fde-chat-reply-send"); if (btn) btn.disabled = true;
@@ -842,6 +854,7 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
         persistSession(customerId, sess);
         setTyping(!(d.turns || []).some((t) => t.role === "fde"));
         startPoll(customerId, sess);
+        if (fdeCustomerSelect && !fdeCustomerSelect.value) fdeCustomerSelect.value = customerId;
         return;
       }
       if (d.error === "not_current_customer") { st.className = "error"; st.textContent = d.message || FDE_NO_CUSTOMER_MSG; return; }
@@ -849,7 +862,19 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
       st.textContent = r.status === 429 ? "Too many submissions. Please try again later." : (d.message || "FDE did not accept the message. Please try again shortly.");
     } catch { st.className = "error"; st.textContent = "Network error. Please try again."; }
     finally { if (btn) btn.disabled = false; }
+  };
+  const fdeReplySend = $("#fde-chat-reply-send");
+  if (fdeReplySend) fdeReplySend.addEventListener("click", (e) => { e.preventDefault(); sendChatFollowUp(); });
+  if (fdeReplyInput) fdeReplyInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChatFollowUp(); }
   });
+  if (fdeConversationForm) fdeConversationForm.addEventListener("submit", (e) => {
+    if (fdeConversationForm.classList.contains("in-chat")) {
+      e.preventDefault();
+      sendChatFollowUp();
+    }
+  }, true);
+
   (async () => {
     try {
       const d = await (await fetch("api/front-door.php")).json();

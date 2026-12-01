@@ -100,11 +100,11 @@
               <div id="fde-chat" class="wide fde-chat" hidden>
                 <ol id="fde-chat-thread" class="fde-chat-thread" aria-live="polite"></ol>
                 <p id="fde-typing" class="fde-typing" hidden>FDE is typing…</p>
-                <form id="fde-chat-reply" class="chat-input" hidden>
+                <div id="fde-chat-reply" class="chat-input" hidden>
                   <label class="sr-only" for="fde-chat-reply-input">Reply to FDE</label>
-                  <textarea id="fde-chat-reply-input" name="reply" rows="2" maxlength="4000" placeholder="Reply to FDE" required></textarea>
-                  <button type="submit" id="fde-chat-reply-send">Send</button>
-                </form>
+                  <textarea id="fde-chat-reply-input" rows="2" maxlength="4000" placeholder="Reply to FDE"></textarea>
+                  <button type="button" id="fde-chat-reply-send">Send</button>
+                </div>
               </div>
               <label class="fde-intake-only">Your name<input name="contactName" maxlength="120" autocomplete="name" /></label>
               <label class="fde-intake-only">Email<input name="email" type="email" maxlength="200" autocomplete="email" /></label>
