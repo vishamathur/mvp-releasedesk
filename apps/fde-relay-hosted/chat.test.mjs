@@ -1,6 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import worker, { resetRelayStateForTests, loadChatForTests } from "./worker.mjs";
+import worker, { resetRelayStateForTests, loadChatForTests, webhookHostAllowed } from "./worker.mjs";
 import { sanitizeModelJson, clarify, STANDARDS_CHIPS } from "./clarifier.mjs";
 import { ccValidateConversationBody, CC_FROZEN_MARKER, CC_CLARIFY_CAP } from "../shared/customer-conversation.mjs";
 
@@ -105,4 +105,16 @@ test("clarifier: grok path used when key+model bound; bad JSON falls back to can
   assert.equal(body.model, "grok-4-1-fast-non-reasoning");
   assert.match(body.messages[1].content, /^SUMMARY: .*\nLAST CUSTOMER MESSAGE: last answer$/s);
   assert.equal(sanitizeModelJson('{"reply":""}'), null);
+});
+
+test("SSRF guard: webhook host allow-list; non-listed host means no hand-off", async () => {
+  assert.equal(webhookHostAllowed({}, "api2.cursor.sh"), true);
+  assert.equal(webhookHostAllowed({}, "evil.example"), false);
+  assert.equal(webhookHostAllowed({ FDE_WEBHOOK_ALLOWED_HOSTS: "sink.example" }, "sink.example"), true);
+  const bad = { ...env, FDE_ROUTINE_WEBHOOK_URL: "https://169.254.169.254/latest" };
+  const s = await (await worker.fetch(new Request("https://relay.example/v1/conversation", { method: "POST", headers: auth, body: JSON.stringify({ action: "start", customerId: CUST, kind: "nc", text: "A Black Friday information website, no logins.", consent: true }) }), bad)).json();
+  const t = { action: "turn", requestId: s.requestId, token: s.token };
+  const r = await (await worker.fetch(new Request("https://relay.example/v1/conversation", { method: "POST", headers: auth, body: JSON.stringify({ ...t, choice: "submit" }) }), bad)).json();
+  assert.equal(r.state, "frozen");
+  assert.equal(posts.length, 0, "no request to a non-allow-listed host");
 });

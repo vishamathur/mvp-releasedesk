@@ -9,6 +9,7 @@ const TIMELINE_CHIPS = ["This month", "Next quarter", "No fixed date"].map((l) =
 export const SUBMIT_CHIP = { id: CC_SUBMIT_CHOICE, label: "Looks good, submit" };
 const MORE_CHIP = { label: "Add one more detail" };
 const GROK_TIMEOUT_MS = 12000;
+const GROK_BASE = "https://api.x.ai/v1";
 // Fast, low-cost model for the clarifier only. GROK_MODEL (used elsewhere) is never read or changed here.
 export const DEFAULT_CLARIFIER_MODEL = "grok-4-1-fast-non-reasoning";
 const SUMMARY_MAX = 600;
@@ -71,7 +72,8 @@ async function grokTurn(env, rec, fetchImpl) {
   const key = String(env?.GROK_API_KEY ?? "").trim();
   const model = String(env?.CLARIFIER_MODEL ?? "").trim() || DEFAULT_CLARIFIER_MODEL;
   if (!key) return null;
-  const base = String(env?.GROK_BASE_URL ?? "https://api.x.ai/v1").trim().replace(/\/+$/, "");
+  // Fixed xAI endpoint (SSRF guard): no configurable base URL on the relay.
+  const base = GROK_BASE;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), GROK_TIMEOUT_MS);
   try {

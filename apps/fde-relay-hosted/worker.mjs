@@ -117,11 +117,19 @@ async function saveDirectory(env, dir) {
   if (env?.CUSTOMERS_KV) await env.CUSTOMERS_KV.put(DIRECTORY_KEY, JSON.stringify(dir));
 }
 
+// SSRF guard (OWASP A10): the webhook destination must be on an allow-listed host.
+// api2.cursor.sh is FDE's hosted routine webhook; FDE_WEBHOOK_ALLOWED_HOSTS adds exact hosts (preview stand-in only).
+const FDE_WEBHOOK_HOSTS = ["api2.cursor.sh"];
+export function webhookHostAllowed(env, host) {
+  const extra = String(env?.FDE_WEBHOOK_ALLOWED_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+  return [...FDE_WEBHOOK_HOSTS, ...extra].includes(String(host).toLowerCase());
+}
 function hostedUrl(env) {
   const raw = String(env.FDE_ROUTINE_WEBHOOK_URL ?? "").trim();
   try {
     const u = new URL(raw);
-    if (u.protocol !== "https:" || u.search || u.hash || u.username || u.password) return "";
+    if (u.protocol !== "https:" || u.search || u.hash || u.username || u.password || u.port) return "";
+    if (!webhookHostAllowed(env, u.hostname)) return "";
     if (/public-intake/i.test(raw)) return "";
     return raw;
   } catch {
@@ -235,7 +243,7 @@ function requestToken(request, body) {
 }
 
 async function forwardToFde(env, payload, kind, requestId) {
-  const dest = hostedUrl(env);
+  const dest = hostedUrl(env); // allow-listed host only (see webhookHostAllowed)
   const secret = String(env.FDE_ROUTINE_WEBHOOK_SECRET ?? "").trim();
   if (!dest || !secret) return { ok: false, status: 503, error: "not_configured" };
   const forwarded = { ...payload };
