@@ -138,7 +138,8 @@ test("front door live: empty store rejects a non-probe form without a current cu
     assert.equal(r.status, 403);
     assert.equal(r.json.error, W.FDE_NOT_CURRENT_CUSTOMER);
   } finally { globalThis.fetch = real; }
-  assert.equal(seen.length, 0);
+  assert.deepEqual(seen, [FDE_URL + "/v1/customers"]);
+  assert.equal(seen.some((u) => String(u).includes("/v1/conversation")), false);
 });
 
 test("front door live: FDE failure returns 502 and does not advertise intake.php", async () => {

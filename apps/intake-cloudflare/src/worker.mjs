@@ -1991,6 +1991,8 @@ export function frontDoorPublic(cfg) {
 // FileCustomerStore document {version:1, customers, requests}; a current customer is a status:active non-demo row.
 // Missing status, pending, suspended, demo, empty, unset, or unreadable => not current. Do not seed. Do not invent customers.
 // The Pages worker cannot read the box file path; it uses optional env CUSTOMER_STORE_JSON (the document as a string).
+// The dropdown and the Send gate share one set: every current store customer, union the live relay directory.
+// Fail closed if the relay is unavailable and the store is empty or unreadable.
 export const FDE_CUSTOMER_ID_RE = /^cust_[a-z0-9][a-z0-9_-]*$/;
 export const FDE_NOT_CURRENT_CUSTOMER = "not_current_customer";
 export const FDE_SIGNUP_TYPE = "customer-signup.v1";
@@ -2057,9 +2059,18 @@ export function listCurrentCustomersPublic(store) {
   }));
 }
 
-export function listCurrentCustomerRequestsPublic(store, customerId) {
-  if (!isCurrentCustomerId(store, customerId)) return [];
-  const id = customerId.trim();
+export function isListedCurrentCustomer(customers, customerId) {
+  const id = typeof customerId === "string" ? customerId.trim() : "";
+  if (!FDE_CUSTOMER_ID_RE.test(id)) return false;
+  return (customers ?? []).some((c) => c && c.customerId === id);
+}
+
+export function listCurrentCustomerRequestsPublic(store, customerId, listedCustomers) {
+  const allowed = listedCustomers
+    ? isListedCurrentCustomer(listedCustomers, customerId)
+    : isCurrentCustomerId(store, customerId);
+  if (!allowed) return [];
+  const id = (typeof customerId === "string" ? customerId : "").trim();
   const rows = (store?.requests ?? []).filter((r) => r && r.customerId === id);
   rows.sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")) || String(a.id ?? "").localeCompare(String(b.id ?? "")));
   return rows.map((r) => ({
@@ -2112,11 +2123,28 @@ export async function loadPublicCustomerDirectory(cfg) {
   }
 }
 
+/** Dropdown and Send gate: every current (active, non-demo) store customer, union the relay directory. */
+export async function loadCurrentCustomersPublic(cfg) {
+  const store = customerStoreFromCfg(cfg);
+  const fromStore = listCurrentCustomersPublic(store);
+  const fromRelay = await loadPublicCustomerDirectory(cfg);
+  if (!fromRelay && fromStore.length === 0) {
+    return { store, customers: [], source: "none" };
+  }
+  const byId = new Map();
+  for (const row of fromStore) byId.set(row.customerId, { customerId: row.customerId, name: row.name });
+  if (fromRelay) {
+    for (const row of fromRelay) {
+      if (!byId.has(row.customerId)) byId.set(row.customerId, { customerId: row.customerId, name: row.name });
+    }
+  }
+  const customers = [...byId.values()].sort((a, b) => a.customerId.localeCompare(b.customerId));
+  return { store, customers, source: fromRelay ? (fromStore.length ? "union" : "relay") : "store" };
+}
+
 async function apiFdeCustomers(c) {
   if (c.request.method !== "GET") return respond(405, { ok: false, error: "method_not_allowed" });
-  const store = customerStoreFromCfg(c.cfg);
-  const fromRelay = await loadPublicCustomerDirectory(c.cfg);
-  const customers = fromRelay ?? listCurrentCustomersPublic(store);
+  const { store, customers } = await loadCurrentCustomersPublic(c.cfg);
   const currentIds = new Set(customers.map((row) => row.customerId));
   const url = new URL(c.request.url);
   const customerId = (url.searchParams.get("customerId") ?? "").trim();
@@ -2124,7 +2152,7 @@ async function apiFdeCustomers(c) {
   if (customerId) {
     body.customerId = customerId;
     body.current = currentIds.has(customerId);
-    body.requests = body.current ? listCurrentCustomerRequestsPublic(store, customerId) : [];
+    body.requests = body.current ? listCurrentCustomerRequestsPublic(store, customerId, customers) : [];
     if (body.current) {
       const advisory = await loadCustomerAdvisory(c.cfg, customerId);
       if (advisory) body.advisory = advisory;
@@ -2231,13 +2259,13 @@ async function apiFdeConversation(c) {
     return respond(503, { ok: false, error: FDE_CONVERSATION_NOT_LIVE, message: FDE_CONVERSATION_NOT_LIVE_MESSAGE, liveDestination: null });
   }
   const probe = isFdeProbeBody(body);
-  const store = customerStoreFromCfg(c.cfg);
+  const listed = probe ? { customers: [] } : await loadCurrentCustomersPublic(c.cfg);
   if (isFdeConversationShaped(body)) {
     const requestId = String(body.requestId).trim();
     if (!/^REQ-[A-Za-z0-9-]+$/.test(requestId)) return respond(400, { ok: false, error: "validation", fields: ["requestId"] });
     if (!probe) {
       const customerId = typeof body.customerId === "string" ? body.customerId.trim() : "";
-      if (!isCurrentCustomerId(store, customerId)) {
+      if (!isListedCurrentCustomer(listed.customers, customerId)) {
         await appLog(c, { event: "fde_conversation_rejected", reason: FDE_NOT_CURRENT_CUSTOMER, requestId });
         return respond(403, { ok: false, error: FDE_NOT_CURRENT_CUSTOMER, message: "Only a current customer can start an enhancement or a new application." });
       }
@@ -2257,7 +2285,7 @@ async function apiFdeConversation(c) {
   if (body?.consent !== true) fields.push("consent");
   if (fields.length) return respond(400, { ok: false, error: "validation", fields });
   if (!probe) {
-    if (!isCurrentCustomerId(store, customerId)) {
+    if (!isListedCurrentCustomer(listed.customers, customerId)) {
       await appLog(c, { event: "fde_conversation_rejected", reason: FDE_NOT_CURRENT_CUSTOMER });
       return respond(403, { ok: false, error: FDE_NOT_CURRENT_CUSTOMER, message: "Only a current customer can start an enhancement or a new application." });
     }
