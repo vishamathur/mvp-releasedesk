@@ -1,0 +1,43 @@
+{
+ "generatedAt": "2026-12-01T18:07:08.824Z",
+ "upWindowMinutes": 60,
+ "bots": {
+  "lead": "idle",
+  "fde": "idle",
+  "change-analyst": "idle",
+  "standards": "idle",
+  "security": "idle",
+  "builder": "idle",
+  "log": "idle"
+ },
+ "requests": {
+  "f291da8345a86617ba6273602b7e182f4d03816c510e268d47760277ae15a3ca": {
+   "process": "PID-ER",
+   "stage": "Security and compliance approval",
+   "status": "Waiting for an approver",
+   "nextGate": "Security and compliance approval",
+   "updated": "2026-11-27T19:10:00+05:30"
+  },
+  "19c5db138a69633141a7797bd41c9e3f5664aa010a2ec2638f3d629647f6a3bd": {
+   "process": "PID-ER",
+   "stage": "Delivered",
+   "status": "Delivered",
+   "nextGate": null,
+   "updated": "2026-11-30T15:07:00+05:30"
+  },
+  "a4378c85f650806ce55b81033096a6ea4f5243f9098a818f17dd5c12a17184ea": {
+   "process": "PID-NC",
+   "stage": "Proposal approval",
+   "status": "On hold",
+   "nextGate": "Proposal approval",
+   "updated": "2026-11-29T22:51:00+05:30"
+  },
+  "f9668b3adf5daee59c147b68f9c7e2e6d163fb417465518ecb8781dc4a6e052d": {
+   "process": "PID-NC",
+   "stage": "Delivered",
+   "status": "Delivered",
+   "nextGate": null,
+   "updated": "2026-12-01T19:33:00+05:30"
+  }
+ }
+}

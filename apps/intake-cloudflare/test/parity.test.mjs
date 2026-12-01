@@ -21,8 +21,8 @@ test("build: one front end, advanced-mode _worker.js, routes only /api/*", async
   const out = mkdtempSync(join(tmpdir(), "intake-cf-"));
   try {
     build(out);
-    assert.deepEqual(readdirSync(out).sort(), ["_headers", "_routes.json", "_worker.js", "app.js", "index.html", "styles.css"]);
-    for (const f of ["index.html", "app.js", "styles.css"]) assert.equal(readFileSync(join(out, f), "utf8"), readFileSync(join(PHP_APP, "public", f), "utf8"), f);
+    assert.deepEqual(readdirSync(out).sort(), ["_headers", "_routes.json", "_worker.js", "app.js", "how-it-works-data.json", "how-it-works.css", "how-it-works.html", "how-it-works.js", "index.html", "styles.css"]);
+    for (const f of ["index.html", "app.js", "styles.css", "how-it-works.html", "how-it-works.js", "how-it-works.css", "how-it-works-data.json"]) assert.equal(readFileSync(join(out, f), "utf8"), readFileSync(join(PHP_APP, "public", f), "utf8"), f);
     assert.deepEqual(JSON.parse(readFileSync(join(out, "_routes.json"), "utf8")), { version: 1, include: ["/api/*"], exclude: [] });
     const src = readFileSync(join(out, "_worker.js"), "utf8");
     assert.ok(!/^\s*import\s/m.test(src), "bundle has no imports");

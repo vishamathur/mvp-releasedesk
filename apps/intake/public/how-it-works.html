@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>How Release Desk works</title>
+  <meta name="description" content="How a request moves through Release Desk: the team, the stages, the human approvals and where your delivery is." />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="how-it-works.css" />
+  <script src="how-it-works.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap top-inner">
+    <a class="brand" href="./" aria-label="Release Desk home"><span class="brand-mark" aria-hidden="true">RD</span><span>Release Desk</span></a>
+    <nav aria-label="Main">
+      <a href="./">Home</a><a href="#architecture">Architecture</a><a href="#stages" class="hide-sm">Stages</a><a href="#track">Track<span class="hide-sm"> a request</span></a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <div class="wrap">
+      <p class="eyebrow">How it works</p>
+      <h1>A small team of specialist bots, and a person approves every gate.</h1>
+      <p class="lede">Your conversation with FDE becomes a hashed requirements baseline. Lead moves it through the stages below. Nothing is built, charged or released until the named person types APPROVE.</p>
+      <p class="hint" id="snapshot-note" role="status">Status shown is the last published snapshot.</p>
+    </div>
+  </section>
+
+  <section class="band" id="architecture" aria-labelledby="arch-h">
+    <div class="wrap">
+      <h2 id="arch-h">The architecture</h2>
+      <figure class="hiw-figure">
+        <svg viewBox="0 0 960 470" role="img" aria-labelledby="arch-t arch-d" class="hiw-svg">
+          <title id="arch-t">Release Desk architecture</title>
+          <desc id="arch-d">You talk to FDE on the public site. FDE hands a requirements baseline to Lead, which coordinates Change Analyst, Standards, Security and Builder, and writes every step to the audit log. Builder uses Cursor cloud agents to open a pull request in your repository, CI checks it, and Cloudflare Pages publishes it. Four human gates sit across the flow: proposal, finance, security and compliance, and release GO.</desc>
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="arrow-head" /></marker>
+          </defs>
+          <g class="edges" marker-end="url(#arr)">
+            <path d="M150 70 H200" /><path d="M340 70 H390" />
+            <path d="M510 100 V150" /><path d="M450 100 L150 150" /><path d="M570 100 L815 150" />
+            <path d="M815 220 V260" /><path d="M690 300 H570" /><path d="M360 300 H290" />
+          </g>
+          <g class="edges dashed" marker-end="url(#arr)"><path d="M630 70 H720" /></g>
+          <g class="nodes">
+            <rect x="20" y="40" width="130" height="60" rx="8" class="n-ext" /><text x="85" y="66" class="t-main">You</text><text x="85" y="86" class="t-sub">public site</text>
+            <rect x="200" y="40" width="140" height="60" rx="8" class="n-bot" /><text x="270" y="66" class="t-main">FDE</text><text x="270" y="86" class="t-sub">your conversation</text>
+            <rect x="390" y="40" width="240" height="60" rx="8" class="n-lead" /><text x="510" y="66" class="t-main">Lead</text><text x="510" y="86" class="t-sub">orchestrates the stages</text>
+            <rect x="720" y="50" width="220" height="40" rx="8" class="n-log" /><text x="830" y="75" class="t-main">Audit log</text>
+            <rect x="20" y="150" width="260" height="70" rx="8" class="n-bot" /><text x="150" y="178" class="t-main">Change Analyst</text><text x="150" y="198" class="t-sub">scope, estimate, finance</text>
+            <rect x="350" y="150" width="260" height="70" rx="8" class="n-bot" /><text x="480" y="178" class="t-main">Standards and Security</text><text x="480" y="198" class="t-sub">reviews before any release</text>
+            <rect x="690" y="150" width="250" height="70" rx="8" class="n-bot" /><text x="815" y="178" class="t-main">Builder</text><text x="815" y="198" class="t-sub">Cursor cloud agents</text>
+            <rect x="690" y="260" width="250" height="80" rx="8" class="n-ext" /><text x="815" y="290" class="t-main">Your repository</text><text x="815" y="310" class="t-sub">pull request and CI checks</text>
+            <rect x="360" y="270" width="210" height="60" rx="8" class="n-ext" /><text x="465" y="296" class="t-main">Cloudflare Pages</text><text x="465" y="316" class="t-sub">published site</text>
+            <rect x="60" y="270" width="230" height="60" rx="8" class="n-ext" /><text x="175" y="296" class="t-main">Delivered</text><text x="175" y="316" class="t-sub">live link sent to you</text>
+          </g>
+          <g class="gates">
+            <rect x="20" y="370" width="920" height="80" rx="8" class="gate-band" />
+            <text x="40" y="396" class="t-sub">Human gates, each a typed APPROVE or REJECT by a named person</text>
+            <rect x="40" y="406" width="200" height="30" rx="15" class="gate" /><text x="140" y="426" class="t-gate">1 Proposal</text>
+            <rect x="260" y="406" width="200" height="30" rx="15" class="gate" /><text x="360" y="426" class="t-gate">2 Finance</text>
+            <rect x="480" y="406" width="230" height="30" rx="15" class="gate" /><text x="595" y="426" class="t-gate">3 Security and compliance</text>
+            <rect x="730" y="406" width="190" height="30" rx="15" class="gate" /><text x="825" y="426" class="t-gate">4 Release GO</text>
+          </g>
+        </svg>
+        <figcaption class="hint">The audit log (dashed link) records every handoff between the bots. Bots never approve a gate for a person.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="band alt" id="team" aria-labelledby="team-h">
+    <div class="wrap">
+      <h2 id="team-h">The team</h2>
+      <p class="hint">up means the bot handled work in the last hour. idle means it is waiting for the next request.</p>
+      <ul class="hiw-team" id="team-list">
+        <li data-bot="fde"><strong>FDE</strong><span>Talks to you and writes the hashed requirements baseline.</span><b class="pill" data-status>idle</b></li>
+        <li data-bot="lead"><strong>Lead</strong><span>Runs the stage flow and hands work to the specialists.</span><b class="pill" data-status>idle</b></li>
+        <li data-bot="change-analyst"><strong>Change Analyst</strong><span>Scope, estimate and finance recommendation.</span><b class="pill" data-status>idle</b></li>
+        <li data-bot="standards"><strong>Standards</strong><span>Checks the work against the standards for your request.</span><b class="pill" data-status>idle</b></li>
+        <li data-bot="security"><strong>Security</strong><span>Security review before any release.</span><b class="pill" data-status>idle</b></li>
+        <li data-bot="builder"><strong>Builder</strong><span>Builds with Cursor cloud agents and opens the pull request.</span><b class="pill" data-status>idle</b></li>
+        <li data-bot="log"><strong>Audit log</strong><span>Keeps the record of every handoff and decision.</span><b class="pill" data-status>idle</b></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band" id="stages" aria-labelledby="stages-h">
+    <div class="wrap">
+      <h2 id="stages-h">The stages</h2>
+      <div class="hiw-cols">
+        <div>
+          <h3>New build (PID-NC)</h3>
+          <ol class="hiw-stages">
+            <li>Intake</li><li>Customer check</li><li>Discovery</li><li>Scope</li>
+            <li class="gate-step">Proposal <em>approval gate</em></li><li>Estimate</li>
+            <li class="gate-step">Finance <em>approval gate</em></li>
+            <li class="gate-step">Security and compliance <em>approval gate</em></li>
+            <li>Build</li><li>Automated tests</li><li class="gate-step">Release <em>GO gate</em></li><li>Delivered</li>
+          </ol>
+        </div>
+        <div>
+          <h3>Change to an existing service (PID-ER)</h3>
+          <ol class="hiw-stages">
+            <li>Intake</li><li>Estimate</li>
+            <li class="gate-step">Finance <em>approval gate</em></li>
+            <li class="gate-step">Security and compliance <em>approval gate</em></li>
+            <li>Build</li><li>Automated tests</li><li class="gate-step">Release <em>GO gate</em></li><li>Delivered</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band alt" id="track" aria-labelledby="track-h">
+    <div class="wrap">
+      <h2 id="track-h">Where is my delivery?</h2>
+      <p class="hint">Enter your request ID, for example REQ-2026-0001. You see the stage and the next approval only.</p>
+      <div class="hiw-track">
+        <label for="req-id">Request ID</label>
+        <input id="req-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" />
+        <button type="button" id="req-go">Check</button>
+      </div>
+      <div id="req-result" class="hiw-result" role="status" aria-live="polite" hidden></div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap hint">Service names and prices on this site are EXAMPLE data for demonstration. Nothing here is an offer or an approval.</div>
+</footer>
+</body>
+</html>
