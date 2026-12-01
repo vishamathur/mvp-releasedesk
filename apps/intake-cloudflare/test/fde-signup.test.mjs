@@ -198,7 +198,10 @@ test("GET /api/fde-customers.php: uses the relay directory when live and falls b
   try {
     const r = await call(worker, liveEnv({ CUSTOMER_STORE_JSON: JSON.stringify(store) }), getReq("/api/fde-customers.php"));
     assert.equal(r.status, 200);
-    assert.deepEqual(r.json.customers, [{ customerId: "cust_temp_b", name: "Relay B" }]);
+    assert.deepEqual(r.json.customers, [
+      { customerId: "cust_temp_a", name: "Store A" },
+      { customerId: "cust_temp_b", name: "Relay B" },
+    ]);
     assert.equal(r.json.customers.some((c) => c.customerId === "cust_temp_pending"), false);
   } finally { globalThis.fetch = real; }
   assert.deepEqual(seen, [FDE_URL + "/v1/customers"]);

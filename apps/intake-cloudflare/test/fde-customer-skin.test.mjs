@@ -192,3 +192,47 @@ test("front end disable rule: empty current list means ER/NC create is not usabl
   assert.ok(!js.includes("Submit to Release Desk Lead"));
   assert.ok(js.includes("Use New customer to request to be listed"));
 });
+
+test("POST live: empty store accepts a relay-listed customer (invalid kind, no deliver); unknown stays 403", async () => {
+  const seen = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const href = String(url);
+    if (href.endsWith("/v1/customers")) {
+      return new Response(JSON.stringify({ ok: true, customers: [{ customerId: "cust_temp_b", name: "Relay B" }] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (init?.body) seen.push(href);
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const r = await call(worker, liveEnv(), jsonReq("/api/fde-conversation.php", form({ customerId: "cust_temp_b", kind: "nope" })));
+    assert.equal(r.status, 400);
+    assert.equal(r.json.error, "validation");
+    assert.deepEqual(r.json.fields, ["kind"]);
+    const unknown = await call(worker, liveEnv(), jsonReq("/api/fde-conversation.php", form({ customerId: "cust_unknown", kind: "er" })));
+    assert.equal(unknown.status, 403);
+    assert.equal(unknown.json.error, W.FDE_NOT_CURRENT_CUSTOMER);
+  } finally { globalThis.fetch = real; }
+  assert.equal(seen.length, 0);
+});
+
+test("POST live: a current store customer is accepted even when the relay omits them", async () => {
+  const seen = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const href = String(url);
+    if (href.endsWith("/v1/customers")) {
+      return new Response(JSON.stringify({ ok: true, customers: [{ customerId: "cust_temp_b", name: "Relay B" }] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (init?.body) seen.push(href);
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const env = liveEnv({ CUSTOMER_STORE_JSON: JSON.stringify(TEMP_STORE) });
+    const r = await call(worker, env, jsonReq("/api/fde-conversation.php", form({ customerId: "cust_temp_a", kind: "nope" })));
+    assert.equal(r.status, 400);
+    assert.equal(r.json.error, "validation");
+    assert.deepEqual(r.json.fields, ["kind"]);
+  } finally { globalThis.fetch = real; }
+  assert.equal(seen.length, 0);
+});
