@@ -21,7 +21,7 @@ npm run usage:report -- --criteria 8 --waves 2 --files 12
 
 ## Storage
 
-`${RELEASEDESK_LOG_DIR}/usage-<requestId>.jsonl` (falls back to `RELEASEDESK_REPORT_DATA_DIR`). Closed reports also write `usage-rollup-<requestId>.json` (counts and actuals only) so later estimates can use history.
+`${RELEASEDESK_LOG_DIR}/usage-<requestId>.jsonl` (falls back to `RELEASEDESK_REPORT_DATA_DIR`, then to `/workspace/releasedesk-log` when both are unset). Closed reports also write `usage-rollup-<requestId>.json` (counts and actuals only) so later estimates can use history.
 
 ## Estimate (heuristic v0)
 
@@ -29,7 +29,7 @@ Until at least three closed rollups exist, the estimate is:
 
 `tokens = 40000 + 20000*criteria + 60000*waves + 6000*files`
 
-priced as grok-4.3 with a 70% input / 30% output mix (20% of input cached). The `basis` field always says `heuristic v0` until history exists, then `history n=N` (blended 50/50 with the heuristic while n < 3). Pass counts only; this path never reads requirements text.
+priced as grok-4.3 with a 70% input / 30% output mix (20% of input cached). The `basis` field always says `heuristic v0` until usable history exists, then `history n=N` (blended 50/50 with the heuristic while n < 3). Rollups with no recorded scope (criteria, waves and files all 0) are ignored, and scaled predictions more than 3× the median (or less than one third) are dropped so a single huge run cannot dominate. Pass counts only; this path never reads requirements text.
 
 ## Reconcile
 

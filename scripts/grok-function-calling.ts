@@ -8,6 +8,10 @@
  *       [--urgency standard|expedited|critical] [--budget <INR>] [--customer <name>]
  *   npm run grok:release-evidence -- --request REQ-… --repo owner/name --sha <commit>
  *
+ * Prefer `npm run grok:estimate` / `grok:release-evidence` (they go through
+ * scripts/run-grok-function-calling.ts), which finds the repo root and builds
+ * @releasedesk/core if dist is missing, so the CLI works from any cwd.
+ *
  * Output is JSON evidence for the existing human gates; it never approves.
  * For release-evidence, evaluation.conditions from the harness stay authoritative;
  * Grok only explains. If the API fails, keep those conditions and invent nothing.
