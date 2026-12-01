@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { REQUEST_ID, SHA256_HEX, canonicalJson, sha256Hex } from "./canonical.js";
 import { findSecrets } from "./secrets.js";
+import { selectRiskProfileForBaseline, type RiskProfileResult } from "./risk-profile.js";
 
 /**
  * FDE requirements document (fde-requirements.v1).
@@ -312,6 +313,8 @@ export type RequirementsValidation =
       buildable: boolean;
       coverage: { filesRead: number; linesRead: number };
       handoffFields: RequirementsHandoffFields;
+      /** Derived only; never written into the document or its hashes. */
+      riskProfile: RiskProfileResult;
     }
   | { ok: false; errors: string[] };
 
@@ -572,6 +575,7 @@ export function validateRequirementsDocument(raw: unknown): RequirementsValidati
       requirementsRevision: doc.revision,
       scopeSha256: scope,
     },
+    riskProfile: selectRiskProfileForBaseline(doc),
   };
 }
 

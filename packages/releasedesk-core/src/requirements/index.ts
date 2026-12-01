@@ -38,3 +38,25 @@ export {
   type RequirementsHandoffFields,
   type RequirementsValidation,
 } from "./document.js";
+
+export {
+  STANDARDS_GROUPS,
+  LIGHT_ALWAYS_BINDING,
+  LIGHT_ALWAYS_SUPPORTING,
+  LIGHT_EXCLUDED_CLAUSES,
+  selectRiskProfile,
+  extractRiskFields,
+  extractStandardsChoice,
+  selectRiskProfileForBaseline,
+  countCatalogDocs,
+  flattenRefs,
+  type RiskProfileName,
+  type RiskFields,
+  type RiskProfileResult,
+  type RiskExclusion,
+  type StandardsRefs,
+  type RiskFieldSource,
+  type TriState,
+  type ChangeType,
+  type DataCollected,
+} from "./risk-profile.js";
