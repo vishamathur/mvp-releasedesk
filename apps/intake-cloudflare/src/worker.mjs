@@ -2273,7 +2273,9 @@ async function apiFdeConversation(c) {
         return respond(400, { ok: false, error: "validation", fields: ["kind"] });
       }
     }
-    return deliverFdeConversation(c, body, requestId);
+    const payload = { ...body };
+    if (payload.kind !== "er" && payload.kind !== "nc") delete payload.kind;
+    return deliverFdeConversation(c, payload, requestId);
   }
   const str = (k, max) => (typeof body?.[k] === "string" ? body[k].trim().slice(0, max) : "");
   const contactName = str("contactName", 120), email = str("email", 200), company = str("company", 200), need = str("need", 4000);

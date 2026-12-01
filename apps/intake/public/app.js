@@ -840,9 +840,9 @@ const PAUSE_MSG = "New requests are paused for a short upgrade. Please check bac
         requestId: sess.requestId,
         token: sess.token,
         customerId,
-        kind,
         messages: [{ role: "customer", text, at: new Date().toISOString() }],
       };
+      if (kind === "er" || kind === "nc") payload.kind = kind;
       const [r, d] = await post(path, payload);
       if (d.error === "submissions_paused") { applyPause(true); st.className = "error"; st.textContent = d.message || PAUSE_MSG; return; }
       if (r.ok && d.ok) {

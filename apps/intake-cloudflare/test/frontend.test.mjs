@@ -131,4 +131,5 @@ test("front end: follow-up composer is not a nested form and sends session custo
   assert.ok(block.includes('id="fde-chat-reply-send"') && block.includes('type="button"'));
   assert.ok(js.includes("sessionForActiveChat") && js.includes("sendChatFollowUp"));
   assert.ok(js.includes("customerId,") && js.includes("sess.customerId"));
+  assert.ok(js.includes('if (kind === "er" || kind === "nc") payload.kind = kind'));
 });
