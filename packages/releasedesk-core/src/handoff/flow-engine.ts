@@ -50,7 +50,8 @@ export type HeadReview = {
 
 export type FlowChecks = {
   ciGreen: boolean;
-  qaGreen: boolean;
+  /** false = QA ran and failed. true = QA ran and passed. null = not configured or unknown; do not fail the test gate. */
+  qaGreen: boolean | null;
   blockers: number;
 };
 
@@ -343,7 +344,7 @@ function tryAutoTestGate(state: FlowState, process: ProcessDefinition): FlowActi
     actions.push({ type: "none", reason: "waiting for CI and QA checks" });
     return actions;
   }
-  if (!checks.ciGreen || !checks.qaGreen || checks.blockers > 0) {
+  if (!checks.ciGreen || checks.qaGreen === false || checks.blockers > 0) {
     state.stage = "build";
     state.owner = "builder";
     state.status = "waiting-build";
@@ -408,7 +409,7 @@ function applyGate(
 
   if (gate.gate === "release-gate") {
     const checks = state.checks;
-    if (!checks || !checks.ciGreen || !checks.qaGreen || checks.blockers > 0) {
+    if (!checks || !checks.ciGreen || checks.qaGreen === false || checks.blockers > 0) {
       return {
         ok: false,
         code: "checks_not_green",

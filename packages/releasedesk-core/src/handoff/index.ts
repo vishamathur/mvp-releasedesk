@@ -112,3 +112,11 @@ export {
   type NextActionsResult,
   type NextActionsOptions,
 } from "./flow-engine.js";
+
+export {
+  DEFAULT_STATE_DIR,
+  PROSE_KEYS,
+  flowStateFromRequestRecord,
+  assertNoProse,
+  type FlowStateLoad,
+} from "./flow-state.js";

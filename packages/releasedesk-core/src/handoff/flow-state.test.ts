@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { assertNoProse, flowStateFromRequestRecord } from "./flow-state.js";
+
+const REQ = "aa".repeat(32);
+const SCOPE = "bb".repeat(32);
+
+const base = {
+  requestId: "REQ-2026-0102",
+  pid: "PID-ER",
+  processVersion: "1.1.0",
+  threadId: "thr_2026-0102",
+  stage: "build",
+  status: "open",
+  owner: "builder",
+  pendingGate: null,
+  requirements: {
+    revision: 2,
+    requirementsRef: "memory:pid.requirements.REQ-2026-0102.r2",
+    requirementsSha256: REQ,
+    scopeSha256: SCOPE,
+  },
+  build: {
+    headSha: "cccccccccccccccccccccccccccccccccccccccc",
+    prUrl: "https://github.com/example/repo/pull/3",
+    testsPassed: true,
+    leadVerified: "5/5 checks SUCCESS",
+    securityBlockers: 0,
+    standardsReport: "standards.md",
+    securityReport: "security.md",
+  },
+  evidence: [
+    {
+      requestId: "REQ-2026-0102",
+      artifactType: "security-diff",
+      sha256: REQ,
+      producingActor: "security",
+      commitSha: "cccccccccccccccccccccccccccccccccccccccc",
+      at: "2026-12-01T20:00:00+05:30",
+    },
+    { artifactType: "security-baseline", sha256: "243acc9e…7f7b (as reported)", producingActor: "security", at: "x" },
+  ],
+  decisions: [{ gate: "security-compliance-approval", status: "approved" }],
+  // Prose that must never be copied.
+  customer: { legalName: "should-not-copy" },
+  conversation: [{ text: "should-not-copy" }],
+  ask: "should-not-copy",
+};
+
+describe("flowStateFromRequestRecord", () => {
+  it("maps structured fields and drops prose and invalid evidence", () => {
+    const loaded = flowStateFromRequestRecord(base);
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) throw new Error(loaded.errors.join("; "));
+    expect(loaded.state.requestId).toBe("REQ-2026-0102");
+    expect(loaded.state.pid).toBe("PID-ER");
+    expect(loaded.state.stage).toBe("build");
+    expect(loaded.state.status).toBe("waiting-build");
+    expect(loaded.state.requirementsSha256).toBe(REQ);
+    expect(loaded.state.scopeSha256).toBe(SCOPE);
+    expect(loaded.state.scopeFrozen).toBe(true);
+    expect(loaded.state.headSha).toBe("cccccccccccccccccccccccccccccccccccccccc");
+    expect(loaded.state.evidence).toHaveLength(1);
+    expect(loaded.state.reviews.map((r) => r.actor).sort()).toEqual(["security", "standards"]);
+    expect(loaded.state.checks).toEqual({ ciGreen: true, qaGreen: null, blockers: 0 });
+    expect(assertNoProse(loaded.state)).toEqual([]);
+    expect(JSON.stringify(loaded.state)).not.toMatch(/should-not-copy|legalName|conversation/);
+  });
+
+  it("maps a done request to merged at release-gate", () => {
+    const loaded = flowStateFromRequestRecord({
+      ...base,
+      stage: "done",
+      status: "done",
+      owner: "lead",
+      build: { ...base.build, merged: { mergeCommit: "d".repeat(40) } },
+    });
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) throw new Error(loaded.errors.join("; "));
+    expect(loaded.state.status).toBe("merged");
+    expect(loaded.state.stage).toBe("release-gate");
+  });
+
+  it("rejects a record without requestId or pid", () => {
+    expect(flowStateFromRequestRecord({}).ok).toBe(false);
+    expect(flowStateFromRequestRecord({ requestId: "REQ-1", threadId: "t" }).ok).toBe(false);
+  });
+});
