@@ -75,51 +75,58 @@
     <div class="wrap">
       <div class="front-door-card">
         <div class="form-head">
-          <p class="eyebrow">Front door</p>
           <h2 id="front-door-title">Talk to FDE</h2>
-          <p class="hint" id="front-door-live-note">This path is not live. The site's destination is still Intake's webhook. Use the request form below.</p>
+          <p class="hint" id="front-door-live-note">Three quick steps. A person approves every gate.</p>
         </div>
-        <p>Every request starts as a conversation with the Functional Design Engineer (FDE). FDE produces a hashed seven-area functional and technical requirements baseline. Collections sits beside FDE for customer knowledge.</p>
-        <ol class="front-door-steps">
-          <li>You describe what you need to FDE.</li>
-          <li>FDE produces the hashed seven-area baseline.</li>
-          <li>For financial work, the chain is FDE to Lead, Lead to Change Analyst, Change Analyst back to Lead, and Lead back to FDE.</li>
-          <li>The request then proceeds through the Release Desk harness, with a person approving every gate.</li>
+        <ol class="fde-steps" id="fde-steps" aria-label="Progress">
+          <li data-step="1" aria-current="step"><span class="n" aria-hidden="true">1</span>Choose</li>
+          <li data-step="2"><span class="n" aria-hidden="true">2</span>Chat</li>
+          <li data-step="3"><span class="n" aria-hidden="true">3</span>Done</li>
         </ol>
-        <form id="fde-conversation-form" novalidate>
-          <fieldset class="step">
-            <legend>Tell FDE what you need</legend>
-            <div class="grid">
-              <label>Current customer<select name="customerId" id="fde-customer"><option value="">No current customers</option></select></label>
-              <div class="fde-new-customer-slot">
-                <button type="button" id="fde-signup-open" class="secondary">New customer</button>
-                <p class="hint" id="fde-signup-open-hint">New organisations can request to be listed. A person reviews every request.</p>
-              </div>
-              <label class="fde-intake-only">What to start<select name="kind" id="fde-kind"><option value="">Select one</option><option value="er">Enhancement request (ER)</option><option value="nc">New application</option></select></label>
-              <div id="fde-customer-work" class="wide" hidden></div>
-              <div id="fde-chat" class="wide fde-chat" hidden>
-                <ol id="fde-chat-thread" class="fde-chat-thread" aria-live="polite"></ol>
-                <p id="fde-typing" class="fde-typing" hidden>FDE is typing…</p>
-                <div id="fde-chat-reply" class="chat-input" hidden>
-                  <label class="sr-only" for="fde-chat-reply-input">Reply to FDE</label>
-                  <textarea id="fde-chat-reply-input" rows="2" maxlength="4000" placeholder="Reply to FDE"></textarea>
-                  <button type="button" id="fde-chat-reply-send">Send</button>
-                </div>
-              </div>
-              <label class="fde-intake-only">Your name<input name="contactName" maxlength="120" autocomplete="name" /></label>
-              <label class="fde-intake-only">Email<input name="email" type="email" maxlength="200" autocomplete="email" /></label>
-              <label class="wide fde-intake-only">Company or organisation (optional)<input name="company" maxlength="200" autocomplete="organization" /></label>
-              <label class="wide fde-intake-only">Message<textarea name="need" id="fde-need" rows="4" maxlength="4000" placeholder="Describe what you need, or answer FDE here."></textarea></label>
-            </div>
-            <label class="consent fde-intake-only"><input type="checkbox" name="consent" />
-              <span>I agree that these details will be stored and processed, including by an AI model, so FDE can prepare a requirements baseline. I won't include passwords or confidential data.</span></label>
-            <div class="submit-row fde-intake-only">
-              <button type="submit" id="fde-conversation-submit" class="not-live" disabled>Start with FDE (not live)</button>
-              <p class="hint" id="fde-conversation-hint">This form is wired only to /api/fde-conversation.php, which is not live and is not the site's destination. It will not send a request until that endpoint exists, is reviewed, and the front-door switch is changed from intake-webhook.</p>
-            </div>
-            <p id="fde-conversation-status" role="status" aria-live="polite"></p>
+        <form id="fde-conversation-form" class="fde-step1" novalidate>
+          <div class="field">
+            <label for="fde-customer">Customer</label>
+            <select name="customerId" id="fde-customer" aria-describedby="fde-customer-err"><option value="">Loading…</option></select>
+            <p class="field-error" id="fde-customer-err" hidden></p>
+            <button type="button" id="fde-signup-open" class="linkish">Not listed? Request access</button>
+          </div>
+          <fieldset class="field kind-cards" aria-describedby="fde-kind-err">
+            <legend>What do you need?</legend>
+            <label class="card-radio"><input type="radio" name="kind" value="nc" /><span><strong>New application</strong><small>Something new</small></span></label>
+            <label class="card-radio"><input type="radio" name="kind" value="er" /><span><strong>Enhancement</strong><small>Change an existing app</small></span></label>
           </fieldset>
+          <p class="field-error" id="fde-kind-err" hidden></p>
+          <label class="consent"><input type="checkbox" name="consent" id="fde-consent" aria-describedby="fde-consent-err" />
+            <span>I agree my messages are processed, including by AI, to prepare requirements. No passwords or confidential data.</span></label>
+          <p class="field-error" id="fde-consent-err" hidden></p>
+          <button type="submit" id="fde-conversation-submit" class="primary">Start chat</button>
         </form>
+        <section id="fde-chat" class="fde-chat" aria-label="Chat with FDE" hidden>
+          <ol id="fde-chat-thread" class="fde-chat-thread" aria-live="polite" aria-relevant="additions"></ol>
+          <p id="fde-typing" class="fde-typing" hidden><span class="dots" aria-hidden="true"></span>FDE is typing…</p>
+          <div id="fde-chips" class="fde-chips" role="group" aria-label="Quick answers" hidden></div>
+          <div id="fde-summary" class="fde-summary" tabindex="-1" hidden>
+            <h3>Check your request</h3>
+            <dl id="fde-summary-list"></dl>
+            <div class="row">
+              <button type="button" id="fde-summary-edit" class="secondary">Edit</button>
+              <button type="button" id="fde-summary-confirm" class="primary">Confirm and send</button>
+            </div>
+          </div>
+          <form id="fde-chat-reply" class="chat-input" novalidate>
+            <label class="sr-only" for="fde-chat-reply-input">Message FDE</label>
+            <textarea id="fde-chat-reply-input" rows="2" maxlength="4000" placeholder="Type your message"></textarea>
+            <button type="submit" id="fde-chat-reply-send" class="primary">Send</button>
+          </form>
+          <p class="field-error" id="fde-chat-error" role="alert" hidden></p>
+        </section>
+        <section id="fde-done" class="fde-done" tabindex="-1" hidden aria-labelledby="fde-done-title">
+          <h3 id="fde-done-title">Request sent</h3>
+          <p>Your reference is <strong id="fde-done-ref"></strong>. Release Desk takes it from here, and a person approves every gate.</p>
+          <p class="row"><a id="fde-done-track" class="button" href="#front-door">Track this request</a>
+            <button type="button" id="fde-done-new" class="secondary">Start another</button></p>
+        </section>
+        <p id="fde-conversation-status" role="status" aria-live="polite"></p>
         <form id="fde-signup-form" hidden novalidate>
           <fieldset class="step">
             <legend>New customer</legend>

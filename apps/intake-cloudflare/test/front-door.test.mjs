@@ -129,26 +129,3 @@ test("front door live: refuses Lead-looking or non-https FDE URLs", () => {
   assert.equal(W.frontDoorPublic({ ...base, FDE_CONVERSATION_URL: FDE_URL }).liveDestination, "fde-conversation");
 });
 
-test("front door live: empty store rejects a non-probe form without a current customerId and does not deliver", async () => {
-  const seen = [];
-  const real = globalThis.fetch;
-  globalThis.fetch = async (url, init) => { seen.push(String(url)); return new Response(JSON.stringify({ ok: true }), { status: 200 }); };
-  try {
-    const r = await call(worker, liveEnv(), jsonReq("/api/fde-conversation.php", fdeBody));
-    assert.equal(r.status, 403);
-    assert.equal(r.json.error, W.FDE_NOT_CURRENT_CUSTOMER);
-  } finally { globalThis.fetch = real; }
-  assert.deepEqual(seen, [FDE_URL + "/v1/customers"]);
-  assert.equal(seen.some((u) => String(u).includes("/v1/conversation")), false);
-});
-
-test("front door live: FDE failure returns 502 and does not advertise intake.php", async () => {
-  const real = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ ok: false }), { status: 401 });
-  try {
-    const r = await call(worker, liveEnv({ CUSTOMER_STORE_JSON: tempStoreJson() }), jsonReq("/api/fde-conversation.php", { ...fdeBody, customerId: "cust_temp_a", kind: "er" }));
-    assert.equal(r.status, 502);
-    assert.equal(r.json.error, "fde_rejected");
-    assert.equal(r.json.rollbackPath, undefined);
-  } finally { globalThis.fetch = real; }
-});

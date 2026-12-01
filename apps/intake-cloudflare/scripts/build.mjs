@@ -27,7 +27,18 @@ export function catalogueModule(json) {
     + `export const CATALOGUE_RAW = ${JSON.stringify(obj, null, 2)};\n`;
 }
 
+const SHARED_IMPORT = 'import * as CC from "../../shared/customer-conversation.mjs";';
+/** Inline apps/shared/customer-conversation.mjs as a CC namespace (the Pages _worker.js is one file). */
+export function inlineShared(workerSrc, sharedSrc) {
+  if (!workerSrc.includes(SHARED_IMPORT)) return workerSrc;
+  if (/^\s*import\s/m.test(sharedSrc)) throw new Error("shared module must not import");
+  const names = [...sharedSrc.matchAll(/^export (?:const|function|async function) ([A-Za-z0-9_]+)/gm)].map((m) => m[1]);
+  const body = sharedSrc.replace(/^export /gm, "");
+  return workerSrc.replace(SHARED_IMPORT, `const CC = (() => {\n${body}\nreturn { ${names.join(", ")} };\n})();`);
+}
+
 export function bundle(catalogueSrc, workerSrc) {
+  workerSrc = inlineShared(workerSrc, readFileSync(join(root, "..", "shared", "customer-conversation.mjs"), "utf8"));
   const importLine = 'import { CATALOGUE_RAW } from "./catalogue-data.mjs";';
   if (!workerSrc.includes(importLine)) throw new Error("worker.mjs must import CATALOGUE_RAW from ./catalogue-data.mjs");
   const data = catalogueSrc.replace("export const CATALOGUE_RAW", "const CATALOGUE_RAW");
