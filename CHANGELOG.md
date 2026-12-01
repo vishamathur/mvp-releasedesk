@@ -5,6 +5,7 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 ## [Unreleased]
 
 ### Added
+- Always-on per-request token costing (`usage.v1`) and `npm run usage:report -- --request <id>`. Measured Grok API `usage` fields are recorded beside the Release Desk Log; Grok Bot turns are a labelled message/turn proxy. The xAI Management API (`POST /v1/billing/teams/{team_id}/usage`, team id from `GET /auth/management-keys/validation`) is the authoritative actual cost, reconciled against per-call records. A token/cost estimate (`estimatedTokens`, `estimatedCostUsd`, `basis`) is computed at estimation from scope counts and, when present, past rollups; until then it is marked `heuristic v0`. This path does not turn on `RELEASEDESK_DELIVERY_REPORT` or `RELEASEDESK_XAI_USAGE_RECONCILE`. Pricing: https://docs.x.ai/developers/pricing (checked 2026-11-30).
 - `npm run fde:frozen-sync` copies a relay-frozen conversation draft byte-for-byte to `/workspace/releasedesk-state/fde-conversations/<requestId>.json`, verifies sha256, and never prints the draft or the bearer key. `--watch` polls a local queue of request IDs; the relay has no list-frozen endpoint, so new IDs are not discovered automatically.
 
 ### Changed

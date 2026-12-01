@@ -27,6 +27,7 @@
  */
 import { MissingCredentialError } from "../config-error.js";
 import { buildGrokTelemetry, readGrokUsage, type GrokTelemetry } from "../grok-telemetry.js";
+import { recordUsageQuietly, usageV1FromTelemetry } from "../usage/index.js";
 import { canonicalJson, sha256Hex } from "../requirements/canonical.js";
 import { HIDDEN_CHARS, INSTRUCTION_MARKERS } from "../requirements/customer-doc.js";
 import { redactSecrets } from "../requirements/secrets.js";
@@ -394,6 +395,17 @@ export async function searchKnowledge(input: KnowledgeSearchInput): Promise<Know
   const usage = readGrokUsage(body);
   const usageReported = Object.values(usage).some((v) => v !== null);
   const telemetry = usageReported ? buildGrokTelemetry({ requestedModel: "documents-search", body, latencyMs: now() - started }) : null;
+  if (telemetry) {
+    recordUsageQuietly(
+      usageV1FromTelemetry({
+        requestId: input.requestId,
+        stage: "collections",
+        actor: "collections",
+        telemetry,
+      }),
+      input.env as Record<string, string | undefined> | undefined,
+    );
+  }
   const status = matches.length === 0 && input.mandatory ? "unavailable" : "ok";
   const notes = `${unknownNote}${emptyNote}`;
   const reason =
