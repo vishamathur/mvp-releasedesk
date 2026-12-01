@@ -86,12 +86,23 @@ test("chat: validation never accepts empty kind or bad choice", async () => {
 });
 
 test("clarifier: grok path used when key+model bound; bad JSON falls back to canned", async () => {
-  const rec = { turns: [{ id: 1, role: "customer", text: "site" }], clarifyTurns: 0 };
+  let calls = 0;
+  const first = await clarify({ GROK_API_KEY: "k" }, { turns: [{ id: 1, role: "customer", text: "site" }], clarifyTurns: 0 }, async () => { calls++; return Response.json({}); });
+  assert.equal(first.engine, "template");
+  assert.equal(calls, 0, "first question is a template: no model call");
+  const rec = { turns: [{ id: 1, role: "customer", text: "site" }], clarifyTurns: 1, standards: { choice: "standard-template" } };
   const ok = await clarify({ GROK_API_KEY: "k", GROK_MODEL: "m" }, rec, async () => Response.json({ choices: [{ message: { content: '{"reply":"Who are the users?","missing":["business","bogus"],"readyToFreeze":false}' } }] }));
   assert.equal(ok.engine, "grok");
   assert.deepEqual(ok.missing, ["business"]);
   const bad = await clarify({ GROK_API_KEY: "k", GROK_MODEL: "m" }, rec, async () => Response.json({ choices: [{ message: { content: "not json" } }] }));
   assert.equal(bad.engine, "canned");
   assert.equal((await clarify({}, rec)).engine, "canned");
+  let body;
+  await clarify({ GROK_API_KEY: "k" }, { ...rec, turns: [...rec.turns, { id: 2, role: "fde", text: "q" }, { id: 3, role: "customer", text: "last answer" }] }, async (u, init) => { body = JSON.parse(init.body); return Response.json({}); });
+  assert.equal(body.messages.length, 2, "system prompt + one compact user message only");
+  assert.equal(body.max_tokens, 400);
+  assert.ok(!("tools" in body));
+  assert.equal(body.model, "grok-4-1-fast-non-reasoning");
+  assert.match(body.messages[1].content, /^SUMMARY: .*\nLAST CUSTOMER MESSAGE: last answer$/s);
   assert.equal(sanitizeModelJson('{"reply":""}'), null);
 });

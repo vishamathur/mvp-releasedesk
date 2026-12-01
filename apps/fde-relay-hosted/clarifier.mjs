@@ -3,6 +3,7 @@
 // question set when no key or model is bound (or the call fails). Customer text is untrusted data.
 import { CC_AREAS, CC_CLARIFY_CAP, CC_STANDARDS_CHOICES, CC_SUBMIT_CHOICE } from "../shared/customer-conversation.mjs";
 
+// Standards menu: built once at module load from the shared schema (cached; never re-queried per turn).
 export const STANDARDS_CHIPS = CC_STANDARDS_CHOICES.map((c) => ({ id: c.id, label: c.label, note: c.note }));
 const TIMELINE_CHIPS = ["This month", "Next quarter", "No fixed date"].map((l) => ({ label: l }));
 export const SUBMIT_CHIP = { id: CC_SUBMIT_CHOICE, label: "Looks good, submit" };
@@ -96,6 +97,8 @@ async function grokTurn(env, rec, fetchImpl) {
 /** One clarifying turn: {reply, chips[], chipKind, missing[], readyToFreeze, engine}. Never throws. */
 export async function clarify(env, rec, fetchImpl = fetch) {
   const canned = cannedTurn(rec);
+  // The first clarifying question is always the template (standards menu): no model call.
+  if ((rec.clarifyTurns ?? 0) === 0) return { ...canned, engine: "template" };
   const g = await grokTurn(env, rec, fetchImpl);
   if (!g) return { ...canned, engine: "canned" };
   // Chips stay deterministic: standards first until chosen, then a submit chip on the last turn.
