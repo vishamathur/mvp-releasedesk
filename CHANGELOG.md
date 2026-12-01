@@ -4,6 +4,9 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+- `npm run fde:frozen-sync` copies a relay-frozen conversation draft byte-for-byte to `/workspace/releasedesk-state/fde-conversations/<requestId>.json`, verifies sha256, and never prints the draft or the bearer key. `--watch` polls a local queue of request IDs; the relay has no list-frozen endpoint, so new IDs are not discovered automatically.
+
 ### Changed
 - Retired the Intake bot as a runtime dependency. FDE is the public front door. `/api/intake.php` stays a 410 stub. Handoff no longer accepts `intake` as an actor or the `intake-request` / `public-status` kinds. The Lead-owned process stage is still named intake.
 

@@ -26,6 +26,8 @@ jobs:
         run: npm run test:customers-activate
       - name: Catalogue decide tests
         run: npm run test:catalogue-decide
+      - name: FDE frozen-sync tests
+        run: npm run test:fde-frozen-sync
       - run: npm test
       - run: npm run lint
       - run: npm run typecheck -w @releasedesk/core

@@ -40,7 +40,9 @@
     "test:customers-activate": "node --import tsx --test scripts/customers-activate.test.ts",
     "knowledge:search": "bash scripts/with-collections.sh tsx scripts/knowledge-search.ts",
     "catalog:decide": "node scripts/catalogue-decide.mjs",
-    "test:catalogue-decide": "node --test scripts/catalogue-decide.test.mjs"
+    "test:catalogue-decide": "node --test scripts/catalogue-decide.test.mjs",
+    "fde:frozen-sync": "node scripts/fde-frozen-sync.mjs",
+    "test:fde-frozen-sync": "node --test scripts/fde-frozen-sync.test.mjs"
   },
   "engines": {
     "node": ">=20"
