@@ -86,10 +86,54 @@ test("applies a valid stage-return from --return without writing", () => {
   assert.ok(output.actions?.some((a) => a.type === "handoff" && a.to === "change-analyst"));
 });
 
-test("fails cleanly when the request file is missing", () => {
+test("prints an error action when the request file is missing and there is no --return", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "flow-next-"));
   const { code, output } = runFlowNext(["--request", "REQ-MISSING", "--state-dir", dir]);
   assert.equal(code, 2);
   assert.equal(output.ok, false);
-  assert.equal(output.code, "io");
+  assert.equal(output.code, "missing_state");
+  assert.equal(output.actions?.[0]?.type, "error");
+  assert.match(String(output.actions?.[0] && output.actions[0].type === "error" ? output.actions[0].reason : ""), /State file not found/);
+});
+
+test("derives structured state from --return when the state file is missing", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "flow-next-"));
+  const requestId = "REQ-2026-0102";
+  const ret = path.join(dir, "return.json");
+  writeFileSync(
+    ret,
+    JSON.stringify({
+      v: 1,
+      kind: "consult",
+      pid: "PID-NC",
+      pidVersion: "1.1.0",
+      requestId,
+      thread: { channel: "lead-chat", threadId: "thr_2026-0102" },
+      from: "fde",
+      to: "lead",
+      stage: "intake",
+      action: "return",
+      summary: "baseline ready",
+      artifactRefs: ["memory:skip"],
+      memoryKey: `pid.state.${requestId}`,
+      humanGate: null,
+      requirementsRef: "memory:pid.requirements.REQ-2026-0102.r1",
+      requirementsSha256: REQ,
+      requirementsRevision: 1,
+      scopeSha256: SCOPE,
+    }),
+  );
+  const { code, output } = runFlowNext([
+    "--request",
+    requestId,
+    "--return",
+    ret,
+    "--state-dir",
+    dir,
+    "--customer-active",
+  ]);
+  assert.equal(code, 0, output.errors?.join("; "));
+  assert.equal(output.ok, true);
+  assert.equal(output.stage, "discovery");
+  assert.equal(output.state?.customerActive, true);
 });

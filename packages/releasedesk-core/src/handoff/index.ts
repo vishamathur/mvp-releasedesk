@@ -117,6 +117,7 @@ export {
   DEFAULT_STATE_DIR,
   PROSE_KEYS,
   flowStateFromRequestRecord,
+  flowStateFromHandoff,
   assertNoProse,
   type FlowStateLoad,
 } from "./flow-state.js";

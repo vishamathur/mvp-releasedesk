@@ -82,6 +82,8 @@ export type FlowState = {
   reviews: HeadReview[];
   checks?: FlowChecks;
   waves: WavePlan;
+  /** PID-NC: already-active customer; skip customer-onboarding (intake → discovery). */
+  customerActive?: boolean;
 };
 
 export type FlowHandoffKind = "stage-handoff" | "consult";
@@ -121,6 +123,7 @@ export function initialFlowState(input: {
   threadId: string;
   processVersion?: string;
   waves?: WavePlan;
+  customerActive?: boolean;
 }): FlowState {
   return {
     requestId: input.requestId,
@@ -136,6 +139,7 @@ export function initialFlowState(input: {
     waitingOn: [],
     reviews: [],
     waves: input.waves ?? { total: 1, current: 1 },
+    customerActive: input.customerActive,
   };
 }
 
@@ -283,6 +287,10 @@ function enterStage(
   to: string,
   reason: string,
 ): FlowAction[] {
+  if (to === "customer-onboarding" && state.customerActive) {
+    const discovery = nextStageId(process, "customer-onboarding") ?? "discovery";
+    return enterStage(state, process, from, discovery, "customer already active");
+  }
   const owner = stageOwner(process, to) ?? "lead";
   const actions: FlowAction[] = [{ type: "record-transition", from, to, reason }];
   state.stage = to;

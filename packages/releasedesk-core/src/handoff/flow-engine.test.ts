@@ -555,6 +555,30 @@ describe("waves, QA failure, reject, and new head SHA", () => {
 });
 
 describe("PID-NC prefix and parallel estimation", () => {
+  it("skips customer-onboarding for an already-active customer and goes intake to discovery", () => {
+    const current = { ...stateOf("PID-NC"), customerActive: true };
+    const opened = step(current, null).state;
+    const after = step(
+      opened,
+      msg({
+        pid: "PID-NC",
+        kind: "consult",
+        from: "fde",
+        to: "lead",
+        stage: "intake",
+        action: "return",
+        summary: "baseline ready",
+      }),
+    );
+    expect(after.state.stage).toBe("discovery");
+    expect(after.state.owner).toBe("change-analyst");
+    expect(after.actions.some((a) => a.type === "record-transition" && a.to === "discovery")).toBe(true);
+    expect(after.actions.some((a) => a.type === "record-transition" && a.to === "customer-onboarding")).toBe(false);
+    expect(after.actions.some((a) => a.type === "handoff" && a.to === "change-analyst" && a.stage === "discovery")).toBe(
+      true,
+    );
+  });
+
   it("goes intake → onboarding consult → discovery, and fans out estimation consults", () => {
     let current = stateOf("PID-NC");
     current = step(current, null).state;

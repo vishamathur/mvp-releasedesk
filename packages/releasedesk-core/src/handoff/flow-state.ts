@@ -229,11 +229,45 @@ export function flowStateFromRequestRecord(raw: unknown): FlowStateLoad {
   state.evidence = evidence;
   state.reviews = reviewsOf(raw, evidence, headSha);
   state.checks = checksOf(raw);
+  if (raw.customerActive === true) state.customerActive = true;
   if (merged) state.status = "merged";
   else if (blocked) state.status = "blocked";
   else if (state.pendingGate) state.status = "waiting-human";
   else if (stage === "build") state.status = "waiting-build";
   else if (stage === "test-gate") state.status = "waiting-checks";
+  return { ok: true, state };
+}
+
+
+export function flowStateFromHandoff(
+  raw: unknown,
+  opts?: { customerActive?: boolean },
+): FlowStateLoad {
+  if (!isRecord(raw)) return { ok: false, errors: ["Return file must be a JSON object"] };
+  const requestId = asString(raw.requestId);
+  const pid = asProcessId(raw.pid);
+  const threadId = threadIdOf(raw);
+  if (!requestId) return { ok: false, errors: ["requestId is required"] };
+  if (!pid) return { ok: false, errors: ["pid must be PID-ER or PID-NC"] };
+  if (!threadId) return { ok: false, errors: ["threadId is required"] };
+  const state = initialFlowState({
+    requestId,
+    pid,
+    threadId,
+    processVersion: asString(raw.pidVersion),
+    customerActive: opts?.customerActive,
+  });
+  const stage = asString(raw.stage);
+  if (stage) state.stage = stage;
+  state.requirementsRef = asString(raw.requirementsRef);
+  state.requirementsSha256 = asHash(raw.requirementsSha256);
+  const revision = raw.requirementsRevision;
+  if (typeof revision === "number" && revision >= 1) state.requirementsRevision = revision;
+  state.scopeSha256 = asHash(raw.scopeSha256);
+  const commit = asString(raw.commitSha);
+  if (commit) state.headSha = commit;
+  const prUrl = asString(raw.prUrl);
+  if (prUrl) state.prUrl = prUrl;
   return { ok: true, state };
 }
 

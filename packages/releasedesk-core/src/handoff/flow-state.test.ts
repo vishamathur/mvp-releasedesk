@@ -80,6 +80,13 @@ describe("flowStateFromRequestRecord", () => {
     expect(loaded.state.stage).toBe("release-gate");
   });
 
+  it("sets customerActive from a structured flag only", () => {
+    const loaded = flowStateFromRequestRecord({ ...base, customerActive: true });
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) throw new Error(loaded.errors.join("; "));
+    expect(loaded.state.customerActive).toBe(true);
+  });
+
   it("rejects a record without requestId or pid", () => {
     expect(flowStateFromRequestRecord({}).ok).toBe(false);
     expect(flowStateFromRequestRecord({ requestId: "REQ-1", threadId: "t" }).ok).toBe(false);
