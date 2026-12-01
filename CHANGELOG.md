@@ -5,7 +5,7 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 ## [Unreleased]
 
 ### Fixed
-- `npm run grok:estimate` and `grok:release-evidence` resolve the monorepo root and build `@releasedesk/core` when `dist/index.js` is missing, so Change Analyst can run them from any working directory.
+- `npm run grok:estimate` and `grok:release-evidence` resolve the monorepo root and build `@releasedesk/core` when `dist/index.js` is missing, so Change Analyst can run them from any working directory. The wrapper is `.mts` so tsx loads it as ESM even when the launch cwd has no `"type": "module"` package.json.
 - Usage writers default to `/workspace/releasedesk-log` when `RELEASEDESK_LOG_DIR` and `RELEASEDESK_REPORT_DATA_DIR` are unset, so bots record `usage.v1` without an environment change. A failed write is still skipped.
 - Token-cost history ignores unsized rollups and drops predictions more than 3× the median, so a large run such as REQ-2026-0001 cannot dominate the estimate.
 
