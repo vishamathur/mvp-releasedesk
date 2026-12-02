@@ -38,3 +38,7 @@ Management API actuals for the request's time window (hourly IST buckets) are th
 ## Skill additions
 
 Do not edit skills in this PR. Proposed text is in the pull request body and in the "Skill additions" section of the implementing notes for Lead / Change Analyst.
+
+## Recording usage from any adapter caller
+
+Set `RELEASEDESK_REQUEST_ID=<REQ-...>` and `RELEASEDESK_USAGE_ACTOR=<actor>` (optional `RELEASEDESK_USAGE_STAGE`) in the environment of a harness run, and every Responses call made through `responsesFirstFetch` appends a `usage.v1` line. Unset, nothing is written (customer repo CI). The saved per-request rollup pairs measured tokens with measured billed cost, not with the team-wide Management API total.

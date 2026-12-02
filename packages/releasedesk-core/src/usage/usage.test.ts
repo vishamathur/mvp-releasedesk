@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -416,6 +416,11 @@ describe("log proxy, rollup and reconcile", () => {
     expect(report.reconcile.measuredTokens).toBe(1200);
     expect(report.reconcile.unattributedTokens).toBe(3800);
     expect(report.actualVsEstimate?.actualCostSource).toBe("management-api");
+    // The saved rollup pairs measured tokens with measured (billed) cost, never the team-wide management dollars.
+    const rollup = JSON.parse(readFileSync(join(dir, `usage-rollup-${REQ}.json`), "utf8")) as { actualTokens: number; actualCostUsd: number };
+    expect(rollup.actualTokens).toBe(1200);
+    expect(rollup.actualCostUsd).toBe(report.totals.billedUsd ?? report.totals.costUsd);
+    expect(rollup.actualCostUsd).not.toBe(0.2);
     expect(report.actualVsEstimate?.estimatedTokens).toBe(heuristicV0Tokens({ criteriaCount: 2, waves: 1, files: 3 }));
     expect(report.estimate?.basis).toContain("heuristic v0");
     const md = formatUsageReportMarkdown(report);

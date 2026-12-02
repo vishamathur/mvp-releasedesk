@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { buildGrokChatCompletionBody, GROK_CHAT_COMPLETIONS_URL } from "../grok-guardrails.js";
 import { buildGrokTelemetry } from "../grok-telemetry.js";
 import { parseUsageV1Jsonl } from "../usage/index.js";
-import { chatBodyToResponsesBody, responsesFirstFetch } from "./first.js";
+import { chatBodyToResponsesBody, responsesFirstFetch, usageContextFromEnv } from "./first.js";
 
 const usage = { input_tokens: 70, output_tokens: 12, output_tokens_details: { reasoning_tokens: 5 }, total_tokens: 82 };
 const respOk = { id: "r1", model: "grok-4.6", status: "completed", usage, output: [{ type: "message", content: [{ type: "output_text", text: '{"a":1}' }] }] };
@@ -111,6 +111,17 @@ describe("responsesFirstFetch", () => {
     const parsed = parseUsageV1Jsonl(readFileSync(join(dir, "usage-REQ-F1.jsonl"), "utf8"));
     expect(parsed.malformed).toEqual([]);
     expect(parsed.records[0]).toMatchObject({ schema: "usage.v1", actor: "security", inputTokens: 70, outputTokens: 12, reasoningTokens: 5, responseId: "r1", measurement: "measured" });
+  });
+
+  it("records usage.v1 from RELEASEDESK_REQUEST_ID and RELEASEDESK_USAGE_ACTOR, and writes nothing without them", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rd-first-env-"));
+    const m = mock(() => Response.json(respOk));
+    const env = { RELEASEDESK_LOG_DIR: dir, RELEASEDESK_REQUEST_ID: "REQ-F2", RELEASEDESK_USAGE_ACTOR: "standards", RELEASEDESK_USAGE_STAGE: "estimation" };
+    await responsesFirstFetch(m.fetchImpl, { env })(GROK_CHAT_COMPLETIONS_URL, chatInit());
+    const parsed = parseUsageV1Jsonl(readFileSync(join(dir, "usage-REQ-F2.jsonl"), "utf8"));
+    expect(parsed.records[0]).toMatchObject({ actor: "standards", stage: "estimation", inputTokens: 70, outputTokens: 12 });
+    expect(usageContextFromEnv({ RELEASEDESK_REQUEST_ID: "REQ-F3" })).toBeUndefined();
+    expect(usageContextFromEnv({ RELEASEDESK_REQUEST_ID: "bad id", RELEASEDESK_USAGE_ACTOR: "lead" })).toBeUndefined();
   });
 
   it("chatBodyToResponsesBody handles json_object and multiple system messages", () => {

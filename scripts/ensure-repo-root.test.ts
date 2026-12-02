@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import {
   coreDistPath,
   ensureCoreDist,
+  ensureCoreRuntime,
+  coreAliasHookSource,
   prepareGrokCli,
   repoRootFromScript,
   resolveCliPaths,
@@ -94,3 +96,39 @@ ${result.stderr ?? ""}`;
   assert.doesNotMatch(text, /Top-level await|cjs output format/i);
   assert.match(text, /--request REQ/);
 });
+
+test("ensureCoreRuntime falls back to source (never throws) when the build fails, and says so", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "rd-core-src-"));
+  let aliased = "";
+  const mode = ensureCoreRuntime(dir, () => ({ status: 1 } as ReturnType<SpawnFn>), (root) => {
+    aliased = root;
+  });
+  assert.equal(mode, "source");
+  assert.equal(aliased, dir);
+});
+
+test("ensureCoreRuntime uses dist when it is there", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "rd-core-dist-"));
+  mkdirSync(path.dirname(coreDistPath(dir)), { recursive: true });
+  writeFileSync(coreDistPath(dir), "export {}\n");
+  assert.equal(ensureCoreRuntime(dir, undefined, () => assert.fail("no alias expected")), "dist");
+});
+
+test("source alias loads the real estimate path without packages/releasedesk-core/dist", () => {
+  const root = repoRootFromScript();
+  const code = `
+    import { register } from "node:module";
+    import { coreAliasHookSource } from ${JSON.stringify(pathToFileURLHref(path.join(root, "scripts", "ensure-repo-root.ts")))};
+    register("data:text/javascript," + encodeURIComponent(coreAliasHookSource(${JSON.stringify(root)})), import.meta.url);
+    const m = await import(${JSON.stringify(pathToFileURLHref(path.join(root, "apps/releasedesk/src/lib/function-calling/change-analyst-estimate.ts")))});
+    console.log(typeof m.runChangeAnalystEstimate);
+  `;
+  const r = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], { cwd: root, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /function/);
+  assert.ok(coreAliasHookSource(root).includes("handoff/log.ts"));
+});
+
+function pathToFileURLHref(p: string): string {
+  return new URL(`file://${p}`).href;
+}
