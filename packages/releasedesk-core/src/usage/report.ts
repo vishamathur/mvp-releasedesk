@@ -338,8 +338,13 @@ export async function buildUsageReport(input: {
       criteriaCount: estimate?.scope.criteriaCount ?? 0,
       waves: estimate?.scope.waves ?? 0,
       files: estimate?.scope.files ?? 0,
+      // Tokens and cost must come from the same basis. The Management API window covers the whole team's
+      // hour, so pairing its dollars with this request's measured tokens overstated the cost (0.0998 vs 0.0706 billed).
       actualTokens: totals.totalTokens ?? reconcile.managementTokens,
-      actualCostUsd: actualVsEstimate?.actualCostUsd ?? reconcile.managementUsd ?? totals.billedUsd ?? totals.costUsd,
+      actualCostUsd:
+        totals.totalTokens !== null
+          ? (totals.billedUsd ?? totals.costUsd ?? reconcile.managementUsd)
+          : (reconcile.managementUsd ?? totals.billedUsd ?? totals.costUsd),
     };
     try {
       writeUsageRollup(dir, rollup);

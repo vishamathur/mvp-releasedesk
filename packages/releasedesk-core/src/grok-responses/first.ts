@@ -78,6 +78,20 @@ export function responsesJsonToChatJson(json: Record<string, unknown>): Record<s
   };
 }
 
+/**
+ * usage.v1 context for any caller on this adapter. Explicit option wins; otherwise the run sets
+ * RELEASEDESK_REQUEST_ID and RELEASEDESK_USAGE_ACTOR (optional RELEASEDESK_USAGE_STAGE) and every
+ * Responses call it makes is recorded. Unset = nothing is written (CI on a customer repo).
+ */
+export function usageContextFromEnv(
+  env: Record<string, string | undefined>,
+): { requestId: string; actor: string; stage: string | null } | undefined {
+  const requestId = env.RELEASEDESK_REQUEST_ID?.trim();
+  const actor = env.RELEASEDESK_USAGE_ACTOR?.trim();
+  if (!requestId || !actor || !/^REQ-[A-Za-z0-9-]+$/.test(requestId)) return undefined;
+  return { requestId, actor, stage: env.RELEASEDESK_USAGE_STAGE?.trim() || null };
+}
+
 export function responsesFirstFetch(baseFetch: typeof fetch = fetch, opts: ResponsesFirstOptions = {}): typeof fetch {
   const env = opts.env ?? process.env;
   return (async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -101,10 +115,11 @@ export function responsesFirstFetch(baseFetch: typeof fetch = fetch, opts: Respo
         const json = (await res.json()) as Record<string, unknown>;
         const shaped = responsesJsonToChatJson(json);
         if (shaped) {
-          if (opts.usageContext) {
+          const usageContext = opts.usageContext ?? usageContextFromEnv(env);
+          if (usageContext) {
             recordUsageQuietly(
               usageV1FromTelemetry({
-                ...opts.usageContext,
+                ...usageContext,
                 telemetry: buildGrokTelemetry({ requestedModel: model, body: json, latencyMs: Date.now() - started }),
                 responseId: typeof json.id === "string" ? json.id : undefined,
               }),
