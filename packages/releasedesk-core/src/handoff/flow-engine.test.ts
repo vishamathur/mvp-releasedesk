@@ -500,6 +500,87 @@ describe("waves, QA failure, reject, and new head SHA", () => {
     );
   });
 
+  describe("combined estimation + finance-approval return", () => {
+    const atEstimation = (): FlowState => ({
+      ...stateOf(),
+      stage: "estimation",
+      status: "waiting-consult",
+      owner: "change-analyst",
+      waitingOn: ["change-analyst"],
+      ...HASHES,
+    });
+    const approved = {
+      gate: "finance-approval" as const,
+      status: "approved" as const,
+      decidedBy: "Vishal Mathur (Finance partner)",
+      note: gateNote("APPROVE", "finance-approval"),
+    };
+
+    for (const stage of ["estimation", "finance-approval"]) {
+      it(`applies one return (stage ${stage}) carrying the estimate and the approved gate, without raising the gate again`, () => {
+        const result = step(
+          atEstimation(),
+          msg({
+            kind: "stage-return",
+            from: "change-analyst",
+            to: "lead",
+            stage,
+            action: "return",
+            summary: "estimate ready and finance approved",
+            humanGate: approved,
+          }),
+        );
+        expect(result.state.stage).toBe("security-compliance-approval");
+        expect(result.state.status).toBe("waiting-human");
+        expect(result.actions[0]).toMatchObject({ type: "record-transition", from: "estimation", to: "finance-approval" });
+        expect(result.actions.filter((a) => a.type === "raise-human-gate")).toEqual([
+          { type: "raise-human-gate", gate: "security-compliance-approval", owner: "security" },
+        ]);
+      });
+    }
+
+    it("sends a combined REJECT back to estimation", () => {
+      const result = step(
+        atEstimation(),
+        msg({
+          kind: "stage-return",
+          from: "change-analyst",
+          to: "lead",
+          stage: "estimation",
+          action: "return",
+          summary: "estimate ready; finance rejected",
+          humanGate: { ...approved, status: "rejected", note: gateNote("REJECT", "finance-approval") },
+        }),
+      );
+      expect(result.state.stage).toBe("estimation");
+      expect(result.state.status).toBe("rejected");
+    });
+
+    it("does not let a later gate skip a pending human gate", () => {
+      const pending: FlowState = { ...atEstimation(), stage: "finance-approval", status: "waiting-human", waitingOn: [], pendingGate: "finance-approval" };
+      const result = nextActions(
+        pending,
+        msg({
+          kind: "stage-return",
+          from: "security",
+          to: "lead",
+          stage: "security-compliance-approval",
+          action: "return",
+          summary: "security decided",
+          humanGate: {
+            gate: "security-compliance-approval",
+            status: "approved",
+            decidedBy: "Vishal Mathur",
+            note: gateNote("APPROVE", "security-compliance-approval"),
+          },
+        }),
+        { processes, now: NOW },
+      );
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.state.stage).not.toBe("build");
+    });
+  });
+
   it("auto-advances the test gate when QA is not configured", () => {
     const waiting: FlowState = {
       ...stateOf(),

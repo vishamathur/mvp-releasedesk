@@ -13,6 +13,8 @@ export const DEFAULT_REPO_OWNER = "vishamathur";
 export const DEFAULT_TEMPLATE_REPO = "vishamathur/releasedesk-customer-template";
 export const DEFAULT_BASE_REF = "main";
 export const GROK_KEY_SECRET_NAME = "RELEASEDESK_GROK_API_KEY_LEAD";
+/** Repo variable the template's pages-deploy reads; set at creation so the first deploy goes to the right project. */
+export const PAGES_PROJECT_VARIABLE = "RD_PAGES_PROJECT";
 export const XAI_MANAGEMENT_API_BASE = "https://management-api.x.ai";
 export const XAI_MANAGEMENT_KEY_ENV = "XAI_MANAGEMENT_API_KEY";
 export const XAI_TEAM_ID_ENV = "XAI_TEAM_ID";
@@ -56,6 +58,13 @@ export function validateCustomerRepoName(name: string): NameCheck {
     };
   }
   return { ok: true };
+}
+
+/** Cloudflare Pages project name: lowercase letters, digits and dashes, at most 58 characters (same rule as the template's pages-deploy). */
+export function pagesProjectName(value: string): string {
+  const name = value.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 58).replace(/-+$/g, "");
+  if (!name) throw new CustomerRepoError(`Pages project name "${value}" has no letters or digits`);
+  return name;
 }
 
 /** Build the repo name from the customer name and `ER` or a request slug. */
@@ -222,6 +231,8 @@ export type CreateOptions = {
   baseRef?: string;
   requiredChecks?: string[];
   keyAcls?: string[];
+  /** Pages project for RD_PAGES_PROJECT. Defaults to the repo name. */
+  pagesProject?: string;
 };
 
 export type PlanStep = {
@@ -234,6 +245,7 @@ export type PlanStep = {
 
 export type CreatePlan = {
   repository: string;
+  pagesProject: string;
   name: string;
   baseRef: string;
   financeApproval: GateRecord;
@@ -249,6 +261,7 @@ export function planCreateCustomerRepo(options: CreateOptions, state: unknown): 
   const baseRef = options.baseRef ?? DEFAULT_BASE_REF;
   const template = options.template ?? DEFAULT_TEMPLATE_REPO;
   const checks = options.requiredChecks ?? DEFAULT_REQUIRED_CHECKS;
+  const pagesProject = pagesProjectName(options.pagesProject ?? name);
   const steps: PlanStep[] = [
     { id: "check-free", description: `confirm ${repository} does not exist yet`, gh: ["repo", "view", repository, "--json", "name"] },
     {
@@ -261,6 +274,11 @@ export function planCreateCustomerRepo(options: CreateOptions, state: unknown): 
       id: "protect",
       description: `protect ${baseRef}: PR required, 0 GitHub approvals (review = Grok and OWASP checks + Release Desk gates), checks ${checks.join(", ")}, no force-push, no deletion (GitHub Free 403 plan-upgrade: record unavailable-free-plan, warn, continue; any other error stops)`,
       gh: ["api", "-X", "PUT", `repos/${repository}/branches/${baseRef}/protection`, "--input", "-"],
+    },
+    {
+      id: "pages-project",
+      description: `set repo variable ${PAGES_PROJECT_VARIABLE}=${pagesProject} so the first Pages deploy goes to that project, not an implicit one`,
+      gh: ["variable", "set", PAGES_PROJECT_VARIABLE, "--body", pagesProject, "-R", repository],
     },
     { id: "labels", description: "create labels from .github/labels.yml", gh: ["label", "create", "<name>", "--color", "<color>", "--description", "<desc>", "--force", "-R", repository] },
     {
@@ -277,7 +295,7 @@ export function planCreateCustomerRepo(options: CreateOptions, state: unknown): 
     { id: "request-target", description: `write target to ${options.statePath}` },
     { id: "audit", description: `append audit line to ${options.auditPath} (finance approved by ${financeApproval.decidedBy})` },
   ];
-  return { repository, name, baseRef, financeApproval, steps };
+  return { repository, name, baseRef, pagesProject, financeApproval, steps };
 }
 
 export type ArchiveOptions = {

@@ -16,8 +16,12 @@ export const DEFAULT_COVERAGE_THRESHOLD = 80;
 export const DEFAULT_CRITERIA_DIR = "docs/acceptance";
 export const DEFAULT_EXEMPT_LABELS = ["dependencies"];
 
-/** `AC-<n>` or `AC-<n>.<m>` for criteria; `REG-<finding>` for regression tests. */
-const ID_PATTERN = /(?<![A-Za-z0-9.-])((?:AC-\d+(?:\.\d+)?)|(?:REG-[A-Z0-9]+(?:-[A-Z0-9]+)*))(?![A-Za-z0-9.])/g;
+/**
+ * `AC-<n>` or `AC-<n>.<m>` for criteria; `REG-<finding>` for regression tests. Finding ids come from
+ * reviewers and may be lowercase or mixed case (`REG-FND-9c1fdd9e5c6a`), so REG ids match case-insensitively.
+ */
+const ID_PATTERN = /(?<![A-Za-z0-9.-])((?:AC-\d+(?:\.\d+)?)|(?:[Rr][Ee][Gg]-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*))(?![A-Za-z0-9.])/g;
+const isReg = (id: string) => /^reg-/i.test(id);
 
 export type TestStatus = "passed" | "failed" | "skipped";
 
@@ -71,7 +75,7 @@ export function parseCriterionIds(text: string): string[] {
   const ids: string[] = [];
   for (const match of text.matchAll(ID_PATTERN)) {
     const id = match[1];
-    if (id && !ids.includes(id)) ids.push(id);
+    if (id && !ids.some((seen) => seen.toUpperCase() === id.toUpperCase() && (isReg(id) || seen === id))) ids.push(id);
   }
   return ids;
 }
@@ -155,7 +159,7 @@ export function parseCoverageSummary(raw: string): number {
 
 function idPattern(id: string): RegExp {
   const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?<![A-Za-z0-9.-])${escaped}(?![A-Za-z0-9.])`);
+  return new RegExp(`(?<![A-Za-z0-9.-])${escaped}(?![A-Za-z0-9.])`, isReg(id) ? "i" : "");
 }
 
 export function evaluateAcceptance(input: AcceptanceInput): AcceptanceReport {

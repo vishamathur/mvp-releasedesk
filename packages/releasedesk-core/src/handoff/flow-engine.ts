@@ -509,6 +509,33 @@ function applyReturn(state: FlowState, process: ProcessDefinition, msg: HandoffM
   dropWaiting(state, msg.from);
 
   if (msg.humanGate && (msg.humanGate.status === "approved" || msg.humanGate.status === "rejected")) {
+    // Combined return (for example estimation + finance-approval, one owner): the state is still on
+    // the owner's earlier stage. Complete that stage first so the gate is applied once, not raised again.
+    const gateStage = msg.humanGate.gate;
+    if (state.stage !== gateStage && !isHumanGate(process, state.stage) && nextStageId(process, state.stage) === gateStage) {
+      if (state.waitingOn.length > 0) {
+        state.status = "waiting-consult";
+        return {
+          ok: true,
+          state,
+          actions: [{ type: "none", reason: `waiting on ${state.waitingOn.join(", ")} before the combined ${state.stage} + ${gateStage} return` }],
+        };
+      }
+      const from = state.stage;
+      state.stage = gateStage;
+      state.owner = stageOwner(process, gateStage) ?? "lead";
+      state.pendingGate = gateStage;
+      const applied = applyGate(state, process, msg);
+      if (!applied.ok) return applied;
+      return {
+        ok: true,
+        state: applied.state,
+        actions: [
+          { type: "record-transition", from, to: gateStage, reason: `${from} complete (combined with ${gateStage} decision)` },
+          ...applied.actions,
+        ],
+      };
+    }
     return applyGate(state, process, msg);
   }
 

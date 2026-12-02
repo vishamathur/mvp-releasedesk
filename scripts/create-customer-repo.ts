@@ -5,7 +5,7 @@
  * Create (after finance approval):
  *   npx tsx scripts/create-customer-repo.ts --customer "Northwind Bank" --customer-id cust_northwind \
  *     --request kyc-identity --request-id REQ-2026-0001 --state /workspace/releasedesk-state/REQ-2026-0001.json \
- *     [--customer-db path] [--audit path] [--owner vishamathur] [--dry-run]
+ *     [--customer-db path] [--audit path] [--owner vishamathur] [--pages-project <name>] [--dry-run]
  *
  * Archive on reject:
  *   npx tsx scripts/create-customer-repo.ts --archive --repo vishamathur/acme-ER --request-id REQ-... \
@@ -29,6 +29,7 @@ import {
   FREE_PLAN_PROTECTION_WARNING,
   GITHUB_FREE_PLAN_PROTECTION_MESSAGE,
   isFreePlanProtectionError,
+  PAGES_PROJECT_VARIABLE,
   DEFAULT_KEY_ACLS,
   GROK_KEY_SECRET_NAME,
   grokKeyName,
@@ -146,6 +147,7 @@ async function create(args: Args): Promise<void> {
     customerDbPath: typeof args["customer-db"] === "string" ? args["customer-db"] : new FileCustomerStore().filePath,
     auditPath: typeof args.audit === "string" ? args.audit : "releasedesk-log/customer-repos.audit.jsonl",
     ...(typeof args.owner === "string" ? { owner: args.owner } : {}),
+    ...(typeof args["pages-project"] === "string" ? { pagesProject: args["pages-project"] } : {}),
     requiredChecks: DEFAULT_REQUIRED_CHECKS,
     keyAcls: DEFAULT_KEY_ACLS,
   };
@@ -202,6 +204,10 @@ async function create(args: Args): Promise<void> {
     process.stderr.write(`${FREE_PLAN_PROTECTION_WARNING}\nGitHub said: ${GITHUB_FREE_PLAN_PROTECTION_MESSAGE} (HTTP 403)\n`);
   }
 
+  // RD_PAGES_PROJECT at creation: the first deploy must not fall back to the repo-name project.
+  gh(["variable", "set", PAGES_PROJECT_VARIABLE, "--body", plan.pagesProject, "-R", repo]);
+  process.stdout.write(`set ${PAGES_PROJECT_VARIABLE}=${plan.pagesProject} on ${repo}\n`);
+
   const labelsText = gh(["api", `repos/${repo}/contents/.github/labels.yml`, "-H", "Accept: application/vnd.github.raw"]);
   for (const label of parseLabelsFile(labelsText)) {
     gh(["label", "create", label.name, "--color", label.color, "--description", label.description, "--force", "-R", repo]);
@@ -241,6 +247,7 @@ async function create(args: Args): Promise<void> {
     setBy: `create-customer-repo (finance approved by ${plan.financeApproval.decidedBy})`,
     grokKeyId: apiKeyId,
     protection,
+    pagesProject: plan.pagesProject,
   };
   await writeJson(statePath, fresh);
 
