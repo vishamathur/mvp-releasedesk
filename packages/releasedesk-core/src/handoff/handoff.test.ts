@@ -203,6 +203,36 @@ describe("validateHandoffMessage", () => {
     expect(botName.ok).toBe(false);
     if (!botName.ok) expect(botName.code).toBe("bot_cannot_approve");
 
+    const template = validateHandoffMessage(
+      {
+        v: 1,
+        kind: "stage-return",
+        pid: "PID-ER",
+        pidVersion: "1.1.0",
+        requestId: "REQ-2026-0001",
+        thread: { channel: "lead-chat", threadId: "thr_2026-0001" },
+        from: "change-analyst",
+        to: "lead",
+        stage: "finance-approval",
+        action: "return",
+        summary: "Recorded the reply template instead of the answer.",
+        artifactRefs: ["memory:pid.artifacts.REQ-2026-0001"],
+        memoryKey: "pid.state.REQ-2026-0001",
+        humanGate: {
+          gate: "finance-approval",
+          status: "approved",
+          decidedBy: "Vishal Mathur (Finance partner)",
+          note: "2026-11-22T15:40:00+05:30 | verbatim: APPROVE finance-approval REQ-2026-0001 as <role> - <note>",
+        },
+      },
+      processes,
+    );
+    expect(template.ok).toBe(false);
+    if (!template.ok) {
+      expect(template.code).toBe("bot_cannot_approve");
+      expect(template.errors.join(" ")).toMatch(/reply template/);
+    }
+
     const missingVerbatim = validateHandoffMessage(
       {
         v: 1,

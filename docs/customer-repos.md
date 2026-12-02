@@ -32,11 +32,12 @@ Drop `--dry-run` to run it. Steps, in order. Any failure stops the run with the 
 | check-free | Refuse if the repo already exists | `gh repo view` |
 | create | Private repo from the template | `gh repo create <owner>/<name> --private --template vishamathur/releasedesk-customer-template` |
 | protect | `main`: PR required, 0 GitHub approvals, required checks `ci`, `grok-review / review`, `owasp-review / review`, `acceptance / review`, no force-push, no deletion. On GitHub's 403 plan-upgrade error: record `unavailable-free-plan`, warn, continue. Any other error stops before a key exists | `PUT /repos/{repo}/branches/main/protection` |
+| pages project | Sets repo variable `RD_PAGES_PROJECT` (default: the repo name; `--pages-project <name>` overrides) so the first Pages deploy goes to the intended project | `gh variable set RD_PAGES_PROJECT -R <repo>` |
 | labels | Labels from the template's `.github/labels.yml` | `gh label create --force` |
 | mint key | Per-repo Grok key `releasedesk-<owner>-<name>`, ACLs `api-key:endpoint:chat`, `api-key:model:grok-4.3` | xAI Management API `POST https://management-api.x.ai/auth/teams/{teamId}/api-keys` |
 | set secret | `RELEASEDESK_GROK_API_KEY_LEAD` from stdin; the value is never printed or put in argv. If this fails the new key is deleted | `gh secret set ... -R <repo>` |
 | customer record | `metadata.repository`, `metadata.baseRef` on the customer | `FileCustomerStore` |
-| request target | `target: { repository, baseRef, source, setAt, setBy, grokKeyId, protection }` in the state file | local |
+| request target | `target: { repository, baseRef, source, setAt, setBy, grokKeyId, protection, pagesProject }` in the state file | local |
 | audit | One `customer-repo-audit.v1` line: request, repo, finance approver, key id, `protection`, time | `releasedesk-log/customer-repos.audit.jsonl` |
 
 Archive on reject:
@@ -55,6 +56,10 @@ It refuses unless the state has a rejected gate decision and the state's `target
 | `XAI_MANAGEMENT_API_KEY` | Minting and revoking per-repo keys. A management key from xAI Console → Settings → Management Keys, with permission to create and delete API keys. Missing means the run fails at the mint step. |
 | `XAI_TEAM_ID` | Optional. When unset, the team is read from `GET /auth/management-keys/validation`. |
 | `gh` login | `repo` scope for create, protection, labels, secrets and archive. Pushing workflow files needs the `workflow` scope too. |
+
+## Deploys and protection
+
+The template's `pages-deploy` deploys previews on pull requests and deploys production only after the `ci` workflow succeeds on `main` (`workflow_run`). A merge to `main` therefore deploys, once `ci` is green. Reusable workflows in the template are pinned to a harness commit SHA, not `@main`. On GitHub Free a private repo cannot be protected (`protection: unavailable-free-plan`); the `ci`-gated deploy, Lead's `--match-head-commit` merge and the typed release gate are the controls. See `docs/learnings/2026-12-02-black-friday-full-run.md`.
 
 ## Review model
 

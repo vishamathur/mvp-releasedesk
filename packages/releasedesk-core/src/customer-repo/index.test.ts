@@ -10,6 +10,7 @@ import {
   parseLabelsFile,
   planArchiveCustomerRepo,
   planCreateCustomerRepo,
+  pagesProjectName,
   requireFinanceApproval,
   validateCustomerRepoName,
   xaiCreateKeyRequest,
@@ -116,6 +117,7 @@ describe("dry-run planning", () => {
       "create",
       "wait-main",
       "protect",
+      "pages-project",
       "labels",
       "mint-key",
       "set-secret",
@@ -215,6 +217,25 @@ describe("request bodies", () => {
       parseLabelsFile('# c\n- { name: "type:story", color: "1d76db", description: "User story" }\n'),
     ).toEqual([{ name: "type:story", color: "1d76db", description: "User story" }]);
     expect(() => parseLabelsFile('- { name: "x", color: "zz" }')).toThrow(/invalid entry/);
+  });
+});
+
+describe("RD_PAGES_PROJECT at creation", () => {
+  it("sets the variable to the repo name by default and to --pages-project when given", () => {
+    const def = planCreateCustomerRepo(baseOptions, approvedState);
+    expect(def.pagesProject).toBe("northwind-bank-kyc-identity");
+    expect(def.steps.find((s) => s.id === "pages-project")?.gh).toEqual([
+      "variable", "set", "RD_PAGES_PROJECT", "--body", "northwind-bank-kyc-identity", "-R", "vishamathur/northwind-bank-kyc-identity",
+    ]);
+    const named = planCreateCustomerRepo({ ...baseOptions, pagesProject: "TSCPL-BlackFriday" }, approvedState);
+    expect(named.pagesProject).toBe("tscpl-blackfriday");
+    expect(named.steps.find((s) => s.id === "pages-project")?.gh).toContain("tscpl-blackfriday");
+  });
+
+  it("cleans the name like the template does and rejects an empty one", () => {
+    expect(pagesProjectName("My_Shop.Page")).toBe("my-shop-page");
+    expect(pagesProjectName("x".repeat(70))).toHaveLength(58);
+    expect(() => pagesProjectName("___")).toThrow(CustomerRepoError);
   });
 });
 

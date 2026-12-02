@@ -21,6 +21,9 @@ export const THREAD_CHANNELS = ["lead-chat"] as const;
 /** Owner stage-return note: ISO-8601 time, then the human's verbatim reply. */
 export const VERBATIM_NOTE = /^\d{4}-\d{2}-\d{2}T[^|]+\| verbatim: .+/;
 
+/** The reply template on a gate card has these placeholders; a recorded answer never does. */
+export const REPLY_TEMPLATE_PLACEHOLDER = /<(?:note|reason|role|gate|requestId)>/;
+
 const STATE_WRITE_KEYS = ["pidState", "writesPidState", "statePatch"] as const;
 
 /** FDE requirements baseline reference: memory:pid.requirements.<requestId>.r<revision>. */
@@ -125,6 +128,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * A combined return: the gate owner returns its own stage work and carries the human decision for
+ * the gate that directly follows it (for example estimation + finance-approval, both owned by
+ * Change Analyst). Every other rule on the decision still applies.
+ */
+function isCombinedGateStage(process: ProcessDefinition, stage: string, gate: string): boolean {
+  const i = process.stages.findIndex((s) => s.id === stage);
+  return i >= 0 && process.stages[i + 1]?.id === gate && stageOwner(process, stage) === stageOwner(process, gate);
+}
+
 export function validateHandoffMessage(
   raw: unknown,
   processes: readonly ProcessDefinition[],
@@ -210,7 +223,7 @@ export function validateHandoffMessage(
       message.kind === "stage-return" &&
       message.action === "return" &&
       message.to === "lead" &&
-      gate.gate === message.stage &&
+      (gate.gate === message.stage || (process !== undefined && isCombinedGateStage(process, message.stage, gate.gate))) &&
       human &&
       VERBATIM_NOTE.test(gate.note);
     if (message.from === "lead" || !owner) {
@@ -221,6 +234,11 @@ export function validateHandoffMessage(
     } else if (message.from !== owner) {
       code = "gate_owner_mismatch";
       errors.push(`${message.from} does not own ${gate.gate}. The stage owner is ${owner}.`);
+    } else if (REPLY_TEMPLATE_PLACEHOLDER.test(gate.note)) {
+      code = "bot_cannot_approve";
+      errors.push(
+        "The gate note holds the card's reply template, not the answer. Record the exact answer text the human gave (for example 'Approve' from a card button, or the typed reply), character for character.",
+      );
     } else if (!shapeOk) {
       code = "bot_cannot_approve";
       errors.push(

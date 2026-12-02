@@ -31,6 +31,24 @@ describe("criterion ids", () => {
     expect(parseCriterionIds("AC-12 ac-3 XAC-4")).toEqual(["AC-12"]);
   });
 
+  it("matches REG ids case-insensitively (lowercase finding ids) and de-duplicates them", () => {
+    expect(parseCriterionIds("REG-FND-9c1fdd9e5c6a and reg-fnd-9C1FDD9E5C6A, REG-N10")).toEqual(["REG-FND-9c1fdd9e5c6a", "REG-N10"]);
+    expect(parseCriterionIds("AC-1 xREG-FND-ab")).toEqual(["AC-1"]);
+  });
+
+  it("passes a REG criterion when the test name spells the id in another case", () => {
+    const report = evaluateAcceptance({
+      criteria: ["REG-FND-9c1fdd9e5c6a"],
+      run: run([t("REG-fnd-9C1FDD9E5C6A base compare uses the merge base")]),
+      testExitCode: 0,
+      linesPct: 90,
+      coverageThreshold: 80,
+      exempt: false,
+    });
+    expect(report.criteria[0]?.status).toBe("passed");
+    expect(report.status).toBe("passed");
+  });
+
   it("reads only the Acceptance criteria section of the PR body, without HTML comments", () => {
     const body = "## What\nAC-9\n## Acceptance criteria\n<!-- AC-7 example -->\n- [x] AC-1 Given a user\n### Notes\n- AC-2\n## Test evidence\nAC-8";
     expect(parseCriterionIds(acceptanceSection(body))).toEqual(["AC-1", "AC-2"]);
