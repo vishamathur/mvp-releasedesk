@@ -121,6 +121,97 @@
     });
   }
 
+
+  function paintApis() {
+    var list = document.getElementById("api-list");
+    if (!list) return;
+    var rows = (data && data.apis) || [];
+    list.textContent = "";
+    if (!rows.length) {
+      var empty = document.createElement("li");
+      empty.innerHTML = "";
+      var s = document.createElement("strong"); s.textContent = "APIs";
+      var sp = document.createElement("span"); sp.textContent = "No API list in the latest snapshot.";
+      var pill = document.createElement("b"); setPill(pill, "unknown", "Not checked yet");
+      empty.appendChild(s); empty.appendChild(sp); empty.appendChild(pill);
+      list.appendChild(empty);
+      return;
+    }
+    rows.forEach(function (a) {
+      var li = document.createElement("li");
+      var s = document.createElement("strong"); s.textContent = a.name || "API";
+      var sp = document.createElement("span"); sp.textContent = a.detail || "";
+      var pill = document.createElement("b");
+      var kind = a.health === "up" ? "up" : a.health === "down" ? "down" : a.health === "attention" ? "wait" : a.health === "idle" ? "idle" : "unknown";
+      setPill(pill, kind, a.healthLabel || (a.on ? "On" : "Off"));
+      li.appendChild(s); li.appendChild(sp); li.appendChild(pill);
+      list.appendChild(li);
+    });
+  }
+
+  function paintCollections() {
+    var body = document.getElementById("collections-body");
+    var note = document.getElementById("collections-note");
+    var col = data && data.collections;
+    if (note && col) {
+      note.textContent = col.enabled
+        ? ("Knowledge search is " + (col.healthLabel || "On").toLowerCase() + ". " + ((col.managementUsage && col.managementUsage.healthLabel) ? col.managementUsage.healthLabel + "." : ""))
+        : "Knowledge search is off.";
+    }
+    if (!body) return;
+    body.textContent = "";
+    var items = (col && col.items) || [];
+    if (!items.length) {
+      var tr = document.createElement("tr");
+      var td = document.createElement("td");
+      td.colSpan = 5;
+      td.textContent = "No collections in the latest snapshot.";
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+    items.forEach(function (c) {
+      var tr = document.createElement("tr");
+      function cell(label, text) {
+        var td = document.createElement("td");
+        td.setAttribute("data-label", label);
+        td.textContent = text;
+        return td;
+      }
+      tr.appendChild(cell("Name", c.name || "Unnamed"));
+      tr.appendChild(cell("Short ID", c.shortId || "—"));
+      tr.appendChild(cell("Documents", c.documents == null ? "—" : String(c.documents)));
+      tr.appendChild(cell("Who reads it", c.readers || "—"));
+      tr.appendChild(cell("What it is for", c.purpose || "—"));
+      body.appendChild(tr);
+    });
+  }
+
+  function paintParallel() {
+    var card = document.getElementById("parallel-card");
+    var label = document.getElementById("parallel-label");
+    var summary = document.getElementById("parallel-summary");
+    var list = document.getElementById("parallel-waves");
+    var p = data && data.parallel;
+    if (card) card.setAttribute("data-verdict", (p && p.verdict) || "unknown");
+    if (label) label.textContent = (p && p.label) || "Not checked yet";
+    if (summary) summary.textContent = (p && p.summary) || "";
+    if (!list) return;
+    list.textContent = "";
+    ((p && p.waves) || []).forEach(function (w) {
+      var li = document.createElement("li");
+      var s = document.createElement("strong");
+      s.textContent = (w.id || "Run") + " — " + (w.stage || "stage");
+      var sp = document.createElement("span");
+      var actors = (w.actors || []).join(", ");
+      var when = "From " + fmt(w.started) + " to " + fmt(w.ended);
+      var overlap = w.overlapped ? "Overlapped." : "Staggered.";
+      sp.textContent = actors + ". " + when + ". " + overlap;
+      li.appendChild(s); li.appendChild(sp);
+      list.appendChild(li);
+    });
+  }
+
   function row(dl, k, v) {
     var dt = document.createElement("dt"); dt.textContent = k;
     var dd = document.createElement("dd"); dd.textContent = v;
@@ -160,6 +251,9 @@
       services["intake-site"] = { status: "up", label: "Public site" };
       paintServices(services);
       paintHealth(services);
+      paintApis();
+      paintCollections();
+      paintParallel();
       paintTeam();
       paintGates();
       paintRuns();

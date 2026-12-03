@@ -15,7 +15,7 @@
   <div class="wrap top-inner">
     <a class="brand" href="./" aria-label="Release Desk home"><span class="brand-mark" aria-hidden="true">RD</span><span>Release Desk</span></a>
     <nav aria-label="Main">
-      <a href="#status">Status</a><a href="#team">Team</a><a href="#runs">Runs</a><a href="#architecture" class="hide-sm">How it works</a><a href="#track">Track<span class="hide-sm"> a request</span></a>
+      <a href="#status">Status</a><a href="#apis">APIs</a><a href="#team">Team</a><a href="#runs">Runs</a><a href="#architecture" class="hide-sm">How it works</a><a href="#track">Track<span class="hide-sm"> a request</span></a>
     </nav>
   </div>
 </header>
@@ -25,7 +25,7 @@
     <div class="wrap">
       <p class="eyebrow">Release Desk status</p>
       <h1>How the desk is doing right now</h1>
-      <p class="lede">The public site and FDE are listed first, then each bot and approval gate. A person still has to type APPROVE at every gate. You only see numbers, request IDs and stage names here.</p>
+      <p class="lede">The public site, FDE and the APIs we use are listed first, then each bot and approval gate. A person still has to type APPROVE at every gate. You only see numbers, request IDs, collection names and stage names here.</p>
       <div id="health-card" class="hiw-health" data-health="unknown">
         <p class="hiw-health-kicker">Overall</p>
         <p class="hiw-health-label" id="health-label">Status is loading</p>
@@ -50,6 +50,41 @@
           <b class="pill is-unknown" data-status>Not checked yet</b>
         </li>
       </ul>
+    </div>
+  </section>
+
+  <section class="band alt" id="apis" aria-labelledby="apis-h">
+    <div class="wrap">
+      <h2 id="apis-h">APIs and services we use</h2>
+      <p class="hint">On, Off, In use and Not in use are written on each card. Collection names and document counts only — no document text.</p>
+      <ul class="hiw-cards" id="api-list">
+        <li data-placeholder><strong>APIs</strong><span>The list appears when the snapshot loads.</span><b class="pill is-unknown" data-status>Not checked yet</b></li>
+      </ul>
+      <h3 class="hiw-subh" id="collections-h">Collections</h3>
+      <p class="hint" id="collections-note">Knowledge search is on. Each row is one collection.</p>
+      <div class="hiw-table-wrap">
+        <table class="hiw-table" id="collections-table">
+          <thead>
+            <tr><th>Name</th><th>Short ID</th><th>Documents</th><th>Who reads it</th><th>What it is for</th></tr>
+          </thead>
+          <tbody id="collections-body">
+            <tr data-placeholder><td data-label="Name">Waiting for the snapshot</td><td data-label="Short ID">—</td><td data-label="Documents">—</td><td data-label="Who reads it">—</td><td data-label="What it is for">—</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="parallel" aria-labelledby="parallel-h">
+    <div class="wrap">
+      <h2 id="parallel-h">Phase 1 parallel work</h2>
+      <p class="hint">In phase 1 the flow engine can send specialist consults in the same stage at the same time, for example Standards and Security during estimate, or Standards and Change Analyst at the security gate. Skills, merge and deploy stay unchanged.</p>
+      <div id="parallel-card" class="hiw-parallel" data-verdict="unknown">
+        <p class="hiw-health-kicker">Phase 1</p>
+        <p class="hiw-health-label" id="parallel-label">Not checked yet</p>
+        <p class="hint" id="parallel-summary">The latest runs are checked when the snapshot loads.</p>
+      </div>
+      <ul class="hiw-waves" id="parallel-waves"></ul>
     </div>
   </section>
 
