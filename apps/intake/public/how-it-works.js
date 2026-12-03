@@ -129,7 +129,6 @@
     list.textContent = "";
     if (!rows.length) {
       var empty = document.createElement("li");
-      empty.innerHTML = "";
       var s = document.createElement("strong"); s.textContent = "APIs";
       var sp = document.createElement("span"); sp.textContent = "No API list in the latest snapshot.";
       var pill = document.createElement("b"); setPill(pill, "unknown", "Not checked yet");
