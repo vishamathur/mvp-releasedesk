@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { snapshot, nextGate, botStatus, hashId, BOTS } from "../../../scripts/public-status-snapshot.mjs";
+import { snapshot, nextGate, botStatus, hashId, overallHealth, BOTS, GATE_ORDER } from "../../../scripts/public-status-snapshot.mjs";
 import { build } from "../scripts/build.mjs";
 
 const pub = new URL("../../intake/public/", import.meta.url);
 const read = (f) => readFileSync(new URL(f, pub), "utf8");
 const FILES = ["how-it-works.html", "how-it-works.css", "how-it-works.js", "how-it-works-data.json"];
+const SNAP_KEYS = ["bots", "gates", "generatedAt", "health", "healthLabel", "recent", "requests", "services", "upWindowMinutes"];
+const ENTRY_KEYS = ["nextGate", "process", "stage", "status", "updated"];
+const RECENT_KEYS = ["id", ...ENTRY_KEYS];
 
 test("public page is CSP-safe: no inline script or style, no third parties", () => {
   const html = read("how-it-works.html");
@@ -21,18 +24,52 @@ test("public page and snapshot expose no costs, keys, transcripts or internals",
   assert.doesNotMatch(all, /finops|\$\d|usd|api[_ -]?key|secret|token|transcript|wrangler|bc-[0-9a-f]{8}/i);
 });
 
-test("snapshot data file holds hashed IDs and fixed fields only", () => {
+test("status page has plain-language sections and text labels, not colour alone", () => {
+  const html = read("how-it-works.html");
+  for (const id of ["status", "services", "team", "gates", "runs"]) assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(html, /data-service="intake-site"/);
+  assert.match(html, /data-service="fde-worker"/);
+  assert.match(html, /data-bot="intake"/);
+  for (const bot of BOTS) assert.match(html, new RegExp(`data-bot="${bot}"`));
+  const css = read("how-it-works.css");
+  assert.match(css, /\.pill\.is-up/);
+  assert.match(css, /\.pill\.is-down/);
+  const js = read("how-it-works.js");
+  assert.match(js, /All services are up/);
+  assert.match(js, /Attention needed/);
+  assert.match(js, /Not checked yet/);
+  assert.match(js, /None waiting/);
+});
+
+test("snapshot data file holds hashed IDs, recent public IDs and fixed fields only", () => {
   const d = JSON.parse(read("how-it-works-data.json"));
-  assert.deepEqual(Object.keys(d).sort(), ["bots", "generatedAt", "requests", "upWindowMinutes"]);
+  assert.deepEqual(Object.keys(d).sort(), SNAP_KEYS);
   assert.deepEqual(Object.keys(d.bots).sort(), [...BOTS].sort());
   for (const v of Object.values(d.bots)) assert.ok(v === "up" || v === "idle");
+  assert.ok(["ok", "attention", "unknown"].includes(d.health));
+  assert.equal(typeof d.healthLabel, "string");
+  assert.deepEqual(Object.keys(d.services).sort(), ["fde-worker", "intake-site"]);
+  for (const s of Object.values(d.services)) {
+    assert.ok(["up", "down", "unknown"].includes(s.status));
+    assert.equal(typeof s.label, "string");
+  }
+  assert.deepEqual(Object.keys(d.gates), GATE_ORDER);
+  for (const g of Object.values(d.gates)) {
+    assert.equal(typeof g.label, "string");
+    assert.equal(typeof g.waiting, "number");
+  }
   for (const [k, v] of Object.entries(d.requests)) {
     assert.match(k, /^[0-9a-f]{64}$/);
-    assert.deepEqual(Object.keys(v).sort(), ["nextGate", "process", "stage", "status", "updated"]);
+    assert.deepEqual(Object.keys(v).sort(), ENTRY_KEYS);
+  }
+  for (const r of d.recent) {
+    assert.deepEqual(Object.keys(r).sort(), RECENT_KEYS.sort());
+    assert.match(r.id, /^REQ-[A-Za-z0-9-]+$/);
+    assert.ok(d.requests[hashId(r.id)]);
   }
 });
 
-test("nextGate and botStatus", () => {
+test("nextGate, botStatus and overallHealth", () => {
   const def = { humanGates: ["finance-approval", "release-gate"], stages: ["intake", "estimation", "finance-approval", "build", "release-gate"].map((id) => ({ id })) };
   assert.equal(nextGate(def, "intake"), "Finance approval");
   assert.equal(nextGate(def, "build"), "Release GO");
@@ -41,6 +78,9 @@ test("nextGate and botStatus", () => {
   assert.equal(botStatus("2026-12-01T11:30:00Z", now), "up");
   assert.equal(botStatus("2026-12-01T09:00:00Z", now), "idle");
   assert.equal(botStatus(undefined, now), "idle");
+  assert.equal(overallHealth({ a: { status: "up" }, b: { status: "up" } }).health, "ok");
+  assert.equal(overallHealth({ a: { status: "up" }, b: { status: "down" } }).health, "attention");
+  assert.equal(overallHealth({ a: { status: "up" }, b: { status: "unknown" } }).health, "unknown");
 });
 
 test("snapshot() skips probes, never copies summaries or names, and hashes IDs", () => {
@@ -49,13 +89,28 @@ test("snapshot() skips probes, never copies summaries or names, and hashes IDs",
   writeFileSync(join(st, "REQ-2026-9001.json"), JSON.stringify({ pid: "PID-NC", stage: "build", status: "working", customerName: "Secret Corp", transitions: [{ at: "2026-12-01T10:00:00+05:30" }] }));
   writeFileSync(join(st, "REQ-PROBE-X.json"), JSON.stringify({ pid: "PID-NC", stage: "intake" }));
   writeFileSync(join(st, "REQ-2026-9001-finance.json"), "{}");
-  writeFileSync(join(lg, "REQ-2026-9001.jsonl"), JSON.stringify({ from: "lead", to: "builder", loggedAt: "2026-12-01T11:50:00Z", summary: "Secret Corp wants a page" }) + "\n");
-  const s = snapshot({ stateDir: st, logDir: lg, now: new Date("2026-12-01T12:00:00Z") });
-  assert.deepEqual(Object.keys(s.requests), [hashId("REQ-2026-9001")]);
+  writeFileSync(join(st, "REQ-2026-9002.json"), JSON.stringify({ pid: "PID-ER", stage: "security-compliance-approval", status: "ready-for-human", transitions: [{ at: "2026-12-01T11:00:00+05:30" }] }));
+  writeFileSync(join(lg, "REQ-2026-9001.jsonl"), [
+    JSON.stringify({ from: "lead", to: "builder", loggedAt: "2026-12-01T11:50:00Z", summary: "Secret Corp wants a page" }),
+    JSON.stringify({ from: "intake", to: "log", loggedAt: "2026-12-01T11:40:00Z" }),
+  ].join("\n") + "\n");
+  const s = snapshot({
+    stateDir: st,
+    logDir: lg,
+    now: new Date("2026-12-01T12:00:00Z"),
+    services: { "intake-site": { status: "up", label: "Public site" }, "fde-worker": { status: "up", label: "FDE" } },
+  });
+  assert.deepEqual(Object.keys(s.requests).sort(), [hashId("REQ-2026-9001"), hashId("REQ-2026-9002")].sort());
   assert.equal(s.requests[hashId("req-2026-9001")].nextGate, "Release GO");
   assert.equal(s.bots.lead, "up");
   assert.equal(s.bots.builder, "up");
+  assert.equal(s.bots.intake, "up");
   assert.equal(s.bots.fde, "idle");
+  assert.equal(s.health, "ok");
+  assert.equal(s.healthLabel, "All services are up");
+  assert.equal(s.gates["security-compliance-approval"].waiting, 1);
+  assert.equal(s.gates.proposal.waiting, 0);
+  assert.deepEqual(s.recent.map((r) => r.id), ["REQ-2026-9002", "REQ-2026-9001"]);
   assert.doesNotMatch(JSON.stringify(s), /Secret Corp/);
 });
 

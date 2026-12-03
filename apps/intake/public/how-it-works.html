@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>How Release Desk works</title>
-  <meta name="description" content="How a request moves through Release Desk: the team, the stages, the human approvals and where your delivery is." />
+  <title>Release Desk status</title>
+  <meta name="description" content="Live status of the Release Desk public site, FDE, the team, approval gates and recent requests. A person approves every gate." />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="how-it-works.css" />
   <script src="how-it-works.js" defer></script>
@@ -15,24 +15,87 @@
   <div class="wrap top-inner">
     <a class="brand" href="./" aria-label="Release Desk home"><span class="brand-mark" aria-hidden="true">RD</span><span>Release Desk</span></a>
     <nav aria-label="Main">
-      <a href="./">Home</a><a href="#architecture">Architecture</a><a href="#stages" class="hide-sm">Stages</a><a href="#track">Track<span class="hide-sm"> a request</span></a>
+      <a href="#status">Status</a><a href="#team">Team</a><a href="#runs">Runs</a><a href="#architecture" class="hide-sm">How it works</a><a href="#track">Track<span class="hide-sm"> a request</span></a>
     </nav>
   </div>
 </header>
 
 <main id="main">
-  <section class="hero">
+  <section class="hero" id="status">
     <div class="wrap">
-      <p class="eyebrow">How it works</p>
-      <h1>A small team of specialist bots, and a person approves every gate.</h1>
-      <p class="lede">Your conversation with FDE becomes a hashed requirements baseline. Lead moves it through the stages below. Nothing is built, charged or released until the named person types APPROVE.</p>
-      <p class="hint" id="snapshot-note" role="status">Status shown is the last published snapshot.</p>
+      <p class="eyebrow">Release Desk status</p>
+      <h1>How the desk is doing right now</h1>
+      <p class="lede">The public site and FDE are listed first, then each bot and approval gate. A person still has to type APPROVE at every gate. You only see numbers, request IDs and stage names here.</p>
+      <div id="health-card" class="hiw-health" data-health="unknown">
+        <p class="hiw-health-kicker">Overall</p>
+        <p class="hiw-health-label" id="health-label">Status is loading</p>
+        <p class="hint" id="snapshot-note" role="status">As of: waiting for the latest snapshot.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="services" aria-labelledby="services-h">
+    <div class="wrap">
+      <h2 id="services-h">The public site and FDE</h2>
+      <p class="hint">Up and Down are written on each card, not shown by colour alone.</p>
+      <ul class="hiw-cards" id="service-list">
+        <li data-service="intake-site">
+          <strong>Public site</strong>
+          <span>The external intake website, hosted on Pages.</span>
+          <b class="pill is-unknown" data-status>Not checked yet</b>
+        </li>
+        <li data-service="fde-worker">
+          <strong>FDE</strong>
+          <span>The worker that talks with visitors and writes the requirements.</span>
+          <b class="pill is-unknown" data-status>Not checked yet</b>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band alt" id="team" aria-labelledby="team-h">
+    <div class="wrap">
+      <h2 id="team-h">The team</h2>
+      <p class="hint">Active means the bot handled work in the last hour. Waiting means it is standing by for the next request.</p>
+      <ul class="hiw-cards hiw-team" id="team-list">
+        <li data-bot="lead"><strong>Lead</strong><span>Runs the stages and hands work to the specialists.</span><b class="pill is-idle" data-status>Waiting</b></li>
+        <li data-bot="fde"><strong>FDE</strong><span>Talks with visitors and writes the hashed requirements.</span><b class="pill is-idle" data-status>Waiting</b></li>
+        <li data-bot="change-analyst"><strong>Change Analyst</strong><span>Scope, estimate and the finance recommendation.</span><b class="pill is-idle" data-status>Waiting</b></li>
+        <li data-bot="standards"><strong>Standards</strong><span>Checks the work against the standards for the request.</span><b class="pill is-idle" data-status>Waiting</b></li>
+        <li data-bot="security"><strong>Security</strong><span>Security review before any release.</span><b class="pill is-idle" data-status>Waiting</b></li>
+        <li data-bot="builder"><strong>Builder</strong><span>Builds the change and opens the pull request.</span><b class="pill is-idle" data-status>Waiting</b></li>
+        <li data-bot="intake"><strong>Intake</strong><span>The public front door that receives new requests.</span><b class="pill is-idle" data-status>Waiting</b></li>
+        <li data-bot="log"><strong>Log</strong><span>Keeps the record of every handoff and decision.</span><b class="pill is-idle" data-status>Waiting</b></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band" id="gates" aria-labelledby="gates-h">
+    <div class="wrap">
+      <h2 id="gates-h">Approval gates</h2>
+      <p class="hint">Each gate stays closed until the named person types APPROVE or REJECT. Bots cannot approve a gate.</p>
+      <ul class="hiw-cards hiw-gates" id="gate-list">
+        <li data-gate="proposal"><strong>Proposal</strong><span>Agree the plan before it is priced.</span><b class="pill is-idle" data-status>None waiting</b></li>
+        <li data-gate="finance-approval"><strong>Finance</strong><span>Agree the estimate before work is built.</span><b class="pill is-idle" data-status>None waiting</b></li>
+        <li data-gate="security-compliance-approval"><strong>Security and compliance</strong><span>Review before a change is released.</span><b class="pill is-idle" data-status>None waiting</b></li>
+        <li data-gate="release-gate"><strong>Release GO</strong><span>Final go or no-go to publish.</span><b class="pill is-idle" data-status>None waiting</b></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band alt" id="runs" aria-labelledby="runs-h">
+    <div class="wrap">
+      <h2 id="runs-h">Recent runs</h2>
+      <p class="hint">Request IDs only. Stage, the next approval and the outcome come from the latest snapshot.</p>
+      <ul class="hiw-runs" id="run-list">
+        <li data-placeholder class="hiw-run-empty">Recent runs appear when the snapshot loads.</li>
+      </ul>
     </div>
   </section>
 
   <section class="band" id="architecture" aria-labelledby="arch-h">
     <div class="wrap">
-      <h2 id="arch-h">The architecture</h2>
+      <h2 id="arch-h">How it works</h2>
       <figure class="hiw-figure">
         <svg viewBox="0 0 960 470" role="img" aria-labelledby="arch-t arch-d" class="hiw-svg">
           <title id="arch-t">Release Desk architecture</title>
@@ -72,23 +135,7 @@
     </div>
   </section>
 
-  <section class="band alt" id="team" aria-labelledby="team-h">
-    <div class="wrap">
-      <h2 id="team-h">The team</h2>
-      <p class="hint">up means the bot handled work in the last hour. idle means it is waiting for the next request.</p>
-      <ul class="hiw-team" id="team-list">
-        <li data-bot="fde"><strong>FDE</strong><span>Talks to you and writes the hashed requirements baseline.</span><b class="pill" data-status>idle</b></li>
-        <li data-bot="lead"><strong>Lead</strong><span>Runs the stage flow and hands work to the specialists.</span><b class="pill" data-status>idle</b></li>
-        <li data-bot="change-analyst"><strong>Change Analyst</strong><span>Scope, estimate and finance recommendation.</span><b class="pill" data-status>idle</b></li>
-        <li data-bot="standards"><strong>Standards</strong><span>Checks the work against the standards for your request.</span><b class="pill" data-status>idle</b></li>
-        <li data-bot="security"><strong>Security</strong><span>Security review before any release.</span><b class="pill" data-status>idle</b></li>
-        <li data-bot="builder"><strong>Builder</strong><span>Builds with Cursor cloud agents and opens the pull request.</span><b class="pill" data-status>idle</b></li>
-        <li data-bot="log"><strong>Audit log</strong><span>Keeps the record of every handoff and decision.</span><b class="pill" data-status>idle</b></li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="band" id="stages" aria-labelledby="stages-h">
+  <section class="band alt" id="stages" aria-labelledby="stages-h">
     <div class="wrap">
       <h2 id="stages-h">The stages</h2>
       <div class="hiw-cols">
@@ -115,7 +162,7 @@
     </div>
   </section>
 
-  <section class="band alt" id="track" aria-labelledby="track-h">
+  <section class="band" id="track" aria-labelledby="track-h">
     <div class="wrap">
       <h2 id="track-h">Where is my delivery?</h2>
       <p class="hint">Enter your request ID, for example REQ-2026-0001. You see the stage and the next approval only.</p>

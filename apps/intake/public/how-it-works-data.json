@@ -1,6 +1,18 @@
 {
- "generatedAt": "2026-12-01T18:07:08.824Z",
+ "generatedAt": "2026-12-03T03:49:39.529Z",
  "upWindowMinutes": 60,
+ "health": "ok",
+ "healthLabel": "All services are up",
+ "services": {
+  "intake-site": {
+   "status": "up",
+   "label": "Public site"
+  },
+  "fde-worker": {
+   "status": "up",
+   "label": "FDE"
+  }
+ },
  "bots": {
   "lead": "idle",
   "fde": "idle",
@@ -8,7 +20,26 @@
   "standards": "idle",
   "security": "idle",
   "builder": "idle",
+  "intake": "idle",
   "log": "idle"
+ },
+ "gates": {
+  "proposal": {
+   "label": "Proposal",
+   "waiting": 0
+  },
+  "finance-approval": {
+   "label": "Finance",
+   "waiting": 0
+  },
+  "security-compliance-approval": {
+   "label": "Security and compliance",
+   "waiting": 1
+  },
+  "release-gate": {
+   "label": "Release GO",
+   "waiting": 0
+  }
  },
  "requests": {
   "f291da8345a86617ba6273602b7e182f4d03816c510e268d47760277ae15a3ca": {
@@ -38,6 +69,55 @@
    "status": "Delivered",
    "nextGate": null,
    "updated": "2026-12-01T19:33:00+05:30"
+  },
+  "1865a771cc7228e6a1e98fd8fce620c973b36b5058ca66710a4fec295ab7c1f5": {
+   "process": "PID-ER",
+   "stage": "Delivered",
+   "status": "Delivered",
+   "nextGate": null,
+   "updated": "2026-12-02T10:54:00+05:30"
   }
- }
+ },
+ "recent": [
+  {
+   "id": "REQ-FDE-20261201-fa02caacf4b0",
+   "process": "PID-ER",
+   "stage": "Delivered",
+   "status": "Delivered",
+   "nextGate": null,
+   "updated": "2026-12-02T10:54:00+05:30"
+  },
+  {
+   "id": "REQ-FDE-20261201-8505cd0cd88b",
+   "process": "PID-NC",
+   "stage": "Delivered",
+   "status": "Delivered",
+   "nextGate": null,
+   "updated": "2026-12-01T19:33:00+05:30"
+  },
+  {
+   "id": "REQ-2026-0005",
+   "process": "PID-ER",
+   "stage": "Delivered",
+   "status": "Delivered",
+   "nextGate": null,
+   "updated": "2026-11-30T15:07:00+05:30"
+  },
+  {
+   "id": "REQ-20261128-293170",
+   "process": "PID-NC",
+   "stage": "Proposal approval",
+   "status": "On hold",
+   "nextGate": "Proposal approval",
+   "updated": "2026-11-29T22:51:00+05:30"
+  },
+  {
+   "id": "REQ-2026-0001",
+   "process": "PID-ER",
+   "stage": "Security and compliance approval",
+   "status": "Waiting for an approver",
+   "nextGate": "Security and compliance approval",
+   "updated": "2026-11-27T19:10:00+05:30"
+  }
+ ]
 }
