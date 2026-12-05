@@ -112,3 +112,26 @@ describe("gate rule inputs from a request record", () => {
     expect(bare.state.finance?.approvedInr).toEqual([]);
   });
 });
+
+describe("waitingOn hydration (flow-rules 1.2.1)", () => {
+  it("rebuilds the estimation wave from dispatch when waitingOn is absent", () => {
+    const req = "REQ-2026-0201";
+    const scope = "ab".repeat(32);
+    const loaded = flowStateFromRequestRecord({
+      requestId: req,
+      pid: "PID-ER",
+      threadId: "thr_2026-0201",
+      stage: "estimation",
+      status: "waiting-consult",
+      owner: "change-analyst",
+      dispatch: {
+        [`${req}|change-analyst|stage-handoff|estimation|start|${scope}|`]: "2026-12-05T14:15:00+05:30",
+        [`${req}|security|consult|estimation|consult|${scope}|`]: "2026-12-05T14:15:00+05:30",
+        [`${req}|standards|consult|estimation|consult|${scope}|`]: "2026-12-05T14:15:00+05:30",
+      },
+    });
+    if (!loaded.ok) throw new Error(loaded.errors.join(";"));
+    expect(loaded.state.waitingOn.sort()).toEqual(["change-analyst", "security", "standards"]);
+    expect(loaded.state.status).toBe("waiting-consult");
+  });
+});

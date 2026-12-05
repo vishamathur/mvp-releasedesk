@@ -10,7 +10,9 @@
 import type { HumanGateId, ProcessId, TeammateId } from "./process-defs.js";
 
 export const FLOW_RULES_ID = "flow-rules" as const;
-export const FLOW_RULES_VERSION = "1.2.0" as const;
+export const FLOW_RULES_VERSION = "1.2.1" as const;
+/** Estimation completes only on the Change Analyst stage-return, never on a specialist consult-return. */
+export const ESTIMATION_COMPLETES_ON: TeammateId = "change-analyst";
 /** Process JSON version this overlay was written against. */
 export const FLOW_PROCESS_VERSION = "1.1.0" as const;
 

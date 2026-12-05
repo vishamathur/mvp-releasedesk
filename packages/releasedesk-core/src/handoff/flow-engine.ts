@@ -25,6 +25,7 @@ import {
 import {
   AUTO_RELEASE_PROCESSES,
   AUTO_TEST_GATE,
+  ESTIMATION_COMPLETES_ON,
   COMBINED_CARD_GATES,
   COMBINED_FINANCE_SECURITY_CARD,
   FINANCE_REASK_MAX_PER_REQUEST,
@@ -829,7 +830,32 @@ function applyBuildResult(state: FlowState, process: ProcessDefinition, msg: Han
   return { ok: true, state, actions: tryAutoTestGate(state, process, now) };
 }
 
+
+/** Rebuild waitingOn when the state file did not persist it (Live CLI loads). */
+function fillWaitingOn(state: FlowState): void {
+  if (state.waitingOn.length > 0) return;
+  if (state.status === "merged" || state.status === "blocked" || state.status === "rejected") return;
+  if (state.pendingGate) return;
+  if (state.stage === "intake" && state.status === "open") return;
+  const actors = new Set<TeammateId>();
+  if (state.owner && state.owner !== "lead") actors.add(state.owner);
+  if (state.stage === "estimation") actors.add(ESTIMATION_COMPLETES_ON);
+  for (const group of PARALLEL_GROUPS[state.pid][state.stage] ?? []) {
+    for (const actor of group.actors) actors.add(actor);
+  }
+  const returned = new Set(
+    state.evidence.filter((row) => row.artifactType === state.stage).map((row) => row.producingActor),
+  );
+  state.waitingOn = [...actors].filter((actor) => !returned.has(actor));
+}
+
+function ownerStageReturn(state: FlowState, process: ProcessDefinition, msg: HandoffMessage): boolean {
+  const owner = stageOwner(process, state.stage) ?? "lead";
+  return msg.kind === "stage-return" && msg.from === owner && (msg.action === "return" || msg.action === "block");
+}
+
 function applyReturn(state: FlowState, process: ProcessDefinition, msg: HandoffMessage, now: string): NextActionsResult {
+  fillWaitingOn(state);
   copyHashes(state, msg);
 
   if (msg.action === "block") {
@@ -882,6 +908,24 @@ function applyReturn(state: FlowState, process: ProcessDefinition, msg: HandoffM
 
   if (reviewStage) {
     return { ok: true, state, actions: tryAutoTestGate(state, process, now) };
+  }
+
+  const owner = stageOwner(process, state.stage) ?? "lead";
+  // A specialist consult-return is evidence only. Estimation (and any teammate-owned
+  // work stage) completes only after the owner's stage-return — never because waitingOn
+  // was empty after a state-file load.
+  const ownerReturned =
+    ownerStageReturn(state, process, msg) ||
+    state.evidence.some((row) => row.producingActor === owner && row.artifactType === state.stage);
+  if (owner !== "lead" && !isHumanGate(process, state.stage) && !ownerReturned) {
+    if (!state.waitingOn.includes(owner)) state.waitingOn.push(owner);
+    if (state.stage === "estimation" && !state.waitingOn.includes(ESTIMATION_COMPLETES_ON)) {
+      state.waitingOn.push(ESTIMATION_COMPLETES_ON);
+    }
+    dropWaiting(state, msg.from);
+    if (state.waitingOn.length === 0) state.waitingOn.push(owner);
+    state.status = "waiting-consult";
+    return { ok: true, state, actions: [{ type: "none", reason: `waiting on ${state.waitingOn.join(", ")}` }] };
   }
 
   if (state.waitingOn.length > 0) {
