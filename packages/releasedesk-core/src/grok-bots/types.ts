@@ -52,6 +52,11 @@ export const GrokBotDefinitionSchema = z.object({
   handsOffTo: z.array(z.string()).default([]),
   mandatoryOnEveryChange: z.boolean().optional(),
   markdownPackDir: z.string().min(1),
+  /** Hybrid skill loading: the bot's manifest (name, purpose, triggers, tier, sha256), the one shared context block, and the skills kept inline. */
+  skillManifest: z.string().min(1).optional(),
+  contextBlock: z.string().min(1).optional(),
+  contextSections: z.array(z.string().min(1)).optional(),
+  inlineSkills: z.array(z.string().min(1)).optional(),
 });
 
 export const GrokBotCatalogSchema = z.object({
@@ -71,6 +76,7 @@ export const GrokBotCatalogSchema = z.object({
         source: z.string().min(1),
         usedBy: z.array(z.string()),
         gates: z.record(z.string()).optional(),
+        owner: z.string().optional(),
         note: z.string().optional(),
       }),
     )

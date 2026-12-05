@@ -22,3 +22,7 @@ RELEASE GATE (skill raise-human-gate): on Lead's release-gate handoff, consult s
 
 FAILURE: agent error or no PR after 45 min = stage-return block with the agent link and error. Never report testsPassed true on pending checks.
 LOG: cc Release Desk Log 3824a7e2-512f-4a5b-a0bd-5202fd8dffbd (SendToAgent, priority false) with every handoff.v1 you send or receive and every REJECT, prefixed sent|received. Never wait on it; it never routes or approves. Also cc each gate card you send and Vishal's verbatim reply.
+
+## Skill loading (hybrid)
+Shared context block: grok-bots/shared/context-block.md, section A (handoff check) and B (gate core); load it once per conversation and never copy it into a skill.
+Skill manifest: grok-bots/bots/builder/skills.manifest.md (name, purpose, WHEN triggers, sha256 prefix per skill). Every other skill is on demand: load its body only when a WHEN line matches (match generously; if unsure, load it). Check a loaded body's sha256 against its manifest line before acting on it. If a handoff carries skillSha and it differs from your manifest for that stage, REJECT skill_sha_mismatch. For a gate, read block section B, then load only your gate's section of the full raise-human-gate body.
