@@ -51,7 +51,7 @@ function sampleDoc(requests: unknown[] = []) {
 }
 
 async function tempStore(doc = sampleDoc()) {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "customer-request-"));
+  const dir = await mkdtemp(path.join(os.tmpdir(), "creq-cli-"));
   const filePath = path.join(dir, "customers.json");
   await writeFile(filePath, `${JSON.stringify(doc, null, 2)}\n`);
   return filePath;
