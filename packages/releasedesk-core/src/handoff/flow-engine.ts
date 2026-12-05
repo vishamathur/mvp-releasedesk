@@ -23,8 +23,17 @@ import {
   type HandoffMessage,
 } from "./schema.js";
 import {
+  AUTO_RELEASE_PROCESSES,
   AUTO_TEST_GATE,
+  COMBINED_CARD_GATES,
+  COMBINED_FINANCE_SECURITY_CARD,
+  FINANCE_REASK_MAX_PER_REQUEST,
+  FINANCE_REASK_TOLERANCE,
   FLOW_PROCESS_VERSION,
+  RULE_COMBINED_CARD,
+  RULE_ER_RELEASE,
+  RULE_FINANCE_REASK,
+  matchesAuthDataPath,
   MERGE_METHOD,
   PARALLEL_GROUPS,
   REJECT_RETURNS_TO,
@@ -53,6 +62,36 @@ export type FlowChecks = {
   /** false = QA ran and failed. true = QA ran and passed. null = not configured or unknown; do not fail the test gate. */
   qaGreen: boolean | null;
   blockers: number;
+};
+
+/** Finance inputs for rule finance-reask-10pct (INR, numbers only). */
+export type FinanceInputs = {
+  /** Amount on the finance estimate being asked now. Missing = rule cannot run. */
+  askedInr?: number;
+  /** Amounts Vishal typed APPROVE for on this request (scope in approvedScopeSha256). */
+  approvedInr: number[];
+  approvedScopeSha256?: string;
+  /** Automatic finance re-approvals already used on this request. */
+  autoReapprovals: number;
+};
+
+/** Release inputs for rule er-release-auto. Every field must be explicit; missing = human. */
+export type ReleaseInputs = {
+  openMediums?: number;
+  waiver?: boolean;
+  changedFiles?: string[];
+  /** Production deploys already made for this customer (0 = first deploy). */
+  priorDeploys?: number;
+};
+
+export type GateDecisionRecord = {
+  gate: HumanGateId;
+  decision: "approved" | "rejected";
+  /** Human name for a typed decision, or "rule:<id>" for an automatic one. Never a human name for a rule. */
+  decidedBy: string;
+  ruleId?: string;
+  evidence: Record<string, string | number | boolean | string[] | number[] | null>;
+  at: string;
 };
 
 export type WavePlan = {
@@ -84,6 +123,11 @@ export type FlowState = {
   waves: WavePlan;
   /** PID-NC: already-active customer; skip customer-onboarding (intake → discovery). */
   customerActive?: boolean;
+  finance?: FinanceInputs;
+  release?: ReleaseInputs;
+  /** Set while one card covers both gates (rule combined-fin-sec-card). */
+  combinedGates?: HumanGateId[];
+  gateDecisions: GateDecisionRecord[];
 };
 
 export type FlowHandoffKind = "stage-handoff" | "consult";
@@ -99,13 +143,28 @@ export type FlowAction =
       sameTurnAsHandoff?: boolean;
     }
   | { type: "reuse-evidence"; actor: TeammateId; stage: string; reason: string }
-  | { type: "raise-human-gate"; gate: HumanGateId; owner: TeammateId }
+  | { type: "raise-human-gate"; gate: HumanGateId; owner: TeammateId; combines?: readonly HumanGateId[] }
+  | {
+      type: "record-gate-decision";
+      gate: HumanGateId;
+      decision: "approved" | "rejected";
+      decidedBy: string;
+      ruleId?: string;
+      evidence: GateDecisionRecord["evidence"];
+    }
+  | { type: "rule-evaluated"; ruleId: string; gate: HumanGateId; result: "auto" | "human"; failed: string[] }
   | { type: "record-transition"; from: string | null; to: string; reason: string }
   | { type: "merge"; method: typeof MERGE_METHOD }
   | { type: "report-live" }
   | { type: "none"; reason: string };
 
-export type FlowErrorCode = HandoffCode | "scope_frozen" | "request_mismatch" | "checks_not_green";
+export type FlowErrorCode =
+  | HandoffCode
+  | "scope_frozen"
+  | "request_mismatch"
+  | "checks_not_green"
+  | "reject_must_name_gate"
+  | "combined_card_pending";
 
 export type NextActionsResult =
   | { ok: true; state: FlowState; actions: FlowAction[] }
@@ -140,6 +199,7 @@ export function initialFlowState(input: {
     reviews: [],
     waves: input.waves ?? { total: 1, current: 1 },
     customerActive: input.customerActive,
+    gateDecisions: [],
   };
 }
 
@@ -151,6 +211,12 @@ function cloneState(state: FlowState): FlowState {
     reviews: [...state.reviews],
     waves: { ...state.waves },
     checks: state.checks ? { ...state.checks } : undefined,
+    finance: state.finance ? { ...state.finance, approvedInr: [...state.finance.approvedInr] } : undefined,
+    release: state.release
+      ? { ...state.release, changedFiles: state.release.changedFiles ? [...state.release.changedFiles] : undefined }
+      : undefined,
+    combinedGates: state.combinedGates ? [...state.combinedGates] : undefined,
+    gateDecisions: [...(state.gateDecisions ?? [])],
   };
 }
 
@@ -296,16 +362,130 @@ function emitConsults(
   return actions;
 }
 
+type RuleEval = { auto: boolean; failed: string[]; evidence: GateDecisionRecord["evidence"] };
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+/** Rule finance-reask-10pct. Only evaluated on a re-ask (a typed approval already exists). */
+function evaluateFinanceReask(state: FlowState): RuleEval | null {
+  const fin = state.finance;
+  if (!fin || fin.approvedInr.length === 0) return null; // first ask: always human, no rule record
+  const failed: string[] = [];
+  const asked = fin.askedInr;
+  if (!isCount(asked) || asked <= 0) failed.push("asked-amount-missing");
+  if (!state.scopeSha256 || !fin.approvedScopeSha256) failed.push("scope-hash-missing");
+  else if (state.scopeSha256.toLowerCase() !== fin.approvedScopeSha256.toLowerCase()) failed.push("scope-hash-changed");
+  if (fin.autoReapprovals >= FINANCE_REASK_MAX_PER_REQUEST) failed.push("auto-reapproval-already-used");
+  const approved = fin.approvedInr.filter(isCount).filter((n) => n > 0);
+  let base: number | null = null;
+  if (isCount(asked) && asked > 0) {
+    base = approved.filter((n) => asked <= n * (1 + FINANCE_REASK_TOLERANCE)).sort((a, b) => a - b)[0] ?? null;
+    if (base === null) failed.push("over-10pct-of-approved");
+  }
+  return {
+    auto: failed.length === 0,
+    failed,
+    evidence: {
+      requestId: state.requestId,
+      scopeSha256: state.scopeSha256 ?? null,
+      requirementsSha256: state.requirementsSha256 ?? null,
+      askedInr: isCount(asked) ? asked : null,
+      approvedInr: [...approved],
+      matchedApprovedInr: base,
+      ratio: base && isCount(asked) ? Math.round((asked / base) * 10000) / 10000 : null,
+      tolerance: FINANCE_REASK_TOLERANCE,
+      autoReapprovals: fin.autoReapprovals,
+    },
+  };
+}
+
+/** Rule er-release-auto (PID-ER only). Missing or ambiguous input = human card. */
+function evaluateReleaseRule(state: FlowState): RuleEval | null {
+  if (!(AUTO_RELEASE_PROCESSES as readonly string[]).includes(state.pid)) return null;
+  const failed: string[] = [];
+  const head = state.headSha?.toLowerCase();
+  if (!head) failed.push("head-sha-missing");
+  const checks = state.checks;
+  if (!checks) failed.push("checks-missing");
+  else {
+    if (!checks.ciGreen) failed.push("ci-not-green");
+    if (checks.qaGreen === false) failed.push("qa-failed");
+    if (checks.blockers !== 0) failed.push("security-blockers");
+  }
+  if (head && !state.reviews.some((row) => row.actor === "security" && row.commitSha.toLowerCase() === head)) {
+    failed.push("security-review-not-on-head");
+  }
+  const rel = state.release;
+  if (!rel || !isCount(rel.openMediums)) failed.push("open-mediums-unknown");
+  else if (rel.openMediums !== 0) failed.push("open-mediums");
+  if (!rel || typeof rel.waiver !== "boolean") failed.push("waiver-unknown");
+  else if (rel.waiver) failed.push("waiver");
+  let authHits: string[] = [];
+  if (!rel || !Array.isArray(rel.changedFiles) || rel.changedFiles.length === 0) failed.push("changed-files-unknown");
+  else {
+    authHits = rel.changedFiles.filter(matchesAuthDataPath);
+    if (authHits.length > 0) failed.push("auth-or-data-model-path");
+  }
+  if (!rel || !isCount(rel.priorDeploys)) failed.push("prior-deploys-unknown");
+  else if (rel.priorDeploys === 0) failed.push("first-deploy");
+  return {
+    auto: failed.length === 0,
+    failed,
+    evidence: {
+      requestId: state.requestId,
+      commitSha: head ?? null,
+      scopeSha256: state.scopeSha256 ?? null,
+      requirementsSha256: state.requirementsSha256 ?? null,
+      ciGreen: checks?.ciGreen ?? null,
+      qaGreen: checks?.qaGreen ?? null,
+      securityBlockers: checks?.blockers ?? null,
+      openMediums: rel?.openMediums ?? null,
+      waiver: rel?.waiver ?? null,
+      changedFileCount: rel?.changedFiles?.length ?? null,
+      authDataPathHits: authHits,
+      priorDeploys: rel?.priorDeploys ?? null,
+    },
+  };
+}
+
+function pushDecision(
+  state: FlowState,
+  gate: HumanGateId,
+  decision: "approved" | "rejected",
+  decidedBy: string,
+  evidence: GateDecisionRecord["evidence"],
+  now: string,
+  ruleId?: string,
+): FlowAction {
+  state.gateDecisions.push({ gate, decision, decidedBy, ruleId, evidence, at: now });
+  return { type: "record-gate-decision", gate, decision, decidedBy, ruleId, evidence };
+}
+
+function noteTargets(note: string): Array<"finance" | "security"> | null {
+  const text = (note.split(/verbatim:/i)[1] ?? note).toLowerCase();
+  if (/\bboth\b/.test(text)) return ["finance", "security"];
+  const out: Array<"finance" | "security"> = [];
+  if (/\bfinance\b/.test(text)) out.push("finance");
+  if (/\bsecurity\b/.test(text)) out.push("security");
+  return out.length > 0 ? out : null;
+}
+
 function enterStage(
   state: FlowState,
   process: ProcessDefinition,
   from: string | null,
   to: string,
   reason: string,
+  now: string,
 ): FlowAction[] {
   if (to === "customer-onboarding" && state.customerActive) {
     const discovery = nextStageId(process, "customer-onboarding") ?? "discovery";
-    return enterStage(state, process, from, discovery, "customer already active");
+    return enterStage(state, process, from, discovery, "customer already active", now);
+  }
+  if (to === "finance-approval" && COMBINED_FINANCE_SECURITY_CARD && nextStageId(process, "finance-approval") === "security-compliance-approval") {
+    return enterFinanceApproval(state, process, from, reason, now);
   }
   const owner = stageOwner(process, to) ?? "lead";
   const actions: FlowAction[] = [{ type: "record-transition", from, to, reason }];
@@ -315,7 +495,7 @@ function enterStage(
   state.waitingOn = [];
 
   if (to === "test-gate" && AUTO_TEST_GATE) {
-    return [...actions, ...tryAutoTestGate(state, process)];
+    return [...actions, ...tryAutoTestGate(state, process, now)];
   }
 
   if (to === "build") {
@@ -340,7 +520,7 @@ function enterStage(
   } else if (owner === "lead") {
     // Lead-owned non-gate stage with no outstanding consults: advance again.
     const following = nextStageId(process, to);
-    if (following) return [...actions, ...enterStage(state, process, to, following, "lead-owned skip")];
+    if (following) return [...actions, ...enterStage(state, process, to, following, "lead-owned skip", now)];
     state.status = "open";
   } else {
     state.status = "open";
@@ -348,7 +528,45 @@ function enterStage(
   return actions;
 }
 
-function tryAutoTestGate(state: FlowState, process: ProcessDefinition): FlowAction[] {
+function enterFinanceApproval(
+  state: FlowState,
+  process: ProcessDefinition,
+  from: string | null,
+  reason: string,
+  now: string,
+): FlowAction[] {
+  const actions: FlowAction[] = [{ type: "record-transition", from, to: "finance-approval", reason }];
+  const security = "security-compliance-approval";
+  const rule = evaluateFinanceReask(state);
+  if (rule) {
+    actions.push({
+      type: "rule-evaluated",
+      ruleId: RULE_FINANCE_REASK,
+      gate: "finance-approval",
+      result: rule.auto ? "auto" : "human",
+      failed: rule.failed,
+    });
+  }
+  if (rule?.auto) {
+    const by = `rule:${RULE_FINANCE_REASK}`;
+    actions.push(pushDecision(state, "finance-approval", "approved", by, rule.evidence, now, RULE_FINANCE_REASK));
+    const fin = state.finance!;
+    fin.autoReapprovals += 1;
+    // The security card is then raised on its own (finance is already decided).
+    actions.push(...enterStage(state, process, "finance-approval", security, "finance auto-approved by rule", now));
+    return actions;
+  }
+  // One card for both gates, owned by Security. Security's handoff and consults go out in this same turn.
+  state.combinedGates = [...COMBINED_CARD_GATES];
+  state.stage = "finance-approval";
+  const entered = enterStage(state, process, "finance-approval", security, `combined card ${RULE_COMBINED_CARD}`, now);
+  for (const action of entered) {
+    actions.push(action.type === "raise-human-gate" ? { ...action, combines: [...COMBINED_CARD_GATES] } : action);
+  }
+  return actions;
+}
+
+function tryAutoTestGate(state: FlowState, process: ProcessDefinition, now: string): FlowAction[] {
   const actions: FlowAction[] = [];
   state.stage = "test-gate";
   state.owner = stageOwner(process, "test-gate") ?? "lead";
@@ -391,6 +609,29 @@ function tryAutoTestGate(state: FlowState, process: ProcessDefinition): FlowActi
 
   const releaseOwner = stageOwner(process, "release-gate") ?? "builder";
   const from = "test-gate";
+  const rule = evaluateReleaseRule(state);
+  if (rule) {
+    actions.push({
+      type: "rule-evaluated",
+      ruleId: RULE_ER_RELEASE,
+      gate: "release-gate",
+      result: rule.auto ? "auto" : "human",
+      failed: rule.failed,
+    });
+  }
+  if (rule?.auto) {
+    state.stage = "release-gate";
+    state.owner = releaseOwner;
+    state.pendingGate = null;
+    state.status = "merged";
+    state.waitingOn = [];
+    actions.push({ type: "record-transition", from, to: "release-gate", reason: "auto test gate" });
+    actions.push(
+      pushDecision(state, "release-gate", "approved", `rule:${RULE_ER_RELEASE}`, rule.evidence, now, RULE_ER_RELEASE),
+    );
+    actions.push({ type: "merge", method: MERGE_METHOD }, { type: "report-live" });
+    return actions;
+  }
   state.stage = "release-gate";
   state.owner = releaseOwner;
   state.pendingGate = "release-gate";
@@ -405,6 +646,90 @@ function applyGate(
   state: FlowState,
   process: ProcessDefinition,
   msg: HandoffMessage,
+  now: string,
+): NextActionsResult {
+  const gate = msg.humanGate!;
+  const combined = state.combinedGates && state.combinedGates.length > 0 ? state.combinedGates : null;
+  if (combined && gate.gate === "finance-approval") {
+    return {
+      ok: false,
+      code: "combined_card_pending",
+      errors: ["Finance and security are one card. Security returns the single typed decision for both gates."],
+      state,
+    };
+  }
+  if (combined && gate.gate === "security-compliance-approval") {
+    const cardEvidence: GateDecisionRecord["evidence"] = {
+      requestId: state.requestId,
+      cardRule: RULE_COMBINED_CARD,
+      scopeSha256: state.scopeSha256 ?? null,
+      requirementsSha256: state.requirementsSha256 ?? null,
+      askedInr: state.finance?.askedInr ?? null,
+      verbatimNote: gate.note,
+    };
+    if (gate.status === "rejected") {
+      const targets = noteTargets(gate.note);
+      if (!targets) {
+        return {
+          ok: false,
+          code: "reject_must_name_gate",
+          errors: ["A REJECT on the combined card must name finance, security or both. Re-ask the human."],
+          state,
+        };
+      }
+      const rejectedParts = targets;
+      const evidence = { ...cardEvidence, rejectedParts };
+      const decisions = combined.map((g) => pushDecision(state, g, "rejected", gate.decidedBy ?? "", evidence, now));
+      state.combinedGates = undefined;
+      const backTo = targets.includes("finance") ? REJECT_RETURNS_TO["finance-approval"] : REJECT_RETURNS_TO["security-compliance-approval"];
+      const owner = stageOwner(process, backTo) ?? "lead";
+      state.stage = backTo;
+      state.owner = owner;
+      state.pendingGate = isHumanGate(process, backTo) ? backTo : null;
+      state.status = "rejected";
+      state.waitingOn = owner === "lead" ? [] : [owner];
+      const actions: FlowAction[] = [
+        ...decisions,
+        { type: "record-transition", from: msg.stage, to: backTo, reason: `combined card rejected (${targets.join("+")})` },
+      ];
+      if (owner !== "lead") actions.push({ type: "handoff", to: owner, stage: backTo, kind: "stage-handoff", action: "start" });
+      return { ok: true, state, actions };
+    }
+    const decisions = combined.map((g) => pushDecision(state, g, "approved", gate.decidedBy ?? "", cardEvidence, now));
+    const fin = state.finance;
+    if (fin && isCount(fin.askedInr) && fin.askedInr > 0) {
+      fin.approvedInr.push(fin.askedInr);
+      if (state.scopeSha256) fin.approvedScopeSha256 = state.scopeSha256;
+    }
+    state.combinedGates = undefined;
+    state.scopeFrozen = true;
+    const following = nextStageId(process, state.stage);
+    if (!following) return { ok: true, state, actions: [...decisions, { type: "none", reason: "no further stage" }] };
+    return {
+      ok: true,
+      state,
+      actions: [...decisions, ...enterStage(state, process, state.stage, following, `${RULE_COMBINED_CARD} approved`, now)],
+    };
+  }
+  const humanRecord = pushDecision(state, gate.gate, gate.status === "rejected" ? "rejected" : "approved", gate.decidedBy ?? "", {
+    requestId: state.requestId,
+    scopeSha256: state.scopeSha256 ?? null,
+    requirementsSha256: state.requirementsSha256 ?? null,
+    verbatimNote: gate.note,
+  }, now);
+  if (gate.status === "approved" && gate.gate === "finance-approval" && state.finance && isCount(state.finance.askedInr) && state.finance.askedInr > 0) {
+    state.finance.approvedInr.push(state.finance.askedInr);
+    if (state.scopeSha256) state.finance.approvedScopeSha256 = state.scopeSha256;
+  }
+  const lead = (r: NextActionsResult): NextActionsResult => (r.ok ? { ...r, actions: [humanRecord, ...r.actions] } : r);
+  return lead(applyGateRest(state, process, msg, now));
+}
+
+function applyGateRest(
+  state: FlowState,
+  process: ProcessDefinition,
+  msg: HandoffMessage,
+  now: string,
 ): NextActionsResult {
   const gate = msg.humanGate!;
   if (gate.status === "rejected") {
@@ -459,10 +784,10 @@ function applyGate(
   if (!following) {
     return { ok: true, state, actions: [{ type: "none", reason: "no further stage" }] };
   }
-  return { ok: true, state, actions: enterStage(state, process, state.stage, following, `${gate.gate} approved`) };
+  return { ok: true, state, actions: enterStage(state, process, state.stage, following, `${gate.gate} approved`, now) };
 }
 
-function applyBuildResult(state: FlowState, process: ProcessDefinition, msg: HandoffMessage): NextActionsResult {
+function applyBuildResult(state: FlowState, process: ProcessDefinition, msg: HandoffMessage, now: string): NextActionsResult {
   dropWaiting(state, "builder");
   copyHashes(state, msg);
   if (msg.testsPassed === false) {
@@ -501,7 +826,7 @@ function applyBuildResult(state: FlowState, process: ProcessDefinition, msg: Han
   }
 
   state.status = "waiting-checks";
-  return { ok: true, state, actions: tryAutoTestGate(state, process) };
+  return { ok: true, state, actions: tryAutoTestGate(state, process, now) };
 }
 
 function applyReturn(state: FlowState, process: ProcessDefinition, msg: HandoffMessage, now: string): NextActionsResult {
@@ -514,7 +839,7 @@ function applyReturn(state: FlowState, process: ProcessDefinition, msg: HandoffM
 
   if (msg.kind === "build-result") {
     recordEvidence(state, msg, now, "build-result");
-    return applyBuildResult(state, process, msg);
+    return applyBuildResult(state, process, msg, now);
   }
 
   const reviewStage = state.headSha && (msg.from === "security" || msg.from === "standards") &&
@@ -541,7 +866,7 @@ function applyReturn(state: FlowState, process: ProcessDefinition, msg: HandoffM
       state.stage = gateStage;
       state.owner = stageOwner(process, gateStage) ?? "lead";
       state.pendingGate = gateStage;
-      const applied = applyGate(state, process, msg);
+      const applied = applyGate(state, process, msg, now);
       if (!applied.ok) return applied;
       return {
         ok: true,
@@ -552,11 +877,11 @@ function applyReturn(state: FlowState, process: ProcessDefinition, msg: HandoffM
         ],
       };
     }
-    return applyGate(state, process, msg);
+    return applyGate(state, process, msg, now);
   }
 
   if (reviewStage) {
-    return { ok: true, state, actions: tryAutoTestGate(state, process) };
+    return { ok: true, state, actions: tryAutoTestGate(state, process, now) };
   }
 
   if (state.waitingOn.length > 0) {
@@ -568,7 +893,7 @@ function applyReturn(state: FlowState, process: ProcessDefinition, msg: HandoffM
   if (!following) {
     return { ok: true, state, actions: [{ type: "none", reason: "no further stage" }] };
   }
-  return { ok: true, state, actions: enterStage(state, process, state.stage, following, `${state.stage} complete`) };
+  return { ok: true, state, actions: enterStage(state, process, state.stage, following, `${state.stage} complete`, now) };
 }
 
 export function nextActions(
@@ -608,14 +933,14 @@ export function nextActions(
 
   const process = processById(processes, next.pid);
   if (next.status === "waiting-checks" || (next.stage === "test-gate" && AUTO_TEST_GATE)) {
-    return { ok: true, state: next, actions: tryAutoTestGate(next, process) };
+    return { ok: true, state: next, actions: tryAutoTestGate(next, process, now) };
   }
   if (next.stage === "intake" && next.status === "open" && next.waitingOn.length === 0) {
     const actions = emitConsults(next, "intake", "consult");
     if (actions.length === 0) {
       // No FDE consult needed (unexpected): start the next stage.
       const following = nextStageId(process, "intake");
-      if (following) return { ok: true, state: next, actions: enterStage(next, process, "intake", following, "intake complete") };
+      if (following) return { ok: true, state: next, actions: enterStage(next, process, "intake", following, "intake complete", now) };
     }
     if (next.waitingOn.length > 0) next.status = "waiting-consult";
     return { ok: true, state: next, actions };

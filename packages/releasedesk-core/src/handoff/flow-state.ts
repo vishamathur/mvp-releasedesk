@@ -156,6 +156,40 @@ function lastSecurityApproved(raw: Record<string, unknown>): boolean {
   return approved;
 }
 
+function numberList(value: unknown): number[] {
+  return Array.isArray(value) ? value.filter((n): n is number => typeof n === "number" && Number.isFinite(n) && n > 0) : [];
+}
+
+/** Rule inputs. Numbers, booleans and file paths only; anything absent stays undefined (= human card). */
+function financeOf(raw: Record<string, unknown>): FlowState["finance"] {
+  const fin = isRecord(raw.finance) ? raw.finance : {};
+  const asked = typeof fin.totalInr === "number" && fin.totalInr > 0 ? fin.totalInr : undefined;
+  const auto = typeof fin.autoReapprovals === "number" && fin.autoReapprovals >= 0 ? fin.autoReapprovals : 0;
+  return {
+    askedInr: asked,
+    approvedInr: numberList(fin.approvedInr),
+    approvedScopeSha256: asHash(fin.approvedScopeSha256),
+    autoReapprovals: auto,
+  };
+}
+
+function releaseOf(raw: Record<string, unknown>): FlowState["release"] {
+  const rel = isRecord(raw.release) ? raw.release : {};
+  const build = isRecord(raw.build) ? raw.build : {};
+  const pick = (key: string): unknown => (rel[key] !== undefined ? rel[key] : build[key]);
+  const files = pick("changedFiles");
+  const waiver = pick("waiver");
+  const waivers = pick("waivers");
+  const mediums = pick("openMediums");
+  const prior = pick("priorDeploys");
+  return {
+    openMediums: typeof mediums === "number" && mediums >= 0 ? mediums : undefined,
+    waiver: typeof waiver === "boolean" ? waiver : Array.isArray(waivers) ? waivers.length > 0 : undefined,
+    changedFiles: Array.isArray(files) && files.every((f) => typeof f === "string") ? (files as string[]) : undefined,
+    priorDeploys: typeof prior === "number" && prior >= 0 ? prior : undefined,
+  };
+}
+
 const KNOWN_STAGES = new Set([
   "intake",
   "customer-onboarding",
@@ -229,6 +263,8 @@ export function flowStateFromRequestRecord(raw: unknown): FlowStateLoad {
   state.evidence = evidence;
   state.reviews = reviewsOf(raw, evidence, headSha);
   state.checks = checksOf(raw);
+  state.finance = financeOf(raw);
+  state.release = releaseOf(raw);
   if (raw.customerActive === true) state.customerActive = true;
   if (merged) state.status = "merged";
   else if (blocked) state.status = "blocked";
