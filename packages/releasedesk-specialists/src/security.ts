@@ -4,7 +4,6 @@ import {
   SecurityAgentOutputSchema,
   type CreateEvidenceInput,
   type MockMeta,
-  type SecurityFinding,
 } from "@releasedesk/core";
 import type { AgentRunner, AgentRunInvocation, AgentRunResult } from "@releasedesk/lead";
 import { riskLevelFromFindings, type ComponentRef } from "./advisories.js";

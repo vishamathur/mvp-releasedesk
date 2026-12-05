@@ -1,4 +1,3 @@
-import path from "node:path";
 import {
   buildTrace,
   loadProcessDefinitionsSync,
@@ -8,16 +7,10 @@ import {
   type MalformedLogLine,
   type ProcessDefinition,
 } from "@releasedesk/core";
+import { workspaceRoot } from "./workspace-root";
 
 export const HANDOFF_COPY = "Bots run the process; Release Desk Log records it; Desk shows it.";
 export const LOG_DIR_ENV = "RELEASEDESK_LOG_DIR";
-
-function workspaceRoot(): string {
-  if (process.cwd().endsWith(`${path.sep}releasedesk`) || process.cwd().endsWith("/releasedesk")) {
-    return path.join(process.cwd(), "..", "..");
-  }
-  return process.cwd();
-}
 
 export type LogSource = "log" | "unset";
 

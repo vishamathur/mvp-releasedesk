@@ -16,7 +16,7 @@
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { isDirectRun } from "./lib/cli.ts";
 import {
   CustomerDocError,
   ingestCustomerRequirementsDoc,
@@ -108,6 +108,6 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isDirectRun(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => process.exit(code));
 }

@@ -19,7 +19,7 @@
  * Exit 1 on missing or invalid args, a bad PID, an unknown customer, or a
  * store error.
  */
-import { pathToFileURL } from "node:url";
+import { arg, isDirectRun } from "./lib/cli.ts";
 import {
   createFileCustomerStore,
   resolveCustomerDbPath,
@@ -37,13 +37,7 @@ export type CustomerRequestIo = {
   stderr?: { write(s: string): void };
 };
 
-export function arg(argv: string[], name: string): string | undefined {
-  const i = argv.indexOf(`--${name}`);
-  if (i < 0) return undefined;
-  const value = argv[i + 1];
-  if (value === undefined || value.startsWith("--")) return undefined;
-  return value;
-}
+export { arg };
 
 export function isPid(value: string): value is Pid {
   return (PIDS as readonly string[]).includes(value);
@@ -180,6 +174,6 @@ export async function main(argv: string[]): Promise<number> {
   return runCustomerRequest(argv);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isDirectRun(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => process.exit(code));
 }

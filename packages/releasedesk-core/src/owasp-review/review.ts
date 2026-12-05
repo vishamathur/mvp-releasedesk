@@ -230,10 +230,6 @@ function failureRound(prior: number, rerunSameHead: boolean): number {
   return prior + 1;
 }
 
-function emptyFix(): OwaspSuggestedFix {
-  return { what: "", where: "", why: "", owaspId: "" };
-}
-
 function shell(
   input: OwaspReviewInput,
   fields: Omit<

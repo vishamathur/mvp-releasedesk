@@ -25,7 +25,7 @@
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { arg, hasFlag, isDirectRun } from "./lib/cli.ts";
 
 export const CUSTOMER_ID_RE = /^cust_[a-z0-9][a-z0-9_-]*$/;
 export const APPROVED_BY = "Vishal Mathur";
@@ -61,17 +61,7 @@ export type ActivateIo = {
   stderr?: { write(s: string): void };
 };
 
-export function arg(argv: string[], name: string): string | undefined {
-  const i = argv.indexOf(`--${name}`);
-  if (i < 0) return undefined;
-  const value = argv[i + 1];
-  if (value === undefined || value.startsWith("--")) return undefined;
-  return value;
-}
-
-export function hasFlag(argv: string[], name: string): boolean {
-  return argv.includes(`--${name}`);
-}
+export { arg, hasFlag };
 
 export function isValidCustomerId(id: string): boolean {
   return id.length >= 6 && CUSTOMER_ID_RE.test(id);
@@ -291,6 +281,6 @@ export async function main(argv: string[]): Promise<number> {
   return runActivate(argv);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isDirectRun(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => process.exit(code));
 }

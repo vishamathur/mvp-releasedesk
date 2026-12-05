@@ -6,7 +6,8 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isDirectRun } from "./lib/cli.ts";
 import {
   nextActions,
   type FlowAction,
@@ -159,6 +160,6 @@ export function main(argv: string[]): number {
   return code;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isDirectRun(import.meta.url)) {
   process.exit(main(process.argv.slice(2)));
 }

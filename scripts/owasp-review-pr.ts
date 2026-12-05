@@ -6,18 +6,12 @@
  * without one, or was skipped.
  * Never prints a key value.
  */
-import { pathToFileURL } from "node:url";
+import { isDirectRun } from "./lib/cli.ts";
 import { renderOwaspReviewComment } from "../packages/releasedesk-core/src/owasp-review/comment.ts";
 import { owaspReviewForPullRequest } from "../packages/releasedesk-core/src/owasp-review/pr.ts";
 import { owaspCheckExitCode } from "../packages/releasedesk-core/src/owasp-review/mandatory-blockers.ts";
 import { failedOwaspReview, redactSensitive } from "../packages/releasedesk-core/src/owasp-review/review.ts";
 import type { OwaspReviewReport } from "../packages/releasedesk-core/src/owasp-review/types.ts";
-
-function isDirectRun(): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  return import.meta.url === pathToFileURL(entry).href;
-}
 
 function writeReport(report: OwaspReviewReport): void {
   const asComment = process.argv.includes("--comment");
@@ -25,7 +19,7 @@ function writeReport(report: OwaspReviewReport): void {
   process.stdout.write(`${text}\n`);
 }
 
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   owaspReviewForPullRequest()
     .then((report) => {
       writeReport(report);

@@ -10,6 +10,7 @@ import {
   type GrokBotProvisionView,
   type GrokBotRegistryEntry,
 } from "@releasedesk/core";
+import { workspaceRoot } from "./workspace-root";
 
 export type GrokBotPack = {
   id: string;
@@ -36,13 +37,6 @@ export type GrokBotPack = {
   channels: string[];
   memoryNotes: string[];
 };
-
-function workspaceRoot(): string {
-  if (process.cwd().endsWith(`${path.sep}releasedesk`) || process.cwd().endsWith("/releasedesk")) {
-    return path.join(process.cwd(), "..", "..");
-  }
-  return process.cwd();
-}
 
 function personaText(def: GrokBotDefinition): string {
   return [

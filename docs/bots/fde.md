@@ -1,6 +1,6 @@
 # FDE: the requirements baseline at intake
 
-FDE (forward-deployed engineer) is a Grok Bot app teammate. Lead consults it **once per request**, right after Intake's verification, and it returns one versioned, hashed requirements document (`fde-requirements.v1`). It owns no PID stage, no gate and no money decision, and it talks to Lead only.
+FDE (forward-deployed engineer) is a Grok Bot app teammate. Lead consults it **once per request**, right after the intake-stage verification, and it returns one versioned, hashed requirements document (`fde-requirements.v1`). It owns no PID stage, no gate and no money decision, and it talks to Lead only.
 
 | | |
 | --- | --- |
@@ -61,7 +61,7 @@ Then:
 
 ## Code reading (PID-ER)
 
-Only after Intake's repo check (`verified`, or `unverified-host` plus Lead's confirmation). GitHub read at one pinned commit, starting from what the request names. Cap: 40 files and 4,000 lines (enforced). Every range goes in `pathsRead`; citations outside it are refused, so the FDE cannot describe an API it did not read. It never runs the repo and never asks for a password, token or key; access is the customer granting GitHub user `vishamathur` Read.
+Only after FDE's own repo check (`verify-repo`: `verified`, or `unverified-host` plus Lead's confirmation). GitHub read at one pinned commit, starting from what the request names. Cap: 40 files and 4,000 lines (enforced). Every range goes in `pathsRead`; citations outside it are refused, so the FDE cannot describe an API it did not read. It never runs the repo and never asks for a password, token or key; access is the customer granting GitHub user `vishamathur` Read.
 
 ## The customer requirements `.md` (security model)
 
