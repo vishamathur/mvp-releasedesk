@@ -1,8 +1,57 @@
-# Ownership for routing and notification only. Code-owner approval is NOT required:
-# review is the Grok release-intel and OWASP review checks plus the Release Desk gates.
-# Default owner.
-* @vishamathur
+# Code owners for auth, secret and deploy paths.
+#
+# main branch protection requires a code-owner review (and dismisses stale approvals) only
+# when a pull request changes a path below. There is deliberately NO catch-all "*" line:
+# a catch-all would make every pull request require a review.
+# Every line must have the same owner list. Keep these globs aligned with the
+# auth-secrets-webhooks, ci-branch-protection and deploy-configs rules in governance/merge-risk.json.
 
-# Process and CI files: owner is notified.
-/.github/ @vishamathur
+# Ownership rules and CI: this file, workflows, dependabot, the risk map, security policy.
+/.github/CODEOWNERS @vishamathur
+/.github/workflows/ @vishamathur
+/.github/dependabot.yml @vishamathur
 /SECURITY.md @vishamathur
+/.cursor/hooks/ @vishamathur
+
+# Lead / desk HMAC: where the signing secret is read, derived, signed with or verified
+# (LEAD_HMAC_SECRET, RELEASEDESK_INTAKE_HMAC_SECRET, lead-update, desk-update, desk-summary).
+/apps/intake-cloudflare/src/worker.mjs @vishamathur
+/apps/intake-cloudflare/scripts/desk-summary-publish.mjs @vishamathur
+/apps/intake-cloudflare/scripts/verify_intake_ref.py @vishamathur
+/apps/intake-cloudflare/scripts/*hmac* @vishamathur
+/apps/intake-cloudflare/scripts/lib/ @vishamathur
+/apps/intake-cloudflare/test/fixtures/signing-vector.json @vishamathur
+/grok-bots/tools/verify_intake.py @vishamathur
+/scripts/intake-inline-e2e.py @vishamathur
+/apps/intake/private/bootstrap.php @vishamathur
+/apps/intake/private/lib/delivery.php @vishamathur
+
+# Secret-file handling and secret/credential helpers: any hmac or secret named file under
+# scripts, apps or packages (includes a future lead-hmac bootstrap or intake-hmac-master helper).
+/scripts/**/*hmac* @vishamathur
+/scripts/**/*secret* @vishamathur
+/apps/**/*hmac* @vishamathur
+/apps/**/*secret* @vishamathur
+/packages/**/*hmac* @vishamathur
+/packages/**/*secret* @vishamathur
+/packages/releasedesk-core/src/agent-credentials.ts @vishamathur
+/packages/releasedesk-core/src/handoff/dispatch-key.ts @vishamathur
+/apps/releasedesk/scripts/setup-nhi-keys.sh @vishamathur
+/docs/ops/host-secrets-store.md @vishamathur
+/.env.example @vishamathur
+
+# Bearer / webhook-key auth on the hosted FDE relay and customer-repo token handling.
+/apps/fde-relay-hosted/worker.mjs @vishamathur
+/scripts/create-customer-repo.ts @vishamathur
+
+# Cloudflare deploy and secret configuration.
+wrangler.toml @vishamathur
+wrangler.json @vishamathur
+wrangler.jsonc @vishamathur
+/apps/intake-cloudflare/static/_headers @vishamathur
+/apps/intake-cloudflare/static/_routes.json @vishamathur
+/apps/intake-cloudflare/migrations/ @vishamathur
+/apps/intake-cloudflare/scripts/build.mjs @vishamathur
+/scripts/*cloudflare* @vishamathur
+/scripts/*deploy* @vishamathur
+/grok-bots/shared/skills/cloudflare-pages-deploy-via-connector.md @vishamathur
