@@ -2,7 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { nextActions, initialFlowState, type FlowState } from "./flow-engine.js";
-import { FLOW_PROCESS_VERSION, FLOW_RULES_VERSION, SCOPE_FREEZE_GATE } from "./flow-rules.js";
+import { FLOW_PROCESS_VERSION, FLOW_RULES_VERSION, SCOPE_FREEZE_GATE, matchesAuthDataPath } from "./flow-rules.js";
 import { HUMAN_GATE_IDS, SHARED_STAGE_IDS, loadProcessDefinitionsSync } from "./processes.js";
 import type { HandoffMessage } from "./schema.js";
 
@@ -66,7 +66,7 @@ function types(actions: { type: string }[]): string[] {
 
 describe("flow rules and process spine", () => {
   it("keeps PID-ER and PID-NC spines and human gates on process 1.1.0", () => {
-    expect(FLOW_RULES_VERSION).toBe("1.1.0");
+    expect(FLOW_RULES_VERSION).toBe("1.2.0");
     expect(FLOW_PROCESS_VERSION).toBe("1.1.0");
     const er = processes.find((p) => p.id === "PID-ER")!;
     const nc = processes.find((p) => p.id === "PID-NC")!;
@@ -233,28 +233,9 @@ describe("PID-ER happy path", () => {
       }),
     );
     current = result.state;
-    expect(current.stage).toBe("finance-approval");
-    expect(current.status).toBe("waiting-human");
+    // flow-rules 1.2.0: finance and security are one card (owner Security).
+    expect(current.combinedGates).toEqual(["finance-approval", "security-compliance-approval"]);
     expect(types(result.actions)).toContain("raise-human-gate");
-
-    result = step(
-      current,
-      msg({
-        kind: "stage-return",
-        from: "change-analyst",
-        to: "lead",
-        stage: "finance-approval",
-        action: "return",
-        summary: "finance approved",
-        humanGate: {
-          gate: "finance-approval",
-          status: "approved",
-          decidedBy: "Vishal Mathur (Finance partner)",
-          note: gateNote("APPROVE", "finance-approval"),
-        },
-      }),
-    );
-    current = result.state;
     expect(current.stage).toBe("security-compliance-approval");
     expect(current.status).toBe("waiting-human");
     expect(result.actions.some((a) => a.type === "handoff" && a.to === "security" && a.kind === "stage-handoff")).toBe(
@@ -285,6 +266,7 @@ describe("PID-ER happy path", () => {
       }),
     );
     current = result.state;
+    expect(result.actions.filter((a) => a.type === "record-gate-decision")).toHaveLength(2);
     expect(current.scopeFrozen).toBe(true);
     expect(current.stage).toBe("build");
     expect(current.status).toBe("waiting-build");
@@ -754,78 +736,51 @@ describe("PID-NC prefix and parallel estimation", () => {
   });
 });
 
-describe("flow-rules 1.1.0 parallel estimation wave", () => {
-  function atEstimation(): ReturnType<typeof step> {
-    let current = stateOf();
-    current = step(current, null).state;
-    return step(
-      current,
-      msg({ kind: "consult", from: "fde", to: "lead", stage: "intake", action: "return", summary: "baseline ready" }),
-    );
+function estimationReturned(pid: "PID-ER" | "PID-NC" = "PID-ER", extra?: Partial<FlowState>) {
+  let current: FlowState = { ...stateOf(pid), ...extra };
+  current = step(current, null).state;
+  const entered = step(
+    current,
+    msg({ kind: "consult", from: "fde", to: "lead", stage: "intake", action: "return", summary: "baseline ready" }),
+  );
+  current = entered.state;
+  for (const from of ["standards", "security"] as const) {
+    current = step(current, msg({ kind: "consult", from, to: "lead", stage: "estimation", action: "return", summary: "ok" })).state;
   }
+  return { entered, current };
+}
 
+const estimationDone = () =>
+  msg({ kind: "stage-return", from: "change-analyst", to: "lead", stage: "estimation", action: "return", summary: "estimate" });
+
+describe("flow-rules 1.1.0 parallel estimation wave", () => {
   it("PID-ER: dispatches Change Analyst, Security and Standards in the same turn", () => {
-    const result = atEstimation();
-    expect(result.state.stage).toBe("estimation");
-    const sends = result.actions.filter((a) => a.type === "handoff");
+    const { entered } = estimationReturned();
+    expect(entered.state.stage).toBe("estimation");
+    const sends = entered.actions.filter((a) => a.type === "handoff");
     expect(sends.some((a) => a.type === "handoff" && a.to === "change-analyst" && a.kind === "stage-handoff")).toBe(true);
     const consults = sends.filter((a) => a.type === "handoff" && a.kind === "consult");
     expect(consults.map((a) => (a.type === "handoff" ? a.to : "")).sort()).toEqual(["security", "standards"]);
     expect(consults.every((a) => a.type === "handoff" && a.sameTurnAsHandoff === true)).toBe(true);
-    expect([...result.state.waitingOn].sort()).toEqual(["change-analyst", "security", "standards"]);
   });
 
-  it("does not advance to the finance gate until every wave member has returned", () => {
-    let current = atEstimation().state;
+  it("does not advance until every wave member has returned", () => {
+    let current = step(stateOf(), null).state;
     current = step(
       current,
-      msg({ kind: "stage-return", from: "change-analyst", to: "lead", stage: "estimation", action: "return", summary: "estimate" }),
+      msg({ kind: "consult", from: "fde", to: "lead", stage: "intake", action: "return", summary: "b" }),
     ).state;
+    current = step(current, estimationDone()).state;
     expect(current.stage).toBe("estimation");
-    current = step(
-      current,
-      msg({ kind: "consult", from: "standards", to: "lead", stage: "estimation", action: "return", summary: "std" }),
-    ).state;
+    current = step(current, msg({ kind: "consult", from: "standards", to: "lead", stage: "estimation", action: "return", summary: "s" })).state;
     expect(current.stage).toBe("estimation");
-    const last = step(
-      current,
-      msg({ kind: "consult", from: "security", to: "lead", stage: "estimation", action: "return", summary: "sec" }),
-    );
-    expect(last.state.stage).toBe("finance-approval");
-    expect(last.state.status).toBe("waiting-human");
+    const last = step(current, msg({ kind: "consult", from: "security", to: "lead", stage: "estimation", action: "return", summary: "s" }));
+    expect(last.state.stage).toBe("security-compliance-approval");
   });
 
-  function financeApproved(requirementsSha256: string) {
-    let current = atEstimation().state;
-    for (const from of ["standards", "security"] as const) {
-      current = step(current, msg({ kind: "consult", from, to: "lead", stage: "estimation", action: "return", summary: "ok" })).state;
-    }
-    current = step(
-      current,
-      msg({ kind: "stage-return", from: "change-analyst", to: "lead", stage: "estimation", action: "return", summary: "estimate" }),
-    ).state;
-    return step(
-      current,
-      msg({
-        kind: "stage-return",
-        from: "change-analyst",
-        to: "lead",
-        stage: "finance-approval",
-        action: "return",
-        summary: "finance approved",
-        requirementsSha256,
-        humanGate: {
-          gate: "finance-approval",
-          status: "approved",
-          decidedBy: "Vishal Mathur (Finance partner)",
-          note: gateNote("APPROVE", "finance-approval"),
-        },
-      }),
-    );
-  }
-
-  it("security gate reuses estimation evidence on the same requirements hash, but still raises the human gate", () => {
-    const result = financeApproved(REQ_SHA);
+  it("security gate reuses estimation evidence on the same requirements hash and still raises the human card", () => {
+    const { current } = estimationReturned();
+    const result = step(current, estimationDone());
     expect(result.state.stage).toBe("security-compliance-approval");
     const reused = result.actions.filter((a) => a.type === "reuse-evidence").map((a) => (a.type === "reuse-evidence" ? a.actor : ""));
     expect(reused.sort()).toEqual(["change-analyst", "standards"]);
@@ -835,11 +790,180 @@ describe("flow-rules 1.1.0 parallel estimation wave", () => {
   });
 
   it("security gate re-consults when the requirements hash changed after estimation", () => {
-    const result = financeApproved("44".repeat(32));
-    const consults = result.actions
-      .filter((a) => a.type === "handoff" && a.kind === "consult")
-      .map((a) => (a.type === "handoff" ? a.to : ""));
-    expect(consults.sort()).toEqual(["change-analyst", "standards"]);
-    expect(result.actions.some((a) => a.type === "reuse-evidence")).toBe(false);
+    const { current } = estimationReturned();
+    const result = step(current, { ...estimationDone(), requirementsSha256: "44".repeat(32) });
+    const consults = result.actions.filter((a) => a.type === "handoff" && a.kind === "consult").map((a) => (a.type === "handoff" ? a.to : ""));
+    // Standards answered on the old hash and must re-consult; the Change Analyst's own return carries the new hash.
+    expect(consults.sort()).toEqual(["standards"]);
+    expect(result.actions.some((a) => a.type === "reuse-evidence" && a.actor === "standards")).toBe(false);
+  });
+});
+
+const finance = (extra: Partial<NonNullable<FlowState["finance"]>> = {}): NonNullable<FlowState["finance"]> => ({
+  askedInr: 105000,
+  approvedInr: [100000],
+  approvedScopeSha256: SCOPE_SHA,
+  autoReapprovals: 0,
+  ...extra,
+});
+
+function atEstimationWith(extra: Partial<FlowState>) {
+  const { current } = estimationReturned("PID-ER", { scopeSha256: SCOPE_SHA, ...extra });
+  return step(current, estimationDone());
+}
+
+describe("gate rule 1: finance-reask-10pct", () => {
+  it("auto-approves a re-ask within +10% of a typed approval, as rule:finance-reask-10pct, then raises security alone", () => {
+    const r = atEstimationWith({ finance: finance() });
+    const decision = r.actions.find((a) => a.type === "record-gate-decision");
+    expect(decision).toMatchObject({ gate: "finance-approval", decision: "approved", decidedBy: "rule:finance-reask-10pct", ruleId: "finance-reask-10pct" });
+    expect(decision && decision.type === "record-gate-decision" ? decision.evidence : {}).toMatchObject({
+      askedInr: 105000, matchedApprovedInr: 100000, ratio: 1.05, scopeSha256: SCOPE_SHA,
+    });
+    expect(r.state.finance?.autoReapprovals).toBe(1);
+    expect(r.state.combinedGates).toBeUndefined();
+    expect(r.state.pendingGate).toBe("security-compliance-approval");
+    expect(r.state.gateDecisions.every((d) => !d.decidedBy.includes("Vishal"))).toBe(true);
+  });
+
+  it.each([
+    ["over +10%", { askedInr: 111000 }, "over-10pct-of-approved"],
+    ["scope hash changed", { approvedScopeSha256: OTHER_SCOPE }, "scope-hash-changed"],
+    ["second automatic re-approval", { autoReapprovals: 1 }, "auto-reapproval-already-used"],
+    ["asked amount missing", { askedInr: undefined }, "asked-amount-missing"],
+  ])("falls back to the combined human card: %s", (_label, patch, reason) => {
+    const r = atEstimationWith({ finance: finance(patch) });
+    expect(r.actions.some((a) => a.type === "record-gate-decision")).toBe(false);
+    expect(r.actions).toContainEqual(expect.objectContaining({ type: "rule-evaluated", ruleId: "finance-reask-10pct", result: "human", failed: expect.arrayContaining([reason]) }));
+    expect(r.state.combinedGates).toHaveLength(2);
+  });
+
+  it("the first finance ask is always a human card (no approval on record)", () => {
+    const r = atEstimationWith({ finance: finance({ approvedInr: [] }) });
+    expect(r.actions.some((a) => a.type === "rule-evaluated")).toBe(false);
+    expect(r.actions.some((a) => a.type === "record-gate-decision")).toBe(false);
+    expect(r.state.combinedGates).toHaveLength(2);
+  });
+});
+
+describe("gate rule 2: one combined finance + security card", () => {
+  const sec = (status: "approved" | "rejected", verbatim: string) =>
+    msg({
+      kind: "stage-return", from: "security", to: "lead", stage: "security-compliance-approval", action: "return", summary: "card",
+      humanGate: { gate: "security-compliance-approval", status, decidedBy: "Vishal Mathur (Security officer)", note: `${NOW} | verbatim: ${verbatim}` },
+    });
+
+  it("raises ONE card owned by Security that combines both gates", () => {
+    const r = atEstimationWith({ finance: finance({ approvedInr: [], askedInr: 90000 }) });
+    const cards = r.actions.filter((a) => a.type === "raise-human-gate");
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ gate: "security-compliance-approval", owner: "security", combines: ["finance-approval", "security-compliance-approval"] });
+  });
+
+  it("one typed APPROVE records both gates with the same decision and evidence, and records the approved amount", () => {
+    const r = atEstimationWith({ finance: finance({ approvedInr: [], askedInr: 90000 }) });
+    const done = step(r.state, sec("approved", "APPROVE security-compliance-approval REQ-2026-0101"));
+    const rows = done.actions.filter((a) => a.type === "record-gate-decision");
+    expect(rows.map((a) => (a.type === "record-gate-decision" ? a.gate : ""))).toEqual(["finance-approval", "security-compliance-approval"]);
+    expect(new Set(rows.map((a) => JSON.stringify(a.type === "record-gate-decision" ? [a.decision, a.decidedBy, a.evidence] : null))).size).toBe(1);
+    expect(done.state.finance?.approvedInr).toEqual([90000]);
+    expect(done.state.scopeFrozen).toBe(true);
+    expect(done.state.stage).toBe("build");
+  });
+
+  it("REJECT must name finance, security or both", () => {
+    const r = atEstimationWith({ finance: finance({ approvedInr: [], askedInr: 90000 }) });
+    const bare = nextActions(r.state, sec("rejected", "REJECT"), { processes, now: NOW });
+    expect(bare.ok).toBe(false);
+    if (bare.ok) throw new Error("expected error");
+    expect(bare.code).toBe("reject_must_name_gate");
+    const fin = step(r.state, sec("rejected", "REJECT finance"));
+    expect(fin.state.stage).toBe("estimation");
+    const secOnly = step(r.state, sec("rejected", "REJECT security"));
+    expect(secOnly.state.stage).toBe("security-compliance-approval");
+    const both = step(r.state, sec("rejected", "REJECT both"));
+    expect(both.state.stage).toBe("estimation");
+    expect(both.actions.filter((a) => a.type === "record-gate-decision")).toHaveLength(2);
+  });
+
+  it("a separate finance decision is refused while the combined card is pending", () => {
+    const r = atEstimationWith({ finance: finance({ approvedInr: [], askedInr: 90000 }) });
+    const res = nextActions(
+      r.state,
+      msg({ kind: "stage-return", from: "change-analyst", to: "lead", stage: "finance-approval", action: "return", summary: "x",
+        humanGate: { gate: "finance-approval", status: "approved", decidedBy: "Vishal Mathur", note: gateNote("APPROVE", "finance-approval") } }),
+      { processes, now: NOW },
+    );
+    expect(res.ok).toBe(false);
+  });
+});
+
+describe("gate rule 3: er-release-auto", () => {
+  const release = (extra: Partial<NonNullable<FlowState["release"]>> = {}): NonNullable<FlowState["release"]> => ({
+    openMediums: 0, waiver: false, changedFiles: ["docs/README.md", "src/footer.ts"], priorDeploys: 2, ...extra,
+  });
+  function toReleaseGate(pid: "PID-ER" | "PID-NC", rel: FlowState["release"], checks = { ciGreen: true, qaGreen: true as boolean | null, blockers: 0 }) {
+    let current: FlowState = { ...stateOf(pid), stage: "build", status: "waiting-build", owner: "builder", release: rel, scopeSha256: SCOPE_SHA, requirementsSha256: REQ_SHA };
+    current = step(current, msg({
+      kind: "build-result", from: "builder", to: "lead", stage: "build", action: "return", summary: "pr", pid,
+      proposedBranch: "feat/x", prUrl: "https://github.com/example/repo/pull/1", testsPassed: true, testsSummary: "ok", commitSha: HEAD,
+    })).state;
+    current = step(current, msg({ kind: "consult", from: "security", to: "lead", stage: "build", action: "return", summary: "s", commitSha: HEAD, pid })).state;
+    current = { ...current, checks };
+    return step(current, msg({ kind: "consult", from: "standards", to: "lead", stage: "build", action: "return", summary: "s", commitSha: HEAD, pid }));
+  }
+
+  it("PID-ER with every condition met is decided by rule:er-release-auto and merges with a merge commit", () => {
+    const r = toReleaseGate("PID-ER", release());
+    expect(r.state.status).toBe("merged");
+    const d = r.actions.find((a) => a.type === "record-gate-decision");
+    expect(d).toMatchObject({ gate: "release-gate", decision: "approved", decidedBy: "rule:er-release-auto" });
+    expect(d && d.type === "record-gate-decision" ? d.evidence : {}).toMatchObject({ commitSha: HEAD, openMediums: 0, waiver: false, priorDeploys: 2, authDataPathHits: [] });
+    expect(r.actions).toContainEqual({ type: "merge", method: "merge-commit" });
+    expect(r.actions.some((a) => a.type === "raise-human-gate")).toBe(false);
+  });
+
+  it.each([
+    ["open medium", release({ openMediums: 1 }), "open-mediums"],
+    ["waiver", release({ waiver: true }), "waiver"],
+    ["auth path", release({ changedFiles: ["src/auth/login.ts"] }), "auth-or-data-model-path"],
+    ["data-model path", release({ changedFiles: ["db/migrations/001.sql"] }), "auth-or-data-model-path"],
+    ["first deploy", release({ priorDeploys: 0 }), "first-deploy"],
+    ["mediums unknown", release({ openMediums: undefined }), "open-mediums-unknown"],
+    ["changed files unknown", release({ changedFiles: undefined }), "changed-files-unknown"],
+    ["prior deploys unknown", release({ priorDeploys: undefined }), "prior-deploys-unknown"],
+    ["waiver unknown", release({ waiver: undefined }), "waiver-unknown"],
+  ])("falls back to a typed human GO: %s", (_l, rel, reason) => {
+    const r = toReleaseGate("PID-ER", rel);
+    expect(r.state.status).toBe("waiting-human");
+    expect(r.actions).toContainEqual(expect.objectContaining({ type: "rule-evaluated", result: "human", failed: expect.arrayContaining([reason]) }));
+    expect(r.actions.some((a) => a.type === "merge" || a.type === "record-gate-decision")).toBe(false);
+    expect(r.actions.some((a) => a.type === "raise-human-gate" && a.gate === "release-gate")).toBe(true);
+  });
+
+  it("missing release inputs entirely falls back to a human", () => {
+    expect(toReleaseGate("PID-ER", undefined).state.status).toBe("waiting-human");
+  });
+
+  it("security blockers or red CI never auto-release", () => {
+    const r = toReleaseGate("PID-ER", release(), { ciGreen: true, qaGreen: true, blockers: 1 });
+    expect(r.state.status).not.toBe("merged");
+  });
+
+  it("PID-NC always stays a human typed GO", () => {
+    const r = toReleaseGate("PID-NC", release());
+    expect(r.state.status).toBe("waiting-human");
+    expect(r.actions.some((a) => a.type === "rule-evaluated" || a.type === "merge")).toBe(false);
+  });
+});
+
+describe("matchesAuthDataPath", () => {
+  it("flags auth and data-model paths and passes docs and UI", () => {
+    for (const f of ["src/auth/index.ts", "lib/login.ts", "app/session-store.ts", "db/migrations/1.sql", "prisma/schema.prisma", "src/models/user.ts", ".env.secrets"]) {
+      expect(matchesAuthDataPath(f), f).toBe(true);
+    }
+    for (const f of ["README.md", "docs/guide.md", "src/footer.ts", "public/index.html", "config/site.json"]) {
+      expect(matchesAuthDataPath(f), f).toBe(false);
+    }
   });
 });

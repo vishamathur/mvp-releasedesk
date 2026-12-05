@@ -92,3 +92,23 @@ describe("flowStateFromRequestRecord", () => {
     expect(flowStateFromRequestRecord({ requestId: "REQ-1", threadId: "t" }).ok).toBe(false);
   });
 });
+
+describe("gate rule inputs from a request record", () => {
+  const base = { requestId: "REQ-2026-0200", pid: "PID-ER", threadId: "thr_2026-0200" };
+
+  it("reads numbers and booleans only; absent inputs stay undefined (human card)", () => {
+    const loaded = flowStateFromRequestRecord({
+      ...base,
+      finance: { totalInr: 90000, approvedInr: [80000, "x", -1], approvedScopeSha256: "ab".repeat(32) },
+      build: { openMediums: 0, waivers: [], changedFiles: ["README.md"] },
+      release: { priorDeploys: 1 },
+    });
+    if (!loaded.ok) throw new Error(loaded.errors.join(";"));
+    expect(loaded.state.finance).toEqual({ askedInr: 90000, approvedInr: [80000], approvedScopeSha256: "ab".repeat(32), autoReapprovals: 0 });
+    expect(loaded.state.release).toEqual({ openMediums: 0, waiver: false, changedFiles: ["README.md"], priorDeploys: 1 });
+    const bare = flowStateFromRequestRecord(base);
+    if (!bare.ok) throw new Error("bad");
+    expect(bare.state.release).toEqual({ openMediums: undefined, waiver: undefined, changedFiles: undefined, priorDeploys: undefined });
+    expect(bare.state.finance?.approvedInr).toEqual([]);
+  });
+});
