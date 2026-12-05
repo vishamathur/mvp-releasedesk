@@ -24,6 +24,8 @@ jobs:
       - run: npm ci
       - name: Customer activate tests
         run: npm run test:customers-activate
+      - name: Customer request CLI tests
+        run: npm run test:customer-request
       - name: Catalogue decide tests
         run: npm run test:catalogue-decide
       - name: FDE frozen-sync tests
