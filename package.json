@@ -51,7 +51,8 @@
     "test:flow-next": "node --import tsx --test scripts/flow-next.test.ts",
     "test:ensure-repo-root": "node --import tsx --test scripts/ensure-repo-root.test.ts",
     "test:fde-frozen-sync": "node --test scripts/fde-frozen-sync.test.mjs",
-    "desk:summary": "node apps/intake-cloudflare/scripts/desk-summary-publish.mjs"
+    "desk:summary": "node apps/intake-cloudflare/scripts/desk-summary-publish.mjs",
+    "lead-hmac:bootstrap": "node apps/intake-cloudflare/scripts/lead-hmac-bootstrap.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -26,3 +26,10 @@ apps/intake/private/data/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Intake master secret files (never commit; see docs/ops/intake-hmac-secret-file.md)
+lead-hmac
+lead-hmac.*
+.lead-hmac.*
+intake-hmac-master
+intake-hmac-master.*

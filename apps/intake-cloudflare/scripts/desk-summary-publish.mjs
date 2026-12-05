@@ -9,13 +9,15 @@
 // site uses, then signs with the "desk-summary" purpose key and POSTs to /api/desk-update.php.
 // --dry-run prints the exact payload and the public view; it reads no secret and makes no network call.
 //
-// Signing master key (only for --publish; never printed, never logged):
-//   DESK_HMAC_MASTER_FILE  path to a file holding the intake site master secret (same value as the LEAD_HMAC_SECRET Pages secret)
-//   or RELEASEDESK_INTAKE_HMAC_SECRET in the environment.
+// Signing master key (only for --publish; never printed, never logged). Resolved by ./lib/hmac-secret.mjs in this order:
+//   RELEASEDESK_INTAKE_HMAC_SECRET_FILE (or the legacy DESK_HMAC_MASTER_FILE), else the default file
+//   /home/box/.releasedesk/lead-hmac if it exists (must be mode 600, owner only), else RELEASEDESK_INTAKE_HMAC_SECRET.
+//   The value is the same as the LEAD_HMAC_SECRET Pages secret.
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import { pathToFileURL } from "node:url";
+import { resolveMasterSecret } from "./lib/hmac-secret.mjs";
 import { DESK_SCHEMA, DESK_STAGES, DESK_MAX_REQUESTS, DESK_MAX_DAYS, DESK_MAX_BLOCKERS, deskValidate, deskView } from "../src/worker.mjs";
 
 export const STATE_FILE_RE = /^REQ-(?:\d{4}-\d{4}|\d{8}-\d{6}|FDE-\d{8}-[0-9a-f]{12})\.json$/;
@@ -116,20 +118,16 @@ export function signDesk(master, ts, raw) {
   return createHmac("sha256", k).update(`desk-summary.v1.${ts}.${raw}`).digest("hex");
 }
 
-function loadMaster(env = process.env) {
-  let v = "";
-  if (env.DESK_HMAC_MASTER_FILE) v = readFileSync(env.DESK_HMAC_MASTER_FILE, "utf8").trim();
-  else if (env.RELEASEDESK_INTAKE_HMAC_SECRET) v = String(env.RELEASEDESK_INTAKE_HMAC_SECRET).trim();
-  if (Buffer.byteLength(v) < 32) throw new Error("signing key missing: set DESK_HMAC_MASTER_FILE or RELEASEDESK_INTAKE_HMAC_SECRET");
-  return v;
+function loadMaster(env = process.env, secretOpts = {}) {
+  return resolveMasterSecret(env, secretOpts).value;
 }
 
-export async function publish(payload, { url, env = process.env, fetchImpl = fetch } = {}) {
+export async function publish(payload, { url, env = process.env, fetchImpl = fetch, secretOpts = {} } = {}) {
   const base = new URL(url);
   if (base.protocol !== "https:" && base.hostname !== "localhost" && base.hostname !== "127.0.0.1") throw new Error("publish URL must be https");
   const raw = JSON.stringify(payload);
   const ts = String(Math.floor(Date.now() / 1000));
-  const sig = signDesk(loadMaster(env), ts, raw);
+  const sig = signDesk(loadMaster(env, secretOpts), ts, raw);
   const res = await fetchImpl(new URL("/api/desk-update.php", base).toString(), {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(20000),
     // Cloudflare answers 1010 to the default runtime user agent, so send a plain curl-style one.
