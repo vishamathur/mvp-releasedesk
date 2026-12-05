@@ -5,7 +5,7 @@ Use at the test gate and on any Security result that would send a request back t
 2. DECIDE, in this order (all reasons are recorded):
    a. security_regression: any reopened finding, or a regression at medium+ = STOP. Escalate to Vishal to reassess the design. No build.
    b. budget_exhausted: request tokens >= budget (default 1,000,000; an unreported baseline counts as 250,000, never 0) = STOP, escalate. tokens_unreported: a remediation round (1+) whose review tokens were not reported = STOP (the budget can't be checked). budget_reserve_insufficient: used + 250,000 reserved for the next round would pass the budget = STOP, no dispatch. build_tokens_unreported (Builder sent no buildTokensUsed) is disclosed, not a stop.
-   c. iteration_cap: 3 autonomous rounds used (hard ceiling 3) and a critical/high/must-fix finding still open = STOP, escalate. The cap is NEVER a pass.
+   c. iteration_cap: 2 autonomous rounds used (default 2; hard ceiling 3 if a trusted caller sets it) and a critical/high/must-fix finding still open = STOP, escalate. The cap is NEVER a pass.
    d. no_progress: weighted open critical/high score (critical 8, high 4) did not fall in the last round = STOP, escalate.
    e. out_of_scope_blocker: a critical/high outside the batch = STOP, escalate (new batch or accept risk is Vishal's call).
    f. reviewer_disagreement: on the same SHA one reviewer passes and another blocks (e.g. PR 69 @8e69e40: OWASP X01 pass vs release-intel high on finance-estimate.md:11) = ADJUDICATE. Gather both reports, the file and line, and Security's own count; send Security a consult to rule on evidence; then put the ruling to Vishal. Do NOT send Builder a remediate for it.

@@ -25,8 +25,8 @@ export const REMEDIATION_POLICY_SCHEMA = "remediation-policy.v1" as const;
 
 export const RemediationPolicyConfigSchema = z
   .object({
-    /** Autonomous build rounds per batch before mandatory escalation. Hard ceiling 3. */
-    maxAutonomousRounds: z.number().int().min(1).max(3).default(3),
+    /** Autonomous build rounds per batch before mandatory escalation. Default 2; hard ceiling 3. */
+    maxAutonomousRounds: z.number().int().min(1).max(3).default(2),
     /** Prompt + completion tokens for the whole request (reviews + build). */
     tokenBudget: z.number().int().positive().default(1_000_000),
     /** Rule ids that must be fixed even at low severity (e.g. hard-coded secrets). */

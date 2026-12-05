@@ -35,7 +35,7 @@ Checked in this order; every reason that applies is recorded.
 | Request tokens ≥ budget (default 1,000,000; an unreported baseline counts as `expectedRoundCost`, never 0) | **escalate** (`budget_exhausted`) |
 | A remediation round (1+) did not report its review tokens | **escalate** (`tokens_unreported`): the budget can't be checked |
 | Used + `expectedRoundCost` (default 250,000) would pass the budget while a blocker is open | **escalate** (`budget_reserve_insufficient`): reserve before dispatch |
-| 3 autonomous rounds used (hard ceiling 3) with a blocking finding open | **escalate** (`iteration_cap`). Never a pass |
+| 2 autonomous rounds used (default 2; hard ceiling 3 if a trusted caller sets it) with a blocking finding open | **escalate** (`iteration_cap`). Never a pass |
 | Weighted open critical/high score did not fall in the last round | **escalate** (`no_progress`) |
 | Critical/high finding outside the batch | **escalate** (`out_of_scope_blocker`): new batch or accepted risk is the human's call |
 | Reviewers pass and block on the same SHA | **adjudicate** (`reviewer_disagreement`): Lead gathers evidence, Security rules, the human decides. No Builder dispatch |

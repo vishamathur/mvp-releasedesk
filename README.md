@@ -44,6 +44,30 @@ npm run build:core && npm run build:lead && npm run desk   # Desk on :3002 (/han
 | `apps/releasedesk` | Desk UI (read-only Log trace) and Grok release-intel |
 | `apps/kyc` | Northwind Bank KYC demo app (moving to its customer repo) |
 
+
+## Merge risk
+
+Harness PRs are rated **low**, **medium**, or **high** from [`governance/merge-risk.json`](./governance/merge-risk.json), following OpenAI's public *Practical guide to building agents*: rate an action by reversibility, permissions, and financial impact; high-risk work, and a repeated failure, go to a human. A PR takes the highest tier of any changed file. Unknown paths default to medium. Tests stay low even when they sit next to gate code.
+
+| Tier | What | Merge |
+| --- | --- | --- |
+| Low | Docs, dashboards and status pages, tests | Auto-merge on green checks |
+| Medium | Flow and skill wording, build/scripts, other core code | Auto-merge on green checks plus Security review |
+| High | Gate logic, finance, auth, secrets, webhook keys, CI (`.github/`), deploy configs (wrangler, Pages), spend | Waits for Vishal |
+| Failure | Two failed remediation rounds | Stop and ask a human |
+
+```bash
+npm run merge:risk -- --pr 132
+npm run merge:risk -- --files packages/releasedesk-core/src/handoff/flow-rules.ts
+```
+
+`--pr` also applies two diff-content checks, which `--files` (path-only) does not:
+
+- A change to `.github/workflows/ci.yml` that only adds a test step or script to the existing `test` job is medium. Any other workflow change stays high.
+- Edits to `apps/intake-cloudflare/src/worker.mjs` and `apps/fde-relay-hosted/worker.mjs` stay medium unless the diff touches webhook-key, auth, Bearer, or secret handling lines (patterns and limits are in `scripts/merge-risk.ts`). A missing worker patch is treated as high.
+
+The checker is advisory. It is not a required CI check and is not wired into branch protection.
+
 ## Demo labels
 
 - **KYC (`apps/kyc`)** labels these integrations **MOCK** in the UI and API: document storage and OCR (metadata and a fabricated summary), identity and liveness (placeholder), and sanctions/PEP screening (local rules, `MOCK:` notes).

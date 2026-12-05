@@ -5,7 +5,6 @@ import { applyRemediationRound, buildSecurityObservation } from "./remediation-c
 const SHA0 = "1".repeat(40);
 const SHA1 = "2".repeat(40);
 const SHA2 = "3".repeat(40);
-const SHA3 = "4".repeat(40);
 
 const high = {
   id: "SEC-A01",
@@ -64,14 +63,14 @@ describe("Lead Remediation Controller", () => {
     expect(result.decision.autoPass).toBe(false);
   });
 
-  it("escalates to the human after three rounds with the blocker still open, never passing", async () => {
+  it("escalates to the human after two rounds with the blocker still open, never passing", async () => {
     const { store, runId } = await newRun(SHA0);
     await addCompleted(store, runId, "security", 0, { findings: [high] });
     let ledger: unknown = undefined;
     let r = applyRemediationRound({ run: (await store.get(runId))!, round: 0 });
     if (r.status === "decided") ledger = r.ledger;
-    const shas = [SHA1, SHA2, SHA3];
-    for (let round = 1; round <= 3; round += 1) {
+    const shas = [SHA1, SHA2];
+    for (let round = 1; round <= 2; round += 1) {
       await addCompleted(store, runId, "builder", round, { headSha: shas[round - 1], changedPaths: ["apps/intake/other.mjs"] });
       await addCompleted(store, runId, "security", round, { findings: [high] });
       r = applyRemediationRound({ run: (await store.get(runId))!, round, ledger });
@@ -79,7 +78,7 @@ describe("Lead Remediation Controller", () => {
     }
     expect(r.status).toBe("decided");
     if (r.status !== "decided") return;
-    expect(r.decision.roundsCompleted).toBe(3);
+    expect(r.decision.roundsCompleted).toBe(2);
     expect(r.decision.action).toBe("escalate");
     expect(r.decision.reasons.map((x) => x.code)).toEqual(expect.arrayContaining(["iteration_cap", "no_progress"]));
     expect(r.decision.builderDispatchAllowed).toBe(false);

@@ -179,7 +179,7 @@ export class LeadOrchestrator {
   constructor(options: LeadOrchestratorOptions) {
     this.store = options.store;
     this.runners = { ...(options.runners ?? {}) } as Record<SpecialistRole, AgentRunner>;
-    const policyCap = Math.min(3, options.remediationPolicy?.maxAutonomousRounds ?? 3);
+    const policyCap = Math.min(3, options.remediationPolicy?.maxAutonomousRounds ?? 2);
     this.maxRemediationCycles = Math.max(0, Math.min(options.maxRemediationCycles ?? 2, policyCap));
     this.remediationPolicy = { ...(options.remediationPolicy ?? {}), maxAutonomousRounds: Math.max(1, policyCap) };
     this.defaultMaxAttempts = options.defaultMaxAttempts ?? 2;

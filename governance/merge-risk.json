@@ -1,0 +1,163 @@
+{
+  "schema": "merge-risk.v1",
+  "source": "OpenAI's public Practical guide to building agents: rate each action low, medium, or high by reversibility, permissions, and financial impact. High-risk actions, and any agent that keeps failing past a set limit, go to a human.",
+  "defaultTier": "medium",
+  "failureRemediationRounds": 2,
+  "matching": "Test-path rules always win, so tests stay low even when they sit next to gate code. Otherwise a file takes the highest tier of any matching rule. Unmatched paths default to medium. A PR's tier is the highest tier of any changed file. When --pr is given, two diff-content checks also run: (1) .github/workflows/ci.yml is medium if the diff only adds a test step or script to the existing test job; any other workflow change stays high; (2) intake and FDE worker.mjs stay medium unless the diff's added or removed lines match webhook-key / auth / Bearer / secret handling patterns (see scripts/merge-risk.ts). Path-only --files does not run those checks. A missing worker patch is treated as high.",
+  "actions": {
+    "low": "auto-merge on green checks",
+    "medium": "auto-merge on green checks plus Security review",
+    "high": "wait for Vishal review"
+  },
+  "rules": [
+    {
+      "id": "tests",
+      "tier": "low",
+      "kind": "tests",
+      "reason": "Tests only",
+      "patterns": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.test.mts",
+        "**/*.test.js",
+        "**/*.test.mjs",
+        "**/*.test.cjs",
+        "**/*.spec.ts",
+        "**/*.spec.tsx",
+        "**/*.spec.js",
+        "**/*.spec.mjs",
+        "**/tests/**",
+        "**/test/**",
+        "evals/**",
+        "**/fixtures/**"
+      ]
+    },
+    {
+      "id": "docs",
+      "tier": "low",
+      "reason": "Docs",
+      "patterns": [
+        "docs/**",
+        "*.md",
+        "LICENSE",
+        "**/README.md",
+        "**/CHANGELOG.md",
+        "**/CUTOVER.md",
+        ".github/ISSUE_TEMPLATE/**",
+        ".github/pull_request_template.md",
+        ".github/labels.yml"
+      ]
+    },
+    {
+      "id": "dashboards-status-pages",
+      "tier": "low",
+      "reason": "Dashboards and status pages",
+      "patterns": [
+        "apps/releasedesk/src/app/desk/**",
+        "apps/releasedesk/src/app/delivery/**",
+        "apps/releasedesk/src/app/handoff/**",
+        "apps/releasedesk/src/app/agents/**",
+        "apps/releasedesk/src/app/page.tsx",
+        "apps/releasedesk/src/app/layout.tsx",
+        "apps/releasedesk/src/app/globals.css",
+        "apps/releasedesk/src/components/**",
+        "apps/intake/public/**",
+        "apps/intake/private/lib/status.php",
+        "apps/intake-cloudflare/static/**"
+      ]
+    },
+    {
+      "id": "gate-logic",
+      "tier": "high",
+      "reason": "Approval-gate and flow-rules gate logic",
+      "patterns": [
+        "governance/**",
+        "scripts/merge-risk.ts",
+        "packages/releasedesk-core/src/gates.ts",
+        "packages/releasedesk-core/src/handoff/flow-rules.ts",
+        "packages/releasedesk-core/src/handoff/flow-engine.ts",
+        "packages/releasedesk-core/src/handoff/flow-state.ts",
+        "packages/releasedesk-core/src/handoff/process-defs.ts",
+        "packages/releasedesk-core/src/handoff/processes.ts",
+        "packages/releasedesk-core/src/ai-red-teaming/checkpoint-gate.ts",
+        "packages/releasedesk-core/src/remediation/policy.ts",
+        "packages/releasedesk-lead/src/approval.ts",
+        "grok-bots/processes/**"
+      ]
+    },
+    {
+      "id": "finance-spend",
+      "tier": "high",
+      "reason": "Finance, estimates, pricing, and spend",
+      "patterns": [
+        "apps/releasedesk/src/lib/function-calling/finance-engine.ts",
+        "apps/releasedesk/src/lib/function-calling/change-analyst-estimate.ts",
+        "apps/intake/private/lib/finance.php",
+        "apps/intake/public/api/finance-estimate.php",
+        "packages/releasedesk-core/src/quote-cost.ts",
+        "packages/releasedesk-core/src/token-budget.ts",
+        "packages/releasedesk-core/src/usage/**",
+        "packages/releasedesk-core/src/delivery/usage.ts",
+        "packages/releasedesk-core/src/delivery/management-usage.ts",
+        "scripts/usage-report.ts"
+      ]
+    },
+    {
+      "id": "auth-secrets-webhooks",
+      "tier": "high",
+      "reason": "Auth, secrets, and webhook keys",
+      "patterns": [
+        ".env.example",
+        "packages/releasedesk-core/src/agent-credentials.ts",
+        "packages/releasedesk-core/src/handoff/dispatch-key.ts",
+        "packages/releasedesk-core/src/requirements/secrets.ts",
+        "apps/releasedesk/scripts/setup-nhi-keys.sh"
+      ]
+    },
+    {
+      "id": "ci-branch-protection",
+      "tier": "high",
+      "reason": "CI workflows and branch protection",
+      "patterns": [
+        ".github/workflows/**",
+        ".github/CODEOWNERS",
+        ".github/dependabot.yml"
+      ]
+    },
+    {
+      "id": "deploy-configs",
+      "tier": "high",
+      "reason": "Deploy configs (wrangler, Pages)",
+      "patterns": [
+        "**/wrangler.toml",
+        "**/wrangler.json",
+        "**/wrangler.jsonc",
+        "apps/intake-cloudflare/static/_headers",
+        "apps/intake-cloudflare/static/_routes.json"
+      ]
+    },
+    {
+      "id": "skills-and-flow-wording",
+      "tier": "medium",
+      "reason": "Flow and skill wording",
+      "patterns": [
+        "grok-bots/**",
+        ".cursor/skills/**",
+        ".cursor/rules/**"
+      ]
+    },
+    {
+      "id": "scripts-and-build",
+      "tier": "medium",
+      "reason": "Build and scripts",
+      "patterns": [
+        "scripts/**",
+        "package.json",
+        "package-lock.json",
+        "**/package.json",
+        "**/tsconfig.json",
+        "**/vitest.config.ts"
+      ]
+    }
+  ]
+}
