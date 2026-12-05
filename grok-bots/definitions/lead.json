@@ -107,5 +107,9 @@
     "security",
     "builder"
   ],
-  "markdownPackDir": "grok-bots/bots/lead"
+  "markdownPackDir": "grok-bots/bots/lead",
+  "skillManifest": "grok-bots/bots/lead/skills.manifest.json",
+  "contextBlock": "grok-bots/shared/context-block.md",
+  "contextSections": ["handoff-check"],
+  "inlineSkills": []
 }

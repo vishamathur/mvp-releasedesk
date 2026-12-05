@@ -17,3 +17,6 @@ Chat only. The request thread is Lead's chat (`lead-chat`). Gate cards are asked
 
 ## Routines
 - none
+
+## Skill loading
+Hybrid: shared block `grok-bots/shared/context-block.md`, manifest `grok-bots/bots/standards/skills.manifest.md`. Bodies in `skills/` are hash-pinned; regenerate with `npm run skills:manifest`.

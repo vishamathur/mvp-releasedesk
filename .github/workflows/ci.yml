@@ -30,6 +30,8 @@ jobs:
         run: npm run test:catalogue-decide
       - name: FDE frozen-sync tests
         run: npm run test:fde-frozen-sync
+      - name: Skill manifests match the stored skill bodies
+        run: npm run skills:manifest -- --check
       - run: npm test
       - run: npm run lint
       - run: npm run typecheck -w @releasedesk/core

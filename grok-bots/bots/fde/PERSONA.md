@@ -20,3 +20,6 @@ Chat only. Teammate messages from and to Lead (`lead-chat` thread). Never the pu
 
 ## Routines
 None. The FDE only answers Lead's consults.
+
+## Skill loading
+Hybrid: shared block `grok-bots/shared/context-block.md`, manifest `grok-bots/bots/fde/skills.manifest.md`, inline `customer-conversation, customer-signup, customer-onboarding, verify-repo`. Bodies in `skills/` are hash-pinned; regenerate with `npm run skills:manifest`.

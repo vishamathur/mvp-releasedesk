@@ -90,5 +90,9 @@
     "lead"
   ],
   "mandatoryOnEveryChange": true,
-  "markdownPackDir": "grok-bots/bots/security"
+  "markdownPackDir": "grok-bots/bots/security",
+  "skillManifest": "grok-bots/bots/security/skills.manifest.json",
+  "contextBlock": "grok-bots/shared/context-block.md",
+  "contextSections": ["handoff-check", "gate-core"],
+  "inlineSkills": []
 }

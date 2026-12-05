@@ -147,3 +147,4 @@ export {
   isBotAuthoredVerbatim,
   automaticDecisionBy,
 } from "./gate-record.js";
+export { skillForStage, skillShaMismatch, type SkillManifest, type SkillManifestEntry } from "./skill-sha.js";

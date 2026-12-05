@@ -67,6 +67,17 @@ Names and empty values are listed in `.env.example`.
 
 Local JSON definitions in `grok-bots/definitions/` and markdown packs in `grok-bots/bots/` describe how Desk opens each bot. The Grok Bot app ids above are the live teammates; the JSON files are not a second set of API agents.
 
+## Hybrid skill loading
+
+Every bot keeps a small manifest in context and loads full skill bodies only when a trigger matches.
+
+- `grok-bots/bots/<bot>/skills.manifest.{json,md}`: per skill, a one-line purpose, generous WHEN triggers, `tier` (`inline` or `on-demand`), `sha256` and `path` of the stored body. `grok-bots/shared/skills.manifest.*` covers the shared skills.
+- Bodies stay in `grok-bots/bots/<bot>/skills/*.md` and `grok-bots/shared/skills/*.md`; they are the hash-pinned stored definitions.
+- `grok-bots/shared/context-block.md`: one block (handoff check, and the gate core for the gate-owning bots) loaded once per conversation. Definitions reference it with `contextBlock` and `contextSections`; it is never copied. Its pins record the body hashes it was condensed from.
+- Authored fields (purpose, triggers, tier, stage mapping) live in `grok-bots/skills.authoring.json`. `npm run skills:manifest` regenerates hashes, paths and the rendered files; `npm run skills:manifest -- --check` is the CI check (stale manifest, hash mismatch, a skill without a manifest line, a stale context-block pin). After re-reading the block against a changed body, run `npm run skills:manifest -- --repin`.
+- A handoff may carry optional `skillSha` (sha256 of the stage skill the sender expects). The receiver compares it with its manifest (`skillShaMismatch`); a mismatch is `skill_sha_mismatch`. Absent means accepted.
+- Inline tier: FDE keeps customer-conversation, customer-signup, customer-onboarding and verify-repo inline; the shared handoff check (and gate core for Change Analyst, Security and Builder) is inline through the context block. `cloudflare-pages-deploy-via-connector` is an operator skill: no Release Desk bot owns deploy, so it is inline only on the operator bot.
+
 ## Desk
 
 `npm run desk` → Grok Bots panel opens persona / skills / routines / connectors from these definitions and shows each bot as created in the Grok Bot app. Iteration gate (`red_team` \| `security`) from PR #14 is preserved.

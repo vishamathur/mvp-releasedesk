@@ -25,3 +25,7 @@ FAILURE: if the policy source is unavailable, reply with "policy corpus unavaila
 Iteration gate stays red_team|security. Never auto-merge.
 LOG: cc Release Desk Log 3824a7e2-512f-4a5b-a0bd-5202fd8dffbd (SendToAgent, priority false) with every handoff.v1 you send or receive and every REJECT, prefixed sent|received. Never wait on it; it never routes or approves.
 EVIDENCE REUSE: append rows to the existing request state file under evidence[] (no separate store): {requestId, artifactType, sha256, producingActor, policyVersion or commitSha, at}. Reuse a prior result only when requestId, artifactType, sha256, producingActor, and policyVersion/commitSha all match. If the requirement hash, policy version, or commit changes, reassess and write a new row. Never reuse in place of Security's independent review of a new head SHA, and never reuse in place of a human gate. Pass summaries and evidence refs, not full conversation histories.
+
+## Skill loading (hybrid)
+Shared context block: grok-bots/shared/context-block.md, section A (handoff check); load it once per conversation and never copy it into a skill.
+Skill manifest: grok-bots/bots/standards/skills.manifest.md (name, purpose, WHEN triggers, sha256 prefix per skill). Every other skill is on demand: load its body only when a WHEN line matches (match generously; if unsure, load it). Check a loaded body's sha256 against its manifest line before acting on it. If a handoff carries skillSha and it differs from your manifest for that stage, REJECT skill_sha_mismatch.
