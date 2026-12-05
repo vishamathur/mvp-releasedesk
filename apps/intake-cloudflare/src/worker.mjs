@@ -231,8 +231,124 @@ export async function appRateLimit(c, bucket, max, windowSec, who = c.ipKey ?? c
   return [ok, ok ? 0 : Math.max(1, oldest + windowSec - c.now)];
 }
 
-/** HMAC for Lead -> site calls. Purpose key "lead-to-site", string "lead-to-site.v1." + ts + "." + rawBody. 5-minute window, 10-digit ts. */
+// ---------------------------------------------------------------- GitHub OIDC for inbound publishers (desk-update, lead-update, finance-estimate)
+// The publisher is a GitHub Actions job. It presents its GitHub-issued OIDC token as `Authorization: Bearer <jwt>`. The worker checks the
+// RS256 signature against GitHub's published keys and pins issuer, audience, repository, ref, workflow and runner type. Nothing here is a
+// secret: the settings are plain [vars] and the keys are GitHub's public JWKS. WebCrypto only.
+export const OIDC_ISSUER = "https://token.actions.githubusercontent.com";
+export const OIDC_JWKS_URL = `${OIDC_ISSUER}/.well-known/jwks`;
+export const OIDC_DEFAULTS = Object.freeze({
+  OIDC_AUDIENCE: "https://intake.vishalmathur.org",
+  OIDC_ALLOWED_REPO: "vishamathur/mvp-releasedesk",
+  OIDC_ALLOWED_REF: "refs/heads/main",
+  // The publish workflow is started by workflow_run, which always runs the DEFAULT branch's definition, so the pinned ref is main.
+  OIDC_ALLOWED_WORKFLOW_REF: "vishamathur/mvp-releasedesk/.github/workflows/desk-sign-publish.yml@refs/heads/main",
+  OIDC_ALLOWED_EVENTS: "workflow_run",
+  HMAC_FALLBACK: "on",
+});
+const OIDC_SKEW_SEC = 60;
+const OIDC_MAX_AGE_SEC = 3600;
+const OIDC_JWKS_TTL_SEC = 600;
+const OIDC_JWKS_STALE_SEC = 86400;
+const OIDC_JWKS_REFETCH_MIN_SEC = 60;
+let oidcJwks = { keys: null, at: 0, tried: 0 };
+export function oidcResetCache() { oidcJwks = { keys: null, at: 0, tried: 0 }; }
+
+/** HMAC stays accepted unless HMAC_FALLBACK is exactly off/0/false/no. Default on, so nothing breaks before OIDC is verified live. */
+export function hmacFallbackOn(cfg) {
+  const v = String(cfg.HMAC_FALLBACK ?? OIDC_DEFAULTS.HMAC_FALLBACK).trim().toLowerCase();
+  return !["off", "0", "false", "no"].includes(v);
+}
+
+function b64urlBytes(s) {
+  if (typeof s !== "string" || !/^[A-Za-z0-9_-]*$/.test(s)) throw new Error("b64");
+  const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4));
+  return Uint8Array.from(b, (ch) => ch.charCodeAt(0));
+}
+function b64urlJson(s) {
+  const v = JSON.parse(new TextDecoder().decode(b64urlBytes(s)));
+  if (v === null || typeof v !== "object" || Array.isArray(v)) throw new Error("json");
+  return v;
+}
+
+async function oidcKeys(now, force) {
+  const fresh = oidcJwks.keys && now - oidcJwks.at < OIDC_JWKS_TTL_SEC;
+  if (fresh && !force) return oidcJwks.keys;
+  if (oidcJwks.keys && now - oidcJwks.tried < OIDC_JWKS_REFETCH_MIN_SEC) return oidcJwks.keys;
+  oidcJwks.tried = now;
+  try {
+    const res = await fetch(OIDC_JWKS_URL, { headers: { Accept: "application/json", "User-Agent": "releasedesk-intake" }, signal: AbortSignal.timeout(5000), redirect: "error" });
+    if (!res.ok) throw new Error("jwks_http");
+    const j = await res.json();
+    const keys = Array.isArray(j?.keys) ? j.keys.filter((k) => k && k.kty === "RSA" && typeof k.kid === "string" && typeof k.n === "string" && typeof k.e === "string" && (k.use === undefined || k.use === "sig")) : [];
+    if (!keys.length) throw new Error("jwks_empty");
+    oidcJwks = { keys, at: now, tried: now };
+    return keys;
+  } catch {
+    // Keys are public. Keep serving the last good set for up to a day when GitHub is unreachable.
+    if (oidcJwks.keys && now - oidcJwks.at < OIDC_JWKS_STALE_SEC) return oidcJwks.keys;
+    return null;
+  }
+}
+
+/** Returns the raw bearer token when the request carries `Authorization: Bearer ...`, else null. */
+export function oidcBearer(request) {
+  const h = request.headers.get("Authorization");
+  if (h === null) return null;
+  const m = /^Bearer\s+(\S+)$/i.exec(h.trim());
+  return m ? m[1] : "";
+}
+
+/** Verifies a GitHub Actions OIDC token. Returns null when accepted, else a short reason code (logged, never returned to the caller). */
+export async function oidcVerify(c, token) {
+  const cfg = c.cfg;
+  const want = (k) => String(cfg[k] ?? OIDC_DEFAULTS[k]);
+  const now = c.now;
+  try {
+    if (!token || token.length > 8192) return "oidc_token_shape";
+    const parts = token.split(".");
+    if (parts.length !== 3) return "oidc_token_shape";
+    const header = b64urlJson(parts[0]);
+    if (header.alg !== "RS256") return "oidc_alg";
+    if (typeof header.kid !== "string" || header.kid.length > 200) return "oidc_kid";
+    const find = (keys) => keys?.find((k) => k.kid === header.kid);
+    let jwk = find(await oidcKeys(now, false));
+    if (!jwk) jwk = find(await oidcKeys(now, true));
+    if (!jwk) return "oidc_unknown_key";
+    const key = await crypto.subtle.importKey("jwk", { kty: "RSA", n: jwk.n, e: jwk.e, alg: "RS256", ext: true }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    const okSig = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64urlBytes(parts[2]), ENC.encode(`${parts[0]}.${parts[1]}`));
+    if (!okSig) return "oidc_bad_signature";
+    const p = b64urlJson(parts[1]);
+    if (p.iss !== OIDC_ISSUER) return "oidc_iss";
+    if (p.aud !== want("OIDC_AUDIENCE")) return "oidc_aud";
+    const num = (v) => typeof v === "number" && Number.isFinite(v);
+    if (!num(p.exp) || !num(p.iat)) return "oidc_time";
+    if (p.exp <= now - OIDC_SKEW_SEC) return "oidc_expired";
+    if (p.iat > now + OIDC_SKEW_SEC || now - p.iat > OIDC_MAX_AGE_SEC) return "oidc_iat";
+    if (p.nbf !== undefined && (!num(p.nbf) || p.nbf > now + OIDC_SKEW_SEC)) return "oidc_nbf";
+    if (p.repository !== want("OIDC_ALLOWED_REPO")) return "oidc_repo";
+    if (p.ref !== want("OIDC_ALLOWED_REF")) return "oidc_ref";
+    if (p.job_workflow_ref !== want("OIDC_ALLOWED_WORKFLOW_REF") || p.workflow_ref !== want("OIDC_ALLOWED_WORKFLOW_REF")) return "oidc_workflow";
+    if (!want("OIDC_ALLOWED_EVENTS").split(",").map((s) => s.trim()).includes(p.event_name)) return "oidc_event";
+    if (p.runner_environment !== "github-hosted") return "oidc_runner";
+    return null;
+  } catch {
+    return "oidc_invalid";
+  }
+}
+
+/** Shared gate for the three inbound publisher endpoints. Bearer present => OIDC only (no silent fall-through to HMAC). */
+async function inboundAuth(c) {
+  const bearer = oidcBearer(c.request);
+  if (bearer !== null) return [true, await oidcVerify(c, bearer)];
+  if (!hmacFallbackOn(c.cfg)) return [true, "hmac_fallback_off"];
+  return [false, null];
+}
+
+/** Lead -> site auth: GitHub OIDC bearer, or (while HMAC_FALLBACK is on) HMAC. HMAC: purpose key "lead-to-site", string "lead-to-site.v1." + ts + "." + rawBody. 5-minute window, 10-digit ts. */
 export async function appVerifyLeadSignature(c, raw) {
+  const [decided, result] = await inboundAuth(c);
+  if (decided) return result;
   const secret = String(c.cfg.LEAD_HMAC_SECRET ?? "");
   if (ENC.encode(secret).length < 32) return "lead_secret_not_configured";
   const ts = c.request.headers.get("X-Intake-Timestamp") ?? "";
@@ -2599,8 +2715,10 @@ export function deskView(norm) {
       openBlockers: knownBlockers, blockersUnknown: unknownBlockers } };
 }
 
-/** Publisher HMAC: purpose key "desk-summary", string "desk-summary.v1." + ts + "." + rawBody. 5-minute window, 10-digit ts. */
+/** Publisher auth: GitHub OIDC bearer, or (while HMAC_FALLBACK is on) HMAC. HMAC: purpose key "desk-summary", string "desk-summary.v1." + ts + "." + rawBody. 5-minute window, 10-digit ts. */
 export async function deskVerifySignature(c, raw) {
+  const [decided, result] = await inboundAuth(c);
+  if (decided) return result;
   const secret = String(c.cfg.LEAD_HMAC_SECRET ?? "");
   if (ENC.encode(secret).length < 32) return "lead_secret_not_configured";
   const ts = c.request.headers.get("X-Intake-Timestamp") ?? "";
@@ -2701,6 +2819,13 @@ export function appConfig(env) {
     LEAD_FETCH_KEY: v("LEAD_FETCH_KEY", ""),
     ENVELOPE_RATE_LIMIT_MAX: v("ENVELOPE_RATE_LIMIT_MAX", 120),
     LEAD_HMAC_SECRET: v("LEAD_HMAC_SECRET", ""),
+    // GitHub OIDC for inbound publishers. Not secrets. Defaults pin this repo's desk-sign-publish workflow on main.
+    OIDC_AUDIENCE: v("OIDC_AUDIENCE", OIDC_DEFAULTS.OIDC_AUDIENCE),
+    OIDC_ALLOWED_REPO: v("OIDC_ALLOWED_REPO", OIDC_DEFAULTS.OIDC_ALLOWED_REPO),
+    OIDC_ALLOWED_REF: v("OIDC_ALLOWED_REF", OIDC_DEFAULTS.OIDC_ALLOWED_REF),
+    OIDC_ALLOWED_WORKFLOW_REF: v("OIDC_ALLOWED_WORKFLOW_REF", OIDC_DEFAULTS.OIDC_ALLOWED_WORKFLOW_REF),
+    OIDC_ALLOWED_EVENTS: v("OIDC_ALLOWED_EVENTS", OIDC_DEFAULTS.OIDC_ALLOWED_EVENTS),
+    HMAC_FALLBACK: v("HMAC_FALLBACK", OIDC_DEFAULTS.HMAC_FALLBACK),
     CONTACT_REF_SALT: v("CONTACT_REF_SALT", ""),
     STYLE_SIG_SECRET: v("STYLE_SIG_SECRET", ""),
     GROK_CHAT_API_KEY: v("GROK_CHAT_API_KEY", ""),

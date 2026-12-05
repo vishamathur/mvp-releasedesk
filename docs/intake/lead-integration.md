@@ -58,7 +58,7 @@ Lead then fetches the full envelope:
 
 ## Purpose keys
 
-`k_p = HMAC(LEAD_HMAC_SECRET, "releasedesk-intake/<purpose>/v1")` for `notice`, `envelope`, `lead-to-site` and `style`. Every signed string starts with that purpose label: `notice.v1.`, `envelope.v1.`, `lead-to-site.v1.`, `style.v1.`. Lead-to-site calls (`finance-estimate.php`, `lead-update.php`) send `X-Intake-Signature = hex HMAC(k_lead-to-site, "lead-to-site.v1." + ts + "." + rawBody)` with a 10-digit `X-Intake-Timestamp` inside 300 seconds. Style text is `HMAC(k_style, "style.v1." + text)`, unless the optional Pages secret `STYLE_SIG_SECRET` (at least 32 bytes) is set, in which case that secret is the style key. This change does not set or rotate any live secret. Box-side signers resolve the master secret from a mode-600 file first and the environment second: `docs/ops/intake-hmac-secret-file.md`.
+`k_p = HMAC(LEAD_HMAC_SECRET, "releasedesk-intake/<purpose>/v1")` for `notice`, `envelope`, `lead-to-site` and `style`. Every signed string starts with that purpose label: `notice.v1.`, `envelope.v1.`, `lead-to-site.v1.`, `style.v1.`. Lead-to-site calls (`finance-estimate.php`, `lead-update.php`) send `X-Intake-Signature = hex HMAC(k_lead-to-site, "lead-to-site.v1." + ts + "." + rawBody)` with a 10-digit `X-Intake-Timestamp` inside 300 seconds. Style text is `HMAC(k_style, "style.v1." + text)`, unless the optional Pages secret `STYLE_SIG_SECRET` (at least 32 bytes) is set, in which case that secret is the style key. This change does not set or rotate any live secret.
 
 ## Typed extract
 
@@ -145,3 +145,7 @@ Lead: verify_intake.py --file <saved envelope> ──> pid.state ──> finance
 Rollback: set the two Pages secrets back to Lead's webhook and redeploy; Lead's transition mode still accepts it.
 
 A PROBE card is a card whose title starts `PROBE-E2E`. Anyone can type that title; the only effect is that Lead logs that visitor's own card instead of opening it.
+
+## Lead -> site publishing (GitHub OIDC)
+
+Inbound calls to `desk-update.php`, `lead-update.php` and `finance-estimate.php` are authenticated by a GitHub Actions OIDC token, not by Lead's HMAC signature, once the transition in `docs/ops/desk-signing.md` is complete. Lead's notice and envelope verification above is unchanged: the site still signs those with `LEAD_HMAC_SECRET`.

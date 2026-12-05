@@ -209,14 +209,13 @@ test("publisher: signs exactly as the site verifies, end to end, and a dry run b
   const states = [{ file: "REQ-FDE-20261205-b7919a634c7b.json", state: plantedState("PID-NC") }];
   const payload = buildPayload(states);
   const fetchImpl = (url, init) => worker.fetch(new Request(url, { ...init, headers: { ...init.headers, "CF-Connecting-IP": "198.51.100.30" } }), env, { waitUntil() {} });
-  const noFile = { defaultFile: join(ROOT, "no-such-secret-file") }; // keep the test off the box's real default secret file
-  const r = await publish(payload, { url: ORIGIN, env: { RELEASEDESK_INTAKE_HMAC_SECRET: env.LEAD_HMAC_SECRET }, fetchImpl, secretOpts: noFile });
+  const r = await publish(payload, { url: ORIGIN, env: { RELEASEDESK_INTAKE_HMAC_SECRET: env.LEAD_HMAC_SECRET }, fetchImpl });
   assert.deepEqual(r, { status: 200, ok: true, error: null });
   const g = await call(worker, env, getReq("/api/desk-summary.json"));
   assertNoLeak(g.text, "public GET");
   assertNoLeak(env.DB.raw.prepare("SELECT summary_json FROM desk_summary").get().summary_json, "stored row");
-  await assert.rejects(publish(payload, { url: ORIGIN, env: {}, fetchImpl, secretOpts: noFile }), /signing key missing/);
-  await assert.rejects(publish(payload, { url: "http://intake.vishalmathur.org", env: { RELEASEDESK_INTAKE_HMAC_SECRET: env.LEAD_HMAC_SECRET }, fetchImpl, secretOpts: noFile }), /https/);
+  await assert.rejects(publish(payload, { url: ORIGIN, env: {}, fetchImpl }), /signing key missing/);
+  await assert.rejects(publish(payload, { url: "http://intake.vishalmathur.org", env: { RELEASEDESK_INTAKE_HMAC_SECRET: env.LEAD_HMAC_SECRET }, fetchImpl }), /https/);
   assert.equal(signDesk("k".repeat(32), "1700000000", "{}").length, 64);
 });
 

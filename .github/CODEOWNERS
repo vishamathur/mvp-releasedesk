@@ -38,6 +38,8 @@
 /packages/releasedesk-core/src/handoff/dispatch-key.ts @vishamathur
 /apps/releasedesk/scripts/setup-nhi-keys.sh @vishamathur
 /docs/ops/host-secrets-store.md @vishamathur
+/docs/ops/desk-signing.md @vishamathur
+/apps/intake-cloudflare/scripts/desk-outbox*.mjs @vishamathur
 /.env.example @vishamathur
 
 # Bearer / webhook-key auth on the hosted FDE relay and customer-repo token handling.

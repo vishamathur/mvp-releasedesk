@@ -2,7 +2,9 @@
 # Build first: node apps/intake-cloudflare/scripts/build.mjs
 # NO SECRETS IN THIS FILE. Set these with `npx wrangler pages secret put <NAME> --project-name vishalmathur-intake`:
 #   GROK_API_KEY       xAI key for chat and free-text finance estimates (server only)
-#   LEAD_HMAC_SECRET   >= 32 bytes (openssl rand -hex 32). Master key only.
+#   LEAD_HMAC_SECRET   >= 32 bytes (openssl rand -hex 32). Master key only. It still SIGNS what the site sends to Lead (webhook notice,
+#                      envelope, style text), so it must stay set. INBOUND calls (desk-update, lead-update, finance-estimate) are
+#                      authenticated by GitHub OIDC (OIDC_* vars below); HMAC is accepted for them only while HMAC_FALLBACK is on.
 #                      On the box the same value is the secure secrets store variable RELEASEDESK_INTAKE_HMAC_SECRET
 #                      (not a login-vault entry named intake-site-hmac). Purpose keys are derived in the worker.
 #                      Do not rotate this secret from the repo and do not run `wrangler secret put` here.
@@ -39,6 +41,15 @@ LEAD_WEBHOOK_AUTH = "bearer"
 FRONT_DOOR_MODE = "fde-conversation"
 FDE_CONVERSATION_PATH = "/api/fde-conversation.php"
 FDE_CONVERSATION_URL = "https://releasedesk-fde.vishalmathur.workers.dev"
+
+# Inbound publisher auth: the desk-sign-publish GitHub workflow presents its OIDC token (Authorization: Bearer). None of these are secrets.
+# See docs/ops/desk-signing.md. Do not set HMAC_FALLBACK = "off" until a live OIDC test publish has succeeded.
+OIDC_AUDIENCE = "https://intake.vishalmathur.org"
+OIDC_ALLOWED_REPO = "vishamathur/mvp-releasedesk"
+OIDC_ALLOWED_REF = "refs/heads/main"
+OIDC_ALLOWED_WORKFLOW_REF = "vishamathur/mvp-releasedesk/.github/workflows/desk-sign-publish.yml@refs/heads/main"
+OIDC_ALLOWED_EVENTS = "workflow_run"
+HMAC_FALLBACK = "on"
 
 # Pages has no Cron Triggers, so this file does not declare [triggers]. crons would not run.
 # Retention is enforced on API traffic: appRun calls intakeCleanup through waitUntil.

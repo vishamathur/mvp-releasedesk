@@ -1,0 +1,16 @@
+# Trigger only. A push to the desk-publish branch (the box commits a request file under desk/outbox/) starts this job, which has
+# no permissions and no secrets, and does nothing but succeed. desk-sign-publish.yml then runs from the DEFAULT branch's
+# definition (workflow_run), so a pushed commit can never change what runs with the OIDC token.
+name: desk-outbox-notify
+on:
+  push:
+    branches: [desk-publish]
+    paths: ["desk/outbox/**"]
+permissions: {}
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Outbox updated
+        run: echo "desk outbox updated; desk-sign-publish processes it from main"
