@@ -21,7 +21,7 @@ test("build: one front end, advanced-mode _worker.js, routes only /api/*", async
   const out = mkdtempSync(join(tmpdir(), "intake-cf-"));
   try {
     build(out);
-    assert.deepEqual(readdirSync(out).sort(), ["_headers", "_routes.json", "_worker.js", "app.js", "index.html", "styles.css"]);
+    assert.deepEqual(readdirSync(out).sort(), ["_headers", "_routes.json", "_worker.js", "app.js", "desk.css", "desk.html", "desk.js", "index.html", "styles.css"]);
     for (const f of ["index.html", "app.js", "styles.css"]) assert.equal(readFileSync(join(out, f), "utf8"), readFileSync(join(PHP_APP, "public", f), "utf8"), f);
     assert.deepEqual(JSON.parse(readFileSync(join(out, "_routes.json"), "utf8")), { version: 1, include: ["/api/*"], exclude: [] });
     const src = readFileSync(join(out, "_worker.js"), "utf8");
@@ -36,15 +36,18 @@ test("build: one front end, advanced-mode _worker.js, routes only /api/*", async
 test("same six endpoints as apps/intake/public/api, plus Cloudflare-only style, repo-check, envelope and front-door endpoints", async () => {
   const { ROUTES } = await import("../src/worker.mjs");
   const php = readdirSync(join(PHP_APP, "public", "api")).filter((f) => f.endsWith(".php")).map((f) => "/api/" + f);
-  assert.deepEqual(Object.keys(ROUTES).sort(), [...php, "/api/style.php", "/api/repo-check.php", "/api/envelope.php", "/api/front-door.php", "/api/fde-customers.php", "/api/fde-conversation.php", "/api/fde-signup.php"].sort());
+  assert.deepEqual(Object.keys(ROUTES).sort(), [...php, "/api/desk-summary.json", "/api/desk-update.php", "/api/style.php", "/api/repo-check.php", "/api/envelope.php", "/api/front-door.php", "/api/fde-customers.php", "/api/fde-conversation.php", "/api/fde-signup.php"].sort());
 });
 
-test("wrangler.toml holds no secret values; schema.sql matches the first migration", () => {
+test("wrangler.toml holds no secret values; schema.sql matches the migrations applied in order", () => {
   const toml = readFileSync(join(ROOT, "wrangler.toml"), "utf8");
   for (const name of ["GROK_API_KEY", "GROK_CHAT_API_KEY", "LEAD_HMAC_SECRET", "LEAD_WEBHOOK_KEY", "LEAD_WEBHOOK_URL", "LEAD_FETCH_KEY", "STYLE_SIG_SECRET", "CONTACT_REF_SALT", "GITHUB_REPO_CHECK_TOKEN"]) {
     assert.ok(!new RegExp(`^\\s*${name}\\s*=`, "m").test(toml), `${name} must be a Pages secret, not a var`);
   }
   assert.match(toml, /binding = "DB"/);
   const strip = (s) => s.split("\n").filter((l) => !l.startsWith("--")).join("\n").trim();
-  assert.equal(strip(readFileSync(join(ROOT, "schema.sql"), "utf8")), strip(readFileSync(join(ROOT, "migrations", "0001_init.sql"), "utf8")));
+  const migrations = readdirSync(join(ROOT, "migrations")).filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort();
+  assert.deepEqual(migrations, ["0001_init.sql", "0002_desk_summary.sql"]);
+  const all = migrations.map((f) => strip(readFileSync(join(ROOT, "migrations", f), "utf8"))).join("\n\n");
+  assert.equal(strip(readFileSync(join(ROOT, "schema.sql"), "utf8")).replace(/\n{3,}/g, "\n\n"), all);
 });

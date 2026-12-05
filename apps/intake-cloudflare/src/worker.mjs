@@ -118,7 +118,7 @@ export async function hmacHex(secret, data) {
   return bytesToHex(await hmacBytes(secret, data));
 }
 /** Purpose labels for k_p = HMAC(LEAD_HMAC_SECRET, "releasedesk-intake/<purpose>/v1"). */
-export const HMAC_PURPOSES = ["notice", "envelope", "lead-to-site", "style"];
+export const HMAC_PURPOSES = ["notice", "envelope", "lead-to-site", "style", "desk-summary"];
 /** Draft fields and replies must not carry links, markup, markdown links, or bare domains. */
 export const CHAT_MARKUP_OR_URL = /<[^>]*>|https?:\/\/|\bwww\.|javascript:|data:text|[`]|\{\{|\$\(|\]\(|\b[a-z0-9-]+\.(?:com|net|org|io|in|co|xyz|ru|top|info)\b(?:\/|$)/i;
 /** Fixed text for every public 503. The real reason is logged, never returned. */
@@ -2524,6 +2524,140 @@ async function apiFdeSignup(c) {
   return deliverFdeSignup(c, parsed.record);
 }
 
+// ---------------------------------------------------------------- public desk summary (Cloudflare build only)
+// A public, stages-and-counts-only view of the Release Desk. The box publishes it (signed, purpose key "desk-summary");
+// visitors read it at GET /api/desk-summary.json and the static page /desk.html renders it.
+// Allowlist only: every stored or served value is rebuilt here from enums, bounded integers and a fixed label pattern.
+// No request id, customer, repo, price, finding, person, URL or path can pass: there is no free-text field.
+
+export const DESK_SCHEMA = "desk-summary.v1";
+export const DESK_STAGES = ["intake", "discovery", "scope", "estimation", "proposal", "finance-approval", "repo-setup",
+  "security-compliance-approval", "build", "test-gate", "release-gate", "done", "rejected", "other"];
+export const DESK_STATUSES = ["in-progress", "waiting-on-gate", "waiting-on-requester", "blocked", "done", "rejected"];
+export const DESK_TYPES = ["ER", "NC"];
+export const DESK_MAX_REQUESTS = 200;
+export const DESK_MAX_DAYS = 3650;
+export const DESK_MAX_BLOCKERS = 999;
+export const DESK_FUTURE_SKEW_SEC = 300;
+export const DESK_UPDATE_RATE_MAX = 30;
+export const DESK_UPDATE_RATE_WINDOW_SEC = 600;
+const DESK_LABEL_RE = /^Request [1-9]\d{0,3}$/;
+const DESK_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+const DESK_TOP_KEYS = ["v", "schema", "generatedAt", "requests"];
+const DESK_ROW_KEYS = ["label", "type", "stage", "status", "daysInStage", "openBlockers"];
+
+const deskExactKeys = (o, keys) => isPlainObject(o) && Object.keys(o).length === keys.length && keys.every((k) => hasOwn(o, k));
+const deskIntOrNull = (v, max) => v === null || (Number.isInteger(v) && v >= 0 && v <= max);
+
+/**
+ * Validates a publisher payload. Exact key sets (no extra fields anywhere), enums only, bounded integers, labels unique.
+ * Returns [errors, normalized|null]. The normalized object is built field by field, never copied through.
+ */
+export function deskValidate(body, nowSecValue = nowSec()) {
+  const errors = [];
+  if (!deskExactKeys(body, DESK_TOP_KEYS)) return [["shape"], null];
+  if (body.v !== 1) errors.push("v");
+  if (body.schema !== DESK_SCHEMA) errors.push("schema");
+  let genSec = NaN;
+  if (typeof body.generatedAt === "string" && DESK_ISO_RE.test(body.generatedAt)) genSec = Math.floor(Date.parse(body.generatedAt) / 1000);
+  if (!Number.isFinite(genSec) || new Date(genSec * 1000).toISOString().replace(".000Z", "Z") !== body.generatedAt) errors.push("generatedAt");
+  else if (genSec > nowSecValue + DESK_FUTURE_SKEW_SEC) errors.push("generatedAt_future");
+  if (!Array.isArray(body.requests) || body.requests.length > DESK_MAX_REQUESTS) { errors.push("requests"); return [errors, null]; }
+  const rows = []; const seen = new Set();
+  body.requests.forEach((r, i) => {
+    if (!deskExactKeys(r, DESK_ROW_KEYS)) { errors.push(`requests[${i}]`); return; }
+    const bad = [];
+    if (typeof r.label !== "string" || !DESK_LABEL_RE.test(r.label) || seen.has(r.label)) bad.push("label");
+    if (!DESK_TYPES.includes(r.type)) bad.push("type");
+    if (!DESK_STAGES.includes(r.stage)) bad.push("stage");
+    if (!DESK_STATUSES.includes(r.status)) bad.push("status");
+    if (!deskIntOrNull(r.daysInStage, DESK_MAX_DAYS)) bad.push("daysInStage");
+    if (!deskIntOrNull(r.openBlockers, DESK_MAX_BLOCKERS)) bad.push("openBlockers");
+    if (bad.length) { errors.push(...bad.map((b) => `requests[${i}].${b}`)); return; }
+    seen.add(r.label);
+    rows.push({ label: String(r.label), type: DESK_TYPES[DESK_TYPES.indexOf(r.type)], stage: DESK_STAGES[DESK_STAGES.indexOf(r.stage)],
+      status: DESK_STATUSES[DESK_STATUSES.indexOf(r.status)], daysInStage: r.daysInStage === null ? null : Number(r.daysInStage),
+      openBlockers: r.openBlockers === null ? null : Number(r.openBlockers) });
+  });
+  if (errors.length) return [errors, null];
+  return [[], { v: 1, schema: DESK_SCHEMA, generatedAt: new Date(genSec * 1000).toISOString().replace(".000Z", "Z"), requests: rows }];
+}
+
+/** Public view: the validated rows plus totals the site computes itself (the publisher cannot set totals). */
+export function deskView(norm) {
+  const byStage = Object.fromEntries(DESK_STAGES.map((s) => [s, 0]));
+  const byStatus = Object.fromEntries(DESK_STATUSES.map((s) => [s, 0]));
+  const byType = Object.fromEntries(DESK_TYPES.map((s) => [s, 0]));
+  let knownBlockers = 0, unknownBlockers = 0;
+  for (const r of norm.requests) {
+    byStage[r.stage] += 1; byStatus[r.status] += 1; byType[r.type] += 1;
+    if (r.openBlockers === null) unknownBlockers += 1; else knownBlockers += r.openBlockers;
+  }
+  const closed = byStatus.done + byStatus.rejected;
+  return { ok: true, v: 1, schema: DESK_SCHEMA, generatedAt: norm.generatedAt, requests: norm.requests.map((r) => ({ ...r })),
+    totals: { requests: norm.requests.length, open: norm.requests.length - closed, closed, byStage, byStatus, byType,
+      openBlockers: knownBlockers, blockersUnknown: unknownBlockers } };
+}
+
+/** Publisher HMAC: purpose key "desk-summary", string "desk-summary.v1." + ts + "." + rawBody. 5-minute window, 10-digit ts. */
+export async function deskVerifySignature(c, raw) {
+  const secret = String(c.cfg.LEAD_HMAC_SECRET ?? "");
+  if (ENC.encode(secret).length < 32) return "lead_secret_not_configured";
+  const ts = c.request.headers.get("X-Intake-Timestamp") ?? "";
+  const sig = (c.request.headers.get("X-Intake-Signature") ?? "").toLowerCase();
+  if (!/^\d{10}$/.test(ts) || Math.abs(c.now - Number(ts)) > 300) return "stale_or_missing_timestamp";
+  if (!/^[a-f0-9]{64}$/.test(sig)) return "bad_signature";
+  const want = await signPurpose(secret, "desk-summary", concatBytes(ENC.encode(`desk-summary.v1.${ts}.`), raw));
+  if (!hashEquals(want, sig)) return "bad_signature";
+  return null;
+}
+
+async function deskLoad(db) {
+  return db.prepare("SELECT summary_json, generated_at FROM desk_summary WHERE id = 1").first();
+}
+
+/** POST api/desk-update.php (box publisher only, HMAC). Rate limited, size capped, strict schema, monotonic generatedAt. */
+async function apiDeskUpdate(c) {
+  if (c.request.method !== "POST") return respond(405, { ok: false, error: "method_not_allowed" }, { Allow: "POST" });
+  const [ok, retry] = await appRateLimit(c, "desk-update", DESK_UPDATE_RATE_MAX, DESK_UPDATE_RATE_WINDOW_SEC);
+  if (!ok) return respond(429, { ok: false, error: "rate_limited" }, { "Retry-After": String(retry) });
+  const [body, err] = await appReadJson(c, false);
+  if (err) return respond(...err);
+  const why = await deskVerifySignature(c, c.raw);
+  if (why) { await appLog(c, { event: "desk_update_auth_failed", why }); return respond(401, { ok: false, error: "unauthorized" }); }
+  const [errors, norm] = deskValidate(body, c.now);
+  if (errors.length) return respond(400, { ok: false, error: "validation", fields: errors.slice(0, 20) });
+  const genSec = Math.floor(Date.parse(norm.generatedAt) / 1000);
+  const stored = JSON.stringify(norm);
+  const db = c.env.DB;
+  // Replay and rollback guard: only a strictly newer generatedAt replaces the stored summary.
+  const res = await db.prepare("INSERT INTO desk_summary (id, summary_json, generated_at, updated_at) VALUES (1, ?1, ?2, ?3) "
+    + "ON CONFLICT(id) DO UPDATE SET summary_json = excluded.summary_json, generated_at = excluded.generated_at, updated_at = excluded.updated_at "
+    + "WHERE excluded.generated_at > desk_summary.generated_at").bind(stored, genSec, c.now).run();
+  if ((res.meta?.changes ?? 0) !== 1) {
+    const cur = await deskLoad(db);
+    if (cur && cur.generated_at === genSec && cur.summary_json === stored) return respond(200, { ok: true, duplicate: true });
+    return respond(409, { ok: false, error: "stale", message: "generatedAt must be newer than the stored summary." });
+  }
+  await appLog(c, { event: "desk_update", requests: norm.requests.length });
+  return respond(200, { ok: true, requests: norm.requests.length });
+}
+
+/** GET api/desk-summary.json (public). Served from the stored, already-validated summary, re-validated on the way out. */
+async function apiDeskSummary(c) {
+  const m = c.request.method;
+  if (m !== "GET" && m !== "HEAD") return respond(405, { ok: false, error: "method_not_allowed" }, { Allow: "GET, HEAD" });
+  let row;
+  try { row = await deskLoad(c.env.DB); } catch { return respond(503, { ok: false, error: "not_configured", message: PUBLIC_UNAVAILABLE_MESSAGE }); }
+  if (!row) return respond(404, { ok: false, error: "not_published" }, { "Cache-Control": "public, max-age=30" });
+  let parsed = null;
+  try { parsed = JSON.parse(row.summary_json); } catch { parsed = null; }
+  const [errors, norm] = deskValidate(parsed, Math.max(c.now, row.generated_at));
+  if (errors.length) return respond(503, { ok: false, error: "not_configured", message: PUBLIC_UNAVAILABLE_MESSAGE });
+  const res = respond(200, deskView(norm), { "Cache-Control": "public, max-age=30" });
+  return m === "HEAD" ? new Response(null, { status: 200, headers: res.headers }) : res;
+}
+
 // ---------------------------------------------------------------- router (bootstrap.php + .htaccess)
 
 export const ROUTES = {
@@ -2540,6 +2674,8 @@ export const ROUTES = {
   "/api/fde-customers.php": apiFdeCustomers, // Cloudflare build only: current-customer list for the FDE skin; empty when the store is empty
   "/api/fde-conversation.php": apiFdeConversation, // Cloudflare build only: FDE entry; non-probe posts require a current customerId
   "/api/fde-signup.php": apiFdeSignup, // Cloudflare build only: public new-customer signup; posts customer-signup.v1 via the FDE relay
+  "/api/desk-summary.json": apiDeskSummary, // Cloudflare build only: public stages-and-counts Release Desk summary (read only)
+  "/api/desk-update.php": apiDeskUpdate, // Cloudflare build only: signed box publisher replaces the desk summary
 };
 
 /** Non-secret settings come from wrangler.toml [vars]; secrets from `wrangler pages secret put`. */
@@ -2593,7 +2729,7 @@ export async function appRun(handler, request, env, ctx) {
     try { await appLog(c, { event: "unhandled", handler: handler.name, reason: String(e?.message ?? e).slice(0, 160) }); } catch { /* the 500 below is the real error */ }
     res = respond(500, { ok: false, error: "server_error", message: "Something went wrong. Please try again later." });
   }
-  if (handler !== apiCatalogue && handler !== apiFrontDoor && handler !== apiFdeCustomers && ctx && typeof ctx.waitUntil === "function") {
+  if (handler !== apiCatalogue && handler !== apiFrontDoor && handler !== apiFdeCustomers && handler !== apiDeskSummary && ctx && typeof ctx.waitUntil === "function") {
     // Pause stops delivery of new and queued cards. Retention, including the 24 h daily chat bucket, still runs.
     if (!submissionsPaused(c.cfg)) ctx.waitUntil(drainOutbox({ ...c, now: nowSec() }).catch(() => {}));
     ctx.waitUntil(intakeCleanup({ ...c, now: nowSec() }).catch(() => {}));
@@ -2608,7 +2744,7 @@ export async function appRun(handler, request, env, ctx) {
 const INLINE_STATIC = {}; // replaced by scripts/build.mjs --inline-static
 
 export function inlineStaticFile(pathname, files = INLINE_STATIC) {
-  const key = pathname === "/" ? "/index.html" : pathname;
+  const key = pathname === "/" ? "/index.html" : pathname === "/desk" ? "/desk.html" : pathname;
   return hasOwn(files, key) ? files[key] : null;
 }
 
