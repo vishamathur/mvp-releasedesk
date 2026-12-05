@@ -240,8 +240,8 @@ describe("mocked PID-ER adaptive Lead walkthrough", () => {
         humanGate: {
           gate: "security-compliance-approval",
           status: "approved",
-          decidedBy: "Vishal Mathur (Security officer)",
-          note: "2026-12-01T12:29:00+05:30 | verbatim: APPROVE security-compliance-approval REQ-2026-0094 as Security officer - ok",
+          decidedBy: "Vishal Mathur (Security partner)",
+          note: "2026-12-01T12:29:00+05:30 | verbatim: APPROVE security-compliance-approval REQ-2026-0094 as Security partner - ok",
         },
       }),
     );

@@ -24,14 +24,14 @@
   "humanGateShape": {
     "gate": "proposal | finance-approval | security-compliance-approval | release-gate",
     "status": "pending | approved | rejected",
-    "decidedBy": "human name, never a bot id",
+    "decidedBy": "human name (gate role), never a bot id or rule:<id>",
     "note": "<ISO-8601 time> | verbatim: <reply>"
   },
   "rules": [
     "Teammate messages use this object. The request thread is Lead's chat.",
     "Only Lead writes pid.state.{requestId}.",
     "stage-return and build-result come back to Lead. Lead appends a stage-transition record and then messages the next owner.",
-    "A bot never decides a gate. The stage owner of a gate stage may send stage-return with humanGate.status approved|rejected only when copying a human reply: decidedBy is a human name, and note is '<ISO-8601 time> | verbatim: <reply>'. Lead rejects anything else.",
+    "A bot never decides a gate. The stage owner of a gate stage may send stage-return with humanGate.status approved|rejected only when copying a human reply: decidedBy is a human name plus the role for that gate in parentheses (finance-approval: Finance partner; security-compliance-approval: Security partner; release-gate: Release manager; proposal: Customer sponsor), and note is '<ISO-8601 time> | verbatim: <exact card reply>'. The verbatim text is only the human's reply; a bot must never write APPROVE/REJECT text itself or add commentary. A combined finance+security card is one security-compliance-approval return; Lead records both gates, each with its own role. Automatic decisions are logged as rule:<id>, never on humanGate. Lead rejects anything else.",
     "Every bot copies Release Desk Log (priority false) on each message sent or received, each REJECT, and each gate ask/decision; Lead also copies each stage transition. The Log never routes or approves.",
     "build-result carries proposedBranch, prUrl, testsPassed, and testsSummary. Lead uses it for the test gate. Builder copies the release-intel result into testsSummary.",
     "Remediation fields are optional and additive; a message without them is still valid. A stage-handoff action remediate over the round cap (budget.maxRounds, default 3) or with remediationRound 0 is rejected (remediation_cap_reached). Lead then stops and escalates to the human. Reaching the cap is never a security pass; the human security-compliance-approval and release-gate stay required. See docs/security/remediation-controller.md.",
