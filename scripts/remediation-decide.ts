@@ -12,7 +12,7 @@
  * blocker on the card. Config comes from trusted policy defaults only; nothing here reads chat text.
  */
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { isDirectRun } from "./lib/cli.ts";
 import { decideRemediation, deferFinding, FindingLedgerSchema } from "../packages/releasedesk-core/src/remediation/index.ts";
 
 function value(argv: readonly string[], flag: string): string | undefined {
@@ -45,12 +45,7 @@ export function runRemediationDecide(argv: readonly string[]): string {
   return `${JSON.stringify(decideRemediation({ ledger }), null, 2)}\n`;
 }
 
-function isDirectRun(): boolean {
-  const entry = process.argv[1];
-  return Boolean(entry) && import.meta.url === pathToFileURL(entry!).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   try {
     process.stdout.write(runRemediationDecide(process.argv.slice(2)));
   } catch (err) {

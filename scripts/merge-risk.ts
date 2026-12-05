@@ -22,7 +22,8 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { arg, hasFlag, isDirectRun } from "./lib/cli.ts";
 
 export const TIERS = ["low", "medium", "high"] as const;
 export type Tier = (typeof TIERS)[number];
@@ -485,17 +486,7 @@ export type ParsedArgs =
     }
   | { ok: false; error: string };
 
-export function arg(argv: string[], name: string): string | undefined {
-  const i = argv.indexOf(`--${name}`);
-  if (i < 0) return undefined;
-  const value = argv[i + 1];
-  if (value === undefined || value.startsWith("--")) return undefined;
-  return value;
-}
-
-export function hasFlag(argv: string[], name: string): boolean {
-  return argv.includes(`--${name}`);
-}
+export { arg, hasFlag };
 
 export function parseArgs(argv: string[]): ParsedArgs {
   const json = hasFlag(argv, "json");
@@ -631,17 +622,7 @@ export function runMergeRisk(argv: string[], io: RiskIo = {}, cwd = process.cwd(
   return 0;
 }
 
-function isDirectRun(): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  try {
-    return pathToFileURL(entry).href === import.meta.url;
-  } catch {
-    return false;
-  }
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const here = dirname(fileURLToPath(import.meta.url));
   const repoRoot = join(here, "..");
   process.exitCode = runMergeRisk(process.argv.slice(2), {}, repoRoot);

@@ -1,6 +1,6 @@
 # mvp-releasedesk
 
-**Release Desk** is a chat-run SDLC harness. Grok Bot teammates (Intake, Lead, Change Analyst, Standards, Security, Builder, plus Release Desk Log) move each request through human gates. Builder's Cursor cloud agent writes the code. Grok reviews every pull request.
+**Release Desk** is a chat-run SDLC harness. Grok Bot teammates (FDE, Lead, Change Analyst, Standards, Security, Builder, plus Release Desk Log) move each request through human gates. Builder's Cursor cloud agent writes the code. Grok reviews every pull request.
 
 **North Star:** Any customer, any project which is required should be able to run through this SDLC lifecycle.
 

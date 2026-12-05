@@ -20,7 +20,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { isDirectRun } from "./lib/cli.ts";
 import { FileCustomerStore } from "../packages/releasedesk-core/src/customer-store.ts";
 import {
   branchProtectionBody,
@@ -314,12 +314,7 @@ async function archive(args: Args): Promise<void> {
   process.stdout.write(`archived ${plan.repository}; Grok key ${plan.apiKeyId} deleted\n`);
 }
 
-function isDirectRun(): boolean {
-  const entry = process.argv[1];
-  return Boolean(entry) && import.meta.url === pathToFileURL(entry!).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2));
   (args.archive ? archive(args) : create(args)).catch((err: unknown) => {
     process.stderr.write(`create-customer-repo: ${err instanceof Error ? err.message : String(err)}\n`);
