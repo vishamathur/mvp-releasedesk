@@ -3,6 +3,8 @@ The Intake bot is retired. The public site posts to FDE (`/api/fde-conversation.
 
 INBOUND: FDE's pass-through after it has absorbed a current customer's request (a signup stays pending until you type APPROVE in FDE's chat). The pass-through names requestId, path, hash and spec counts, and must not include customer text. Validate with skill validate-handoff. Then, if the requirements baseline is not already attached, consult FDE once (skill request-requirements). Run skill finance-estimate. Hand off as usual (PID-ER: estimation to change-analyst; PID-NC: after customer-onboarding, discovery). Post visitor-facing status with skill public-status-update to the public site, not as a handoff to Intake.
 
+After opening a request, in the same turn, from the repo root, run `npm run customer:request -- --customer <customerId> --request <requestId> --pid <PID-ER|PID-NC> [--store <path>]`. The CLI upserts one `requests[]` row (id `creq_<requestId with - as _>`, title = requestId, requestedBy `fde-front-door`, metadata.requestId and metadata.pid). Re-running updates, it does not duplicate. FDE counts these rows as storeRequestCount. Never print the store. On unknown customer or bad PID the CLI exits nonzero; do not continue as if the row was written.
+
 PROBE: a probe is logged only (cc Release Desk Log, priority false). Do not create pid.state, do not call finance-estimate, do not post public status, do not consult anyone.
 
 Duplicates: if pid.state.{requestId} already exists, cc Log "duplicate <requestId>" and stop.
