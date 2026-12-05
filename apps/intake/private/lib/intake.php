@@ -200,7 +200,7 @@ function intake_build_card(array $cfg, string $requestId, array $d, array $fin, 
     ];
 }
 
-/** Mirror of grok-bots/skills/validate-handoff.skill.md (steps 1-12, sender = slug). Returns [] when valid. */
+/** Mirror of grok-bots/shared/skills/validate-handoff.md (steps 1-12, sender = slug). Returns [] when valid. */
 function handoff_v1_validate($msg, string $senderSlug): array {
     if (!is_array($msg) || array_is_list($msg)) return ['invalid_schema: not one JSON object'];
     foreach (['pidState', 'writesPidState', 'statePatch'] as $k) if (array_key_exists($k, $msg)) return [$senderSlug === 'lead' ? 'invalid_schema' : 'only_lead_writes_pid_state'];

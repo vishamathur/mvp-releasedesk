@@ -10,6 +10,10 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 - `npm run customer:request` appends or updates a customer-store `requests[]` row via `upsertRequest` when Lead opens a request (`--customer`, `--request`, `--pid`, optional `--store`). Re-running the same request is idempotent. Lead's `public-intake-relay` and `open-request` skills run the CLI after opening. FDE counts these rows as `storeRequestCount`.
 
 ### Changed
+- Bot skills synced to the live bots: the 16 repo skill copies now match the live skill bodies exactly (advance-stage, check-compliance, customer-requirements-doc, discovery-and-scope, draft-proposal, estimate-change, finance-estimate, gather-requirements, launch-cursor-build, open-request, public-intake-relay, public-status-update, read-code-scoped, request-requirements, scoped-remediation, security-review). Durable repo copies added for the live-only skills customer-conversation, customer-onboarding, customer-signup, verify-repo (FDE), resume-customer-repo-setup (Builder) and cloudflare-pages-deploy-via-connector (`grok-bots/shared/skills/`). Onboarding messages re-embed the synced skills.
+- One shared `validate-handoff` (`grok-bots/shared/skills/validate-handoff.md`) replaces the six per-bot copies and `grok-bots/skills/validate-handoff.skill.md`. One shared `raise-human-gate` with per-gate sections (Security partner, Finance partner, Customer sponsor, Release manager) replaces the per-bot copies and the live `raise-human-gate-2` and `raise-human-gate-change-analyst` split. Definitions point at them with `source`; `catalog.json` lists `sharedSkills`.
+- Lead and Builder text says 2 automatic fix rounds by default (hard ceiling 3 stays in the schema), matching the remediation controller and merge-risk.
+- Intake bot retired from the repo pack: removed from `catalog.json` `appOnlyBots` and from FDE's persona and definition. The public site `apps/intake-cloudflare` and FDE's front door are unchanged.
 - The remediation controller defaults to 2 autonomous rounds before escalation, matching the merge-risk failure threshold. The hard ceiling remains 3 if a trusted caller sets it.
 
 ### Fixed

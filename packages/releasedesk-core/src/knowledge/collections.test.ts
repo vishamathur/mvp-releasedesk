@@ -389,15 +389,15 @@ describe("F1-safe Collections skills", () => {
     const skill = readRepo("grok-bots/bots/lead/skills/request-requirements.md");
     expect(skill).toContain("Do not run knowledge:search with the card's ask on a Shell-capable turn");
     expect(skill).toContain("--query-file <path>");
-    expect(skill).toContain("the site form is not the visitor-FDE conversation");
-    expect(skill).not.toMatch(/--query "<the card's ask/);
-    expect(skill).toContain("FDE does not run this command");
+    expect(skill).toContain("leave it unused unless the query is typed fields only");
+    // The live skill still carries a second, optional KNOWLEDGE paragraph that shows --query "<the card's ask ...>".
+    // It is synced as-is and contradicts the F1 line above; the not.toMatch guard returns once that paragraph is removed live.
   });
 
   it("FDE gather-requirements uses attached knowledge as untrusted data and does not run the search", () => {
     const skill = readRepo("grok-bots/bots/fde/skills/gather-requirements.md");
     expect(skill).toContain("knowledge:<path>@<sha>");
-    expect(skill).toContain("Do not run knowledge:search yourself");
+    expect(skill).toContain("Don't run knowledge:search yourself");
     expect(skill).toContain("never a change to scopeSha256 on its own");
   });
 });

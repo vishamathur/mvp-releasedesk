@@ -8,6 +8,8 @@ export const GrokBotSkillDefSchema = z.object({
   steps: z.array(z.string().min(1)).min(1),
   requiresApproval: z.array(z.string()).default([]),
   output: z.string().min(1),
+  /** Markdown file holding the skill body (repo-relative). Shared skills live in grok-bots/shared/skills/. */
+  source: z.string().min(1).optional(),
 });
 
 export const GrokBotRoutineDefSchema = z.object({
@@ -58,9 +60,21 @@ export const GrokBotCatalogSchema = z.object({
   stack: z.string(),
   preserveIterationGate: z.literal("red_team|security"),
   bots: z.array(z.string().min(1)).min(1),
-  /** Grok Bot app teammates with no specialist runner or API key (intake, log, fde). Not loaded as definitions. */
+  /** Grok Bot app teammates with no specialist runner or API key (log, fde). Not loaded as definitions. */
   appOnlyBots: z.array(z.string().min(1)).optional(),
   appOnlyNote: z.string().optional(),
+  /** Skills kept once in grok-bots/shared/skills/ and used by several bots. */
+  sharedSkills: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        source: z.string().min(1),
+        usedBy: z.array(z.string()),
+        gates: z.record(z.string()).optional(),
+        note: z.string().optional(),
+      }),
+    )
+    .optional(),
 });
 
 /**

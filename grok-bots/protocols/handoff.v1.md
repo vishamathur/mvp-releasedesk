@@ -40,7 +40,7 @@ Lead's Remediation Controller (`docs/security/remediation-controller.md`) adds f
 }
 ```
 
-They may appear on `stage-handoff`, `stage-return`, `build-result` and `consult`. `remediationRound` 0 is the baseline assessment; a `stage-handoff` with `action` `remediate` runs rounds 1 to 3. A remediate handoff over `budget.maxRounds` (default and ceiling 3) is rejected with `remediation_cap_reached`: Lead stops and escalates to Vishal. The cap is never a security pass.
+They may appear on `stage-handoff`, `stage-return`, `build-result` and `consult`. `remediationRound` 0 is the baseline assessment; a `stage-handoff` with `action` `remediate` runs rounds 1 to 2 by default (hard ceiling 3). A remediate handoff over `budget.maxRounds` (Lead sends 2 by default; 3 is the ceiling and the fallback with no budget) is rejected with `remediation_cap_reached`: Lead stops and escalates to Vishal. The cap is never a security pass.
 
 ### FDE and the optional requirements fields (additive)
 

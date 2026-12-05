@@ -28,7 +28,8 @@
         "REJECT the sender on the first failure"
       ],
       "requiresApproval": [],
-      "output": "Accept or REJECT"
+      "output": "Accept or REJECT",
+      "source": "grok-bots/shared/skills/validate-handoff.md"
     },
     {
       "name": "estimate-change",
@@ -78,7 +79,8 @@
         "finance-approval",
         "proposal"
       ],
-      "output": "Human gate on the stage-return"
+      "output": "Human gate on the stage-return",
+      "source": "grok-bots/shared/skills/raise-human-gate.md"
     }
   ],
   "routines": [
