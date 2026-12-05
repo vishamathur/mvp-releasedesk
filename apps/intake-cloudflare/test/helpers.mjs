@@ -1,6 +1,6 @@
 // Test harness only. A D1-shaped adapter over node:sqlite so the real SQL in migrations/ runs
 // in-process, with no network and no Cloudflare account. Grok is never stubbed.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -12,7 +12,8 @@ export const ORIGIN = "https://intake.vishalmathur.org";
 
 export function createD1() {
   const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync(join(ROOT, "migrations", "0001_init.sql"), "utf8"));
+  // Every numbered migration, in order, as `wrangler d1 migrations apply` would run them.
+  for (const f of readdirSync(join(ROOT, "migrations")).filter((n) => /^\d{4}_.+\.sql$/.test(n)).sort()) db.exec(readFileSync(join(ROOT, "migrations", f), "utf8"));
   const isQuery = (sql) => /^\s*(SELECT|WITH|PRAGMA)\b/i.test(sql);
   class Stmt {
     constructor(sql, params = []) { this.sql = sql; this.params = params; }

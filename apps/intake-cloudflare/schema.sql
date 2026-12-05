@@ -1,4 +1,4 @@
--- Full schema. Same as migrations/0001_init.sql; later changes go in new numbered migrations.
+-- Full schema. Same as migrations/*.sql applied in order; later changes go in new numbered migrations.
 -- D1 schema for the intake site (binding DB). Replaces the PHP data/ directory.
 -- submissions/ -> submissions, finance-*.json -> finance_artifacts, status/ -> status,
 -- outbox/ + sent/ + dead/ -> outbox.state, ratelimit/ -> rate_hits, app.log -> events.
@@ -71,4 +71,14 @@ CREATE INDEX IF NOT EXISTS events_at ON events (at);
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value INTEGER NOT NULL
+);
+
+-- Public Release Desk summary (stages and counts only). One row, id = 1.
+-- summary_json is the validated desk-summary.v1 object built by the worker from allowlisted fields.
+-- generated_at (Unix seconds, UTC) only moves forward: an older or replayed payload cannot replace a newer one.
+CREATE TABLE IF NOT EXISTS desk_summary (
+  id           INTEGER PRIMARY KEY CHECK (id = 1),
+  summary_json TEXT NOT NULL,
+  generated_at INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
 );

@@ -50,7 +50,8 @@
     "flow:next": "tsx scripts/flow-next.ts",
     "test:flow-next": "node --import tsx --test scripts/flow-next.test.ts",
     "test:ensure-repo-root": "node --import tsx --test scripts/ensure-repo-root.test.ts",
-    "test:fde-frozen-sync": "node --test scripts/fde-frozen-sync.test.mjs"
+    "test:fde-frozen-sync": "node --test scripts/fde-frozen-sync.test.mjs",
+    "desk:summary": "node apps/intake-cloudflare/scripts/desk-summary-publish.mjs"
   },
   "engines": {
     "node": ">=20"

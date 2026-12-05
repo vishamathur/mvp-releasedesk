@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Release Desk: public status</title>
+  <link rel="stylesheet" href="/desk.css">
+  <script src="/desk.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Release Desk: public status</h1>
+    <p class="intro">Stages and counts only. Requests are numbered, not named. No customer, price, finding or link is shown here.</p>
+    <p id="desk-state" class="state" role="status" aria-live="polite">Loading…</p>
+
+    <section aria-labelledby="totals-h">
+      <h2 id="totals-h">Totals</h2>
+      <dl id="desk-totals" class="totals"></dl>
+    </section>
+
+    <section aria-labelledby="stages-h">
+      <h2 id="stages-h">Requests by stage</h2>
+      <table id="desk-stages">
+        <caption class="sr">Number of requests in each stage</caption>
+        <thead><tr><th scope="col">Stage</th><th scope="col">Requests</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <section aria-labelledby="requests-h">
+      <h2 id="requests-h">Requests</h2>
+      <table id="desk-requests">
+        <caption class="sr">One row per request: type, stage, status, days in stage and open release blockers</caption>
+        <thead><tr><th scope="col">Request</th><th scope="col">Type</th><th scope="col">Stage</th><th scope="col">Status</th><th scope="col">Days in stage</th><th scope="col">Open blockers</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <p class="foot">Updates every minute. Type ER is an enhancement to an existing product; NC is a new customer project.</p>
+  </main>
+</body>
+</html>
