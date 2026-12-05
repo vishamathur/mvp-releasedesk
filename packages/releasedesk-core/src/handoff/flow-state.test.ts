@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertNoProse, flowStateFromRequestRecord } from "./flow-state.js";
+import { assertNoProse, flowStateFromRequestRecord, missingBuildReleaseFields, writeBuildReleaseInputs } from "./flow-state.js";
 
 const REQ = "aa".repeat(32);
 const SCOPE = "bb".repeat(32);
@@ -133,5 +133,42 @@ describe("waitingOn hydration (flow-rules 1.2.1)", () => {
     if (!loaded.ok) throw new Error(loaded.errors.join(";"));
     expect(loaded.state.waitingOn.sort()).toEqual(["change-analyst", "security", "standards"]);
     expect(loaded.state.status).toBe("waiting-consult");
+  });
+});
+
+describe("Lead records build release inputs for er-release-auto", () => {
+  const base = { requestId: "REQ-2026-0200", pid: "PID-ER", threadId: "thr_2026-0200" };
+
+  it("writes openMediums, waivers and changedFiles onto build, which the loader reads", () => {
+    const record: Record<string, unknown> = { ...base, release: { priorDeploys: 2 } };
+    expect(missingBuildReleaseFields(record)).toEqual(["openMediums", "waivers", "changedFiles"]);
+    writeBuildReleaseInputs(record, { openMediums: 0, waivers: [], changedFiles: ["src/footer.ts"] });
+    expect(missingBuildReleaseFields(record)).toEqual([]);
+    const loaded = flowStateFromRequestRecord(record);
+    if (!loaded.ok) throw new Error(loaded.errors.join(";"));
+    expect(loaded.state.release).toEqual({
+      openMediums: 0,
+      waiver: false,
+      changedFiles: ["src/footer.ts"],
+      priorDeploys: 2,
+    });
+  });
+
+  it("keeps missing fields undefined so the release rule falls back to a human card", () => {
+    const loaded = flowStateFromRequestRecord({ ...base, release: { priorDeploys: 2 } });
+    if (!loaded.ok) throw new Error(loaded.errors.join(";"));
+    expect(loaded.state.release).toEqual({
+      openMediums: undefined,
+      waiver: undefined,
+      changedFiles: undefined,
+      priorDeploys: 2,
+    });
+  });
+
+  it("does not invent values: invalid inputs throw", () => {
+    const record: Record<string, unknown> = { ...base };
+    expect(() => writeBuildReleaseInputs(record, { openMediums: -1, waivers: [], changedFiles: ["a"] })).toThrow(/openMediums/);
+    expect(() => writeBuildReleaseInputs(record, { openMediums: 0, waivers: [], changedFiles: [] })).toThrow(/changedFiles/);
+    expect(record.build).toBeUndefined();
   });
 });

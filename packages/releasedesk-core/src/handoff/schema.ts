@@ -8,6 +8,12 @@ import {
   type ProcessDefinition,
   type TeammateId,
 } from "./process-defs.js";
+import {
+  GATE_APPROVER_ROLES,
+  extractVerbatimReply,
+  hasRequiredGateRole,
+  isBotAuthoredVerbatim,
+} from "./gate-record.js";
 
 export const HANDOFF_KINDS = [
   "stage-handoff",
@@ -238,6 +244,21 @@ export function validateHandoffMessage(
       code = "bot_cannot_approve";
       errors.push(
         "The gate note holds the card's reply template, not the answer. Record the exact answer text the human gave (for example 'Approve' from a card button, or the typed reply), character for character.",
+      );
+    } else if ((gate.decidedBy ?? "").trim().startsWith("rule:")) {
+      code = "bot_cannot_approve";
+      errors.push(
+        "Automatic decisions are recorded as rule:<id> by the flow engine, not on a humanGate stage-return. A bot must never author APPROVE text or a rule decision.",
+      );
+    } else if (!hasRequiredGateRole(gate.decidedBy ?? "", gate.gate)) {
+      code = "bot_cannot_approve";
+      errors.push(
+        `decidedBy must be a human name with the role for ${gate.gate} in parentheses, for example "Vishal Mathur (${GATE_APPROVER_ROLES[gate.gate]})".`,
+      );
+    } else if (isBotAuthoredVerbatim(extractVerbatimReply(gate.note) ?? "")) {
+      code = "bot_cannot_approve";
+      errors.push(
+        "The verbatim note must be only the human's card reply, character for character. Do not add a relayed APPROVE line, a transcript position, or other bot commentary.",
       );
     } else if (!shapeOk) {
       code = "bot_cannot_approve";

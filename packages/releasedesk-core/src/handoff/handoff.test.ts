@@ -141,7 +141,7 @@ describe("validateHandoffMessage", () => {
         humanGate: {
           gate: "finance-approval",
           status: "approved",
-          decidedBy: "Priya Shah",
+          decidedBy: "Priya Shah (Finance partner)",
           note: "2026-11-22T15:40:00+05:30 | verbatim: APPROVE finance-approval REQ-2026-0001 as Finance partner - ok",
         },
       },
@@ -698,4 +698,112 @@ describe("Intake is not a handoff actor", () => {
     if (!fdeStillLeadOnly.ok) expect(fdeStillLeadOnly.code).toBe("fde_only_with_lead");
   });
 
+});
+
+describe("human gate recording (verbatim + role)", () => {
+  const processes = loadProcessDefinitionsSync(workspaceRoot);
+  const base = {
+    v: 1 as const,
+    kind: "stage-return" as const,
+    pid: "PID-ER" as const,
+    pidVersion: "1.1.0",
+    requestId: "REQ-2026-0001",
+    thread: { channel: "lead-chat" as const, threadId: "thr_2026-0001" },
+    from: "change-analyst" as const,
+    to: "lead" as const,
+    stage: "finance-approval",
+    action: "return" as const,
+    summary: "Human finance decision.",
+    artifactRefs: ["memory:pid.artifacts.REQ-2026-0001"],
+    memoryKey: "pid.state.REQ-2026-0001",
+  };
+  const note = "2026-12-05T14:29:00+05:30 | verbatim: Yes - approve both";
+
+  it("accepts a human name with the Finance partner role", () => {
+    const result = validateHandoffMessage(
+      { ...base, humanGate: { gate: "finance-approval", status: "approved", decidedBy: "Vishal Mathur (Finance partner)", note } },
+      processes,
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it("rejects a missing role, a wrong role (finance logged as Security), and a teammate slug in parentheses", () => {
+    for (const decidedBy of [
+      "Vishal Mathur",
+      "Vishal Mathur (Security partner)",
+      "Vishal Mathur (security)",
+    ]) {
+      const result = validateHandoffMessage(
+        { ...base, humanGate: { gate: "finance-approval", status: "approved", decidedBy, note } },
+        processes,
+      );
+      expect(result.ok, decidedBy).toBe(false);
+      if (!result.ok) {
+        expect(result.code).toBe("bot_cannot_approve");
+        expect(result.errors.join(" ")).toMatch(/Finance partner/);
+      }
+    }
+  });
+
+  it("rejects a bot-authored verbatim note that appends a relayed APPROVE line", () => {
+    const result = validateHandoffMessage(
+      {
+        ...base,
+        from: "builder",
+        stage: "release-gate",
+        summary: "Release decision.",
+        humanGate: {
+          gate: "release-gate",
+          status: "approved",
+          decidedBy: "Vishal Mathur (Release manager)",
+          note: "2026-12-05T14:52:37+05:30 | verbatim: Approve (card answer, Builder transcript pos 861); Builder relayed 14:59 text 'APPROVE release-gate REQ-FDE-20261205-0d6b967240f0 as Release manager'",
+        },
+      },
+      processes,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.code).toBe("bot_cannot_approve");
+      expect(result.errors.join(" ")).toMatch(/verbatim note must be only the human's card reply/);
+    }
+  });
+
+  it("accepts the exact card button text with no commentary", () => {
+    const result = validateHandoffMessage(
+      {
+        ...base,
+        from: "builder",
+        stage: "release-gate",
+        summary: "Release decision.",
+        humanGate: {
+          gate: "release-gate",
+          status: "approved",
+          decidedBy: "Vishal Mathur (Release manager)",
+          note: "2026-12-05T14:52:37+05:30 | verbatim: Approve",
+        },
+      },
+      processes,
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it("rejects a humanGate that pretends to be an automatic rule decision", () => {
+    const result = validateHandoffMessage(
+      {
+        ...base,
+        humanGate: {
+          gate: "finance-approval",
+          status: "approved",
+          decidedBy: "rule:er-release-auto",
+          note,
+        },
+      },
+      processes,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.code).toBe("bot_cannot_approve");
+      expect(result.errors.join(" ")).toMatch(/rule:<id>/);
+    }
+  });
 });

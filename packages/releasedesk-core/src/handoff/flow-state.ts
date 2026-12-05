@@ -356,3 +356,47 @@ export function assertNoProse(value: unknown, path = "state"): string[] {
   }
   return errors;
 }
+
+/** Fields Lead must write after build/security so rule er-release-auto can run. */
+export type BuildReleaseFieldInputs = {
+  openMediums: number;
+  waivers: unknown[];
+  changedFiles: string[];
+};
+
+/**
+ * Record build.openMediums, waivers and changedFiles on the request state file.
+ * Missing or invalid fields stay absent so er-release-auto falls back to the human card.
+ * Does not guess values.
+ */
+export function writeBuildReleaseInputs(
+  record: Record<string, unknown>,
+  inputs: BuildReleaseFieldInputs,
+): Record<string, unknown> {
+  if (!Number.isFinite(inputs.openMediums) || inputs.openMediums < 0 || !Number.isInteger(inputs.openMediums)) {
+    throw new Error("openMediums must be a non-negative integer");
+  }
+  if (!Array.isArray(inputs.waivers)) {
+    throw new Error("waivers must be an array (empty when none)");
+  }
+  if (!Array.isArray(inputs.changedFiles) || inputs.changedFiles.length === 0 || inputs.changedFiles.some((f) => typeof f !== "string" || !f.trim())) {
+    throw new Error("changedFiles must be a non-empty array of paths");
+  }
+  const build = isRecord(record.build) ? { ...record.build } : {};
+  build.openMediums = inputs.openMediums;
+  build.waivers = [...inputs.waivers];
+  build.changedFiles = [...inputs.changedFiles];
+  record.build = build;
+  return record;
+}
+
+/** Keys still missing from build/release; any one of these makes er-release-auto fall back. */
+export function missingBuildReleaseFields(record: Record<string, unknown>): string[] {
+  const release = releaseOf(record) ?? {};
+  const missing: string[] = [];
+  if (!Number.isFinite(release.openMediums)) missing.push("openMediums");
+  if (typeof release.waiver !== "boolean") missing.push("waivers");
+  if (!release.changedFiles || release.changedFiles.length === 0) missing.push("changedFiles");
+  return missing;
+}
+

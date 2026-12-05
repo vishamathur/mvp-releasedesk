@@ -72,7 +72,7 @@ When the stage owner returns a human decision, `humanGate` is:
 }
 ```
 
-A bot never decides a gate. The stage owner of a gate stage may send `stage-return` with `humanGate.status` `approved` or `rejected` only when copying a human reply: `decidedBy` is a human name, and `note` is `<ISO-8601 time> | verbatim: <reply>`. Lead rejects anything else.
+A bot never decides a gate. The stage owner of a gate stage may send `stage-return` with `humanGate.status` `approved` or `rejected` only when copying a human reply: `decidedBy` is a human name plus the role for that gate in parentheses (finance-approval: Finance partner; security-compliance-approval: Security partner; release-gate: Release manager; proposal: Customer sponsor), and `note` is `<ISO-8601 time> | verbatim: <exact card reply>`. The verbatim text is only the human's reply; a bot must never write APPROVE/REJECT text itself or add commentary. A combined finance+security card is one security-compliance-approval return; Lead records both gates, each with its own role. Automatic decisions are logged as `rule:<id>`, never on `humanGate`. Lead rejects anything else.
 
 ## Stage transition
 

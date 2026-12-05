@@ -22,6 +22,7 @@ import {
   type HandoffCode,
   type HandoffMessage,
 } from "./schema.js";
+import { decidedByForGate } from "./gate-record.js";
 import {
   AUTO_RELEASE_PROCESSES,
   AUTO_TEST_GATE,
@@ -460,8 +461,11 @@ function pushDecision(
   now: string,
   ruleId?: string,
 ): FlowAction {
-  state.gateDecisions.push({ gate, decision, decidedBy, ruleId, evidence, at: now });
-  return { type: "record-gate-decision", gate, decision, decidedBy, ruleId, evidence };
+  // Automatic decisions stay rule:<id>. Typed decisions get the role for this gate
+  // (a combined card therefore records Finance partner and Security partner separately).
+  const by = ruleId ? `rule:${ruleId}` : decidedByForGate(decidedBy, gate);
+  state.gateDecisions.push({ gate, decision, decidedBy: by, ruleId, evidence, at: now });
+  return { type: "record-gate-decision", gate, decision, decidedBy: by, ruleId, evidence };
 }
 
 function noteTargets(note: string): Array<"finance" | "security"> | null {

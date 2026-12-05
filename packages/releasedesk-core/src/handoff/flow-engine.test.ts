@@ -260,7 +260,7 @@ describe("PID-ER happy path", () => {
         humanGate: {
           gate: "security-compliance-approval",
           status: "approved",
-          decidedBy: "Vishal Mathur (Security officer)",
+          decidedBy: "Vishal Mathur (Security partner)",
           note: gateNote("APPROVE", "security-compliance-approval"),
         },
       }),
@@ -571,7 +571,7 @@ describe("waves, QA failure, reject, and new head SHA", () => {
           humanGate: {
             gate: "security-compliance-approval",
             status: "approved",
-            decidedBy: "Vishal Mathur",
+            decidedBy: "Vishal Mathur (Security partner)",
             note: gateNote("APPROVE", "security-compliance-approval"),
           },
         }),
@@ -850,7 +850,7 @@ describe("gate rule 2: one combined finance + security card", () => {
   const sec = (status: "approved" | "rejected", verbatim: string) =>
     msg({
       kind: "stage-return", from: "security", to: "lead", stage: "security-compliance-approval", action: "return", summary: "card",
-      humanGate: { gate: "security-compliance-approval", status, decidedBy: "Vishal Mathur (Security officer)", note: `${NOW} | verbatim: ${verbatim}` },
+      humanGate: { gate: "security-compliance-approval", status, decidedBy: "Vishal Mathur (Security partner)", note: `${NOW} | verbatim: ${verbatim}` },
     });
 
   it("raises ONE card owned by Security that combines both gates", () => {
@@ -865,7 +865,10 @@ describe("gate rule 2: one combined finance + security card", () => {
     const done = step(r.state, sec("approved", "APPROVE security-compliance-approval REQ-2026-0101"));
     const rows = done.actions.filter((a) => a.type === "record-gate-decision");
     expect(rows.map((a) => (a.type === "record-gate-decision" ? a.gate : ""))).toEqual(["finance-approval", "security-compliance-approval"]);
-    expect(new Set(rows.map((a) => JSON.stringify(a.type === "record-gate-decision" ? [a.decision, a.decidedBy, a.evidence] : null))).size).toBe(1);
+    expect(rows[0]).toMatchObject({ type: "record-gate-decision", decision: "approved", decidedBy: "Vishal Mathur (Finance partner)" });
+    expect(rows[1]).toMatchObject({ type: "record-gate-decision", decision: "approved", decidedBy: "Vishal Mathur (Security partner)" });
+    const ev = (row: (typeof rows)[number]) => (row.type === "record-gate-decision" ? row.evidence : null);
+    expect(ev(rows[0])).toEqual(ev(rows[1]));
     expect(done.state.finance?.approvedInr).toEqual([90000]);
     expect(done.state.scopeFrozen).toBe(true);
     expect(done.state.stage).toBe("build");
@@ -891,7 +894,7 @@ describe("gate rule 2: one combined finance + security card", () => {
     const res = nextActions(
       r.state,
       msg({ kind: "stage-return", from: "change-analyst", to: "lead", stage: "finance-approval", action: "return", summary: "x",
-        humanGate: { gate: "finance-approval", status: "approved", decidedBy: "Vishal Mathur", note: gateNote("APPROVE", "finance-approval") } }),
+        humanGate: { gate: "finance-approval", status: "approved", decidedBy: "Vishal Mathur (Finance partner)", note: gateNote("APPROVE", "finance-approval") } }),
       { processes, now: NOW },
     );
     expect(res.ok).toBe(false);

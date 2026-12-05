@@ -132,5 +132,18 @@ export {
   flowStateFromRequestRecord,
   flowStateFromHandoff,
   assertNoProse,
+  writeBuildReleaseInputs,
+  missingBuildReleaseFields,
   type FlowStateLoad,
+  type BuildReleaseFieldInputs,
 } from "./flow-state.js";
+
+export {
+  GATE_APPROVER_ROLES,
+  parseDecidedBy,
+  hasRequiredGateRole,
+  decidedByForGate,
+  extractVerbatimReply,
+  isBotAuthoredVerbatim,
+  automaticDecisionBy,
+} from "./gate-record.js";
