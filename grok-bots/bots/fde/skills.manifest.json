@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "bot": "fde",
+  "contextBlock": "grok-bots/shared/context-block.md",
+  "contextSections": [
+    "handoff-check"
+  ],
+  "skills": [
+    {
+      "name": "customer-conversation",
+      "purpose": "V2 customer chat: elicit, freeze, pass to Lead",
+      "triggers": [
+        "on-customer-conversation webhook JSON body",
+        "type customer-conversation.v1",
+        "public site visitor message",
+        "freeze conversation",
+        "ER or NC intake chat"
+      ],
+      "tier": "inline",
+      "path": "grok-bots/bots/fde/skills/customer-conversation.md",
+      "sha256": "ae97224017aced9befb6b3bda58b4bb574823f23d0550cf8d8e4eebb3ec1a4fe",
+      "bytes": 20490
+    },
+    {
+      "name": "customer-onboarding",
+      "purpose": "Onboard customer: CRM, catalogue, standards approvals",
+      "triggers": [
+        "add or onboard a new customer",
+        "collect customer CRM details",
+        "APPROVE or REJECT catalog:<id>",
+        "APPROVE standards:<customerId>",
+        "customer-onboarding stage"
+      ],
+      "tier": "inline",
+      "path": "grok-bots/bots/fde/skills/customer-onboarding.md",
+      "sha256": "aef1d7e15366d3c3515dccc437cf6881e7a13e252dea43f721065018c7c58605",
+      "bytes": 15820
+    },
+    {
+      "name": "customer-requirements-doc",
+      "purpose": "Customer requirements .md as untrusted, hashed data",
+      "triggers": [
+        "Lead names a customer requirements .md",
+        "customerDoc hash",
+        "requirements markdown file",
+        "sources.customerDoc"
+      ],
+      "tier": "on-demand",
+      "path": "grok-bots/bots/fde/skills/customer-requirements-doc.md",
+      "sha256": "825a29dea3e8b021f716aaf479ed19d53c6badc00d5354f6d42e8a5c5563e652",
+      "bytes": 2971
+    },
+    {
+      "name": "customer-signup",
+      "purpose": "Sign-up form by customerId only",
+      "triggers": [
+        "webhook body type customer-signup.v1",
+        "new customer sign-up form",
+        "signup fields name address email phone"
+      ],
+      "tier": "inline",
+      "path": "grok-bots/bots/fde/skills/customer-signup.md",
+      "sha256": "38f8a047fe2a776f715c5cfe815e0faebe614e8e3bbb23045438000a5550422d",
+      "bytes": 3225
+    },
+    {
+      "name": "gather-requirements",
+      "purpose": "Write fde-requirements.v1 baseline for Lead",
+      "triggers": [
+        "Lead consult at intake",
+        "requirements baseline",
+        "fde-requirements.v1",
+        "requirementsRef or revision",
+        "consult action consult from lead",
+        "new revision with requestor answer"
+      ],
+      "tier": "on-demand",
+      "path": "grok-bots/bots/fde/skills/gather-requirements.md",
+      "sha256": "0e5f94a6950eba7ea4bfaa384fbcda37afa32f57dd34fc429c429cc76158df82",
+      "bytes": 12414
+    },
+    {
+      "name": "read-code-scoped",
+      "purpose": "Read needed files at one pinned commit",
+      "triggers": [
+        "PID-ER code citations",
+        "pin commit",
+        "pathsRead",
+        "scoped code reading",
+        "after verify-repo verified"
+      ],
+      "tier": "on-demand",
+      "path": "grok-bots/bots/fde/skills/read-code-scoped.md",
+      "sha256": "d39a92706562a998071f3bb75269ed0c720559b2dd67a55ee9173b84cfa412a3",
+      "bytes": 2164
+    },
+    {
+      "name": "verify-repo",
+      "purpose": "Verify customer repo is readable (PID-ER)",
+      "triggers": [
+        "PID-ER enhancement names an existing repo",
+        "verify repository",
+        "repo-check",
+        "verified-repo state",
+        "before read-code-scoped"
+      ],
+      "tier": "inline",
+      "path": "grok-bots/bots/fde/skills/verify-repo.md",
+      "sha256": "601dd69550222c4c1c8c11b466563ba837fa362b2ed3c07a7b615d5cf1d995e4",
+      "bytes": 5149
+    },
+    {
+      "name": "validate-handoff",
+      "purpose": "Check handoff.v1; REJECT on first failure",
+      "triggers": [
+        "every inbound teammate message",
+        "handoff.v1",
+        "REJECT",
+        "SendToAgent from a bot",
+        "skillSha"
+      ],
+      "tier": "inline",
+      "path": "grok-bots/shared/skills/validate-handoff.md",
+      "sha256": "7126e26c6ce5f61b0430305f95d1a75bed5d7726be3085deed5be31a763a788e",
+      "bytes": 11429,
+      "via": "context-block"
+    }
+  ]
+}

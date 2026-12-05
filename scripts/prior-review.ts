@@ -11,7 +11,7 @@
  * Needs GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER. A GitHub error exits 1 (fail visibly).
  * Never prints a token.
  */
-import { pathToFileURL } from "node:url";
+import { isDirectRun } from "./lib/cli.ts";
 import { priorReviewFromComments, type PriorReviewComment, type PriorReviewKind } from "../packages/releasedesk-core/src/review-scope.ts";
 
 const COMMENT_PAGES = 10;
@@ -55,12 +55,7 @@ function kindArg(argv: readonly string[]): PriorReviewKind {
   return value;
 }
 
-function isDirectRun(): boolean {
-  const entry = process.argv[1];
-  return Boolean(entry) && import.meta.url === pathToFileURL(entry!).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   Promise.resolve()
     .then(() => priorReviewOutputs({ kind: kindArg(process.argv.slice(2)), env: process.env }))
     .then((out) => process.stdout.write(out))

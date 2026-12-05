@@ -98,3 +98,7 @@ Lead appends this to `pid.transitions.{requestId}` and posts it on the thread. L
 - One thread per request, opened in Lead's chat (`thread.channel` = `lead-chat`).
 - Every bot copies Release Desk Log (priority false) on each message sent or received, each REJECT, and each gate ask or decision. Lead also copies each stage transition. The Log never routes or approves.
 - Other bots store their own slice and send it back. They do not advance the stage.
+
+## Optional skillSha (hybrid skill loading)
+
+`skillSha` (64 hex) is the sha256 of the stage skill body the sender expects the receiver to run. The receiver compares it with the hash pinned in its own `grok-bots/bots/<bot>/skills.manifest.json` for the skill whose `stages` pattern matches the message's `stage:action`. A different value is `skill_sha_mismatch`: REJECT and reload the body. A message without `skillSha`, or a stage with no manifest skill, is still valid. Check in code with `skillShaMismatch` (`packages/releasedesk-core/src/handoff/skill-sha.ts`).

@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "bot": "builder",
+  "contextBlock": "grok-bots/shared/context-block.md",
+  "contextSections": [
+    "handoff-check",
+    "gate-core"
+  ],
+  "skills": [
+    {
+      "name": "launch-cursor-build",
+      "purpose": "Build: Cursor agent, PR, tests, build-result",
+      "triggers": [
+        "build stage",
+        "stage-handoff build start",
+        "goal acceptance attempt",
+        "launch build",
+        "Cursor cloud agent",
+        "proposedBranch prUrl",
+        "build-result",
+        "release-gate prep"
+      ],
+      "tier": "on-demand",
+      "stages": [
+        "build:start"
+      ],
+      "path": "grok-bots/bots/builder/skills/launch-cursor-build.md",
+      "sha256": "a252472aa062d97917a4327967f4ef0d565090359cdfdfac6ad6af858cf48385",
+      "bytes": 25044
+    },
+    {
+      "name": "resume-customer-repo-setup",
+      "purpose": "Resume partial customer-repo setup",
+      "triggers": [
+        "npm run customer-repo stopped",
+        "repo created but setup failed",
+        "XAI_MANAGEMENT_API_KEY not set",
+        "XAI_TEAM_ID missing",
+        "resume repo setup"
+      ],
+      "tier": "on-demand",
+      "path": "grok-bots/bots/builder/skills/resume-customer-repo-setup.md",
+      "sha256": "3387588f1edc78819bd1a22ba6b44898517e9e0f0723b975af184f086d1cb04e",
+      "bytes": 2548
+    },
+    {
+      "name": "scoped-remediation",
+      "purpose": "Fix findingIds at root cause",
+      "triggers": [
+        "build action remediate",
+        "remediation round",
+        "findingIds",
+        "fix review findings",
+        "remediate handoff"
+      ],
+      "tier": "on-demand",
+      "stages": [
+        "build:remediate"
+      ],
+      "path": "grok-bots/bots/builder/skills/scoped-remediation.md",
+      "sha256": "4d067ea8723ffae116f0cc8313ba81989d83bec8d25396d5d5563a1cd4456544",
+      "bytes": 1817
+    },
+    {
+      "name": "validate-handoff",
+      "purpose": "Check handoff.v1; REJECT on first failure",
+      "triggers": [
+        "every inbound teammate message",
+        "handoff.v1",
+        "REJECT",
+        "SendToAgent from a bot",
+        "skillSha"
+      ],
+      "tier": "inline",
+      "path": "grok-bots/shared/skills/validate-handoff.md",
+      "sha256": "7126e26c6ce5f61b0430305f95d1a75bed5d7726be3085deed5be31a763a788e",
+      "bytes": 11429,
+      "via": "context-block"
+    },
+    {
+      "name": "raise-human-gate",
+      "purpose": "One card per gate; verbatim reply",
+      "triggers": [
+        "human gate card",
+        "APPROVE or REJECT",
+        "security-compliance-approval",
+        "finance-approval",
+        "proposal",
+        "release-gate",
+        "combined card",
+        "decidedBy role"
+      ],
+      "tier": "inline",
+      "path": "grok-bots/shared/skills/raise-human-gate.md",
+      "sha256": "e6031ad00df056da518218ba3dad4234a8a10400f82be341e07ca1f5eecc3a16",
+      "bytes": 8900,
+      "via": "context-block"
+    }
+  ]
+}

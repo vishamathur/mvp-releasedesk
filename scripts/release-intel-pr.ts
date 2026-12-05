@@ -5,17 +5,11 @@
  * hidden machine block) instead of the bare JSON.
  * A missing RELEASEDESK_GROK_API_KEY_LEAD exits 1. Never prints the key or a stand-in result.
  */
-import { pathToFileURL } from "node:url";
+import { isDirectRun } from "./lib/cli.ts";
 import { releaseIntelForPullRequest } from "../apps/releasedesk/src/lib/release-intel-pr.ts";
 import { renderReleaseIntelComment } from "../apps/releasedesk/src/lib/release-intel-comment.ts";
 
-function isDirectRun(): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  return import.meta.url === pathToFileURL(entry).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   releaseIntelForPullRequest()
     .then((report) => {
       const asComment = process.argv.includes("--comment");

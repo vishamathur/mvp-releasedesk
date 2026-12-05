@@ -19,7 +19,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isDirectRun } from "./lib/cli.ts";
 import {
   AcceptanceError,
   DEFAULT_COVERAGE_THRESHOLD,
@@ -98,12 +98,7 @@ export function runAcceptanceCheck(env: NodeJS.ProcessEnv = process.env): Accept
   return report;
 }
 
-function isDirectRun(): boolean {
-  const entry = process.argv[1];
-  return Boolean(entry) && import.meta.url === pathToFileURL(entry as string).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   try {
     const report = runAcceptanceCheck();
     process.stdout.write(`${renderAcceptanceComment(report)}\n`);

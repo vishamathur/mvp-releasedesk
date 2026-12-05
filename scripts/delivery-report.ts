@@ -14,7 +14,7 @@
  * (missing log dir, no lines, unexpected error), this prints
  * "Delivery report not produced: …" and exits 0 so delivery is not blocked.
  */
-import { pathToFileURL } from "node:url";
+import { isDirectRun } from "./lib/cli.ts";
 import { loadProcessDefinitionsSync } from "../packages/releasedesk-core/src/handoff/processes.ts";
 import {
   DELIVERY_REPORT_FLAG,
@@ -52,7 +52,7 @@ export async function runDeliveryReport(argv: readonly string[], env = process.e
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isDirectRun(import.meta.url)) {
   runDeliveryReport(process.argv.slice(2)).then(
     (out) => console.log(out),
     (err: unknown) => {

@@ -19,7 +19,7 @@
     "build:specialists": "npm run build -w @releasedesk/specialists",
     "start": "npm run start -w @northwind/kyc",
     "start:desk": "npm run start -w @releasedesk/ui",
-    "test": "npm run build:core && npm run build:lead && npm run build:specialists && npm run test -w @northwind/kyc && npm run test -w @releasedesk/core && npm run test -w @releasedesk/lead && npm run test -w @releasedesk/specialists && npm run test -w @releasedesk/ui && npm run test:flow-next && npm run test:ensure-repo-root && npm run test:customers-activate && npm run test:customer-request && npm run test:merge-risk",
+    "test": "npm run build:core && npm run build:lead && npm run build:specialists && npm run test -w @northwind/kyc && npm run test -w @releasedesk/core && npm run test -w @releasedesk/lead && npm run test -w @releasedesk/specialists && npm run test -w @releasedesk/ui && npm run test:flow-next && npm run test:ensure-repo-root && npm run test:customers-activate && npm run test:customer-request && npm run test:merge-risk && npm run test:skills-manifest",
     "test:kyc": "npm run test -w @northwind/kyc",
     "test:core": "npm run test -w @releasedesk/core",
     "test:lead": "npm run test -w @releasedesk/lead",
@@ -52,7 +52,9 @@
     "test:flow-next": "node --import tsx --test scripts/flow-next.test.ts",
     "test:ensure-repo-root": "node --import tsx --test scripts/ensure-repo-root.test.ts",
     "test:fde-frozen-sync": "node --test scripts/fde-frozen-sync.test.mjs",
-    "desk:summary": "node apps/intake-cloudflare/scripts/desk-summary-publish.mjs"
+    "desk:summary": "node apps/intake-cloudflare/scripts/desk-summary-publish.mjs",
+    "skills:manifest": "node scripts/skills-manifest.mjs",
+    "test:skills-manifest": "node --import tsx --test scripts/skills-manifest.test.ts"
   },
   "engines": {
     "node": ">=20"

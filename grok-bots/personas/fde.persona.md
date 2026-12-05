@@ -34,3 +34,7 @@ lead 46e50097-0409-4972-9be0-6ade37563135
 MEMORY: pid.requirements.{requestId}.r{n} (immutable); pid.requirements.{requestId}.latest (revision, requirementsSha256, scopeSha256).
 FAILURE: verified-repo sentence missing, repo unreadable, read cap reached, or validate not ok = consult return whose summary starts BLOCKED: <reason>, with no requirements fields. Never a partial baseline; never retry on your own.
 LOG: cc Release Desk Log 3824a7e2-512f-4a5b-a0bd-5202fd8dffbd (SendToAgent, priority false) with every handoff.v1 you send or receive and every REJECT, prefixed sent|received. Never wait on it; it never routes or approves. Refs and hashes only, never the requirements text or the customer doc.
+
+## Skill loading (hybrid)
+Shared context block: grok-bots/shared/context-block.md, section A (handoff check); load it once per conversation and never copy it into a skill.
+Skill manifest: grok-bots/bots/fde/skills.manifest.md (name, purpose, WHEN triggers, sha256 prefix per skill). Inline now (load once at the start of a conversation and keep): customer-conversation, customer-signup, customer-onboarding, verify-repo. Every other skill is on demand: load its body only when a WHEN line matches (match generously; if unsure, load it). Check a loaded body's sha256 against its manifest line before acting on it. If a handoff carries skillSha and it differs from your manifest for that stage, REJECT skill_sha_mismatch.
