@@ -102,6 +102,8 @@ export const HandoffMessageSchema = z
     requirementsRevision: z.number().int().min(1).optional(),
     /** sha256 of the buildable scope (requirements + acceptance criteria + proposal). Builder is bound to it. */
     scopeSha256: z.string().regex(SHA256_HEX).optional(),
+    /** sha256 of the stage skill body the sender expects the receiver to run (hybrid skill loading). Optional; checked against the receiver's skills.manifest.json with skillShaMismatch. */
+    skillSha: z.string().regex(SHA256_HEX).optional(),
   })
   .strict();
 

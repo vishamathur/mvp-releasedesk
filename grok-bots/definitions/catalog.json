@@ -9,6 +9,6 @@
   "sharedSkills": [
     { "name": "validate-handoff", "source": "grok-bots/shared/skills/validate-handoff.md", "usedBy": ["lead", "change-analyst", "standards", "security", "builder", "fde"] },
     { "name": "raise-human-gate", "source": "grok-bots/shared/skills/raise-human-gate.md", "usedBy": ["security", "builder", "change-analyst"], "gates": { "security-compliance-approval": "Security partner", "finance-approval": "Finance partner", "proposal": "Customer sponsor", "release-gate": "Release manager" } },
-    { "name": "cloudflare-pages-deploy-via-connector", "source": "grok-bots/shared/skills/cloudflare-pages-deploy-via-connector.md", "usedBy": [], "note": "Operator skill: apply a D1 migration and deploy a Pages project through the Cloudflare connector after the user approved the deploy." }
+    { "name": "cloudflare-pages-deploy-via-connector", "source": "grok-bots/shared/skills/cloudflare-pages-deploy-via-connector.md", "usedBy": [], "owner": "operator", "note": "Operator skill (no Release Desk bot owns deploy; the operator Grok Bot runs it, inline on that bot only): apply a D1 migration and deploy a Pages project through the Cloudflare connector after the user approved the deploy." }
   ]
 }

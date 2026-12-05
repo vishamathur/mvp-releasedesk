@@ -119,5 +119,9 @@
   "handsOffTo": [
     "lead"
   ],
-  "markdownPackDir": "grok-bots/bots/builder"
+  "markdownPackDir": "grok-bots/bots/builder",
+  "skillManifest": "grok-bots/bots/builder/skills.manifest.json",
+  "contextBlock": "grok-bots/shared/context-block.md",
+  "contextSections": ["handoff-check", "gate-core"],
+  "inlineSkills": []
 }

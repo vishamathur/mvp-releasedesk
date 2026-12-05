@@ -57,6 +57,10 @@
       "consult"
     ]
   },
+  "optionalSkillFields": {
+    "skillSha": "64 hex: sha256 of the stage skill body the sender expects the receiver to run. The receiver compares it with the hash pinned in its own grok-bots/bots/<bot>/skills.manifest.json (the skill whose `stages` pattern matches the stage:action). A different value is skill_sha_mismatch (REJECT, reload the body). Absent, or no manifest skill for the stage: ignored.",
+    "allowedOn": ["stage-handoff", "stage-return", "build-result", "consult"]
+  },
   "optionalRequirementsFields": {
     "requirementsRef": "memory:pid.requirements.<requestId>.r<revision>",
     "requirementsSha256": "64 hex: sha256 of the canonical fde-requirements.v1 revision",
