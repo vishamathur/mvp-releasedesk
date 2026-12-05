@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Release Desk status</title>
+  <meta name="description" content="Live status of the Release Desk public site, FDE, the team, approval gates and recent requests. A person approves every gate." />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="how-it-works.css" />
+  <script src="how-it-works.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap top-inner">
+    <a class="brand" href="./" aria-label="Release Desk home"><span class="brand-mark" aria-hidden="true">RD</span><span>Release Desk</span></a>
+    <nav aria-label="Main">
+      <a href="#status">Status</a><a href="#apis">APIs</a><a href="#team">Team</a><a href="#runs">Runs</a><a href="#architecture" class="hide-sm">How it works</a><a href="#track">Track<span class="hide-sm"> a request</span></a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" id="status">
+    <div class="wrap">
+      <p class="eyebrow">Release Desk status</p>
+      <h1>How the desk is doing right now</h1>
+      <p class="lede">The public site, FDE and the APIs we use are listed first, then each bot and approval gate. A person still has to type APPROVE at every gate. You only see numbers, request IDs, collection names and stage names here.</p>
+      <div id="health-card" class="hiw-health" data-health="unknown">
+        <p class="hiw-health-kicker">Overall</p>
+        <p class="hiw-health-label" id="health-label">Status is loading</p>
+        <p class="hint" id="snapshot-note" role="status">As of: waiting for the latest snapshot.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="services" aria-labelledby="services-h">
+    <div class="wrap">
+      <h2 id="services-h">The public site and FDE</h2>
+      <p class="hint">Up and Down are written on each card, not shown by colour alone.</p>
+      <ul class="hiw-cards" id="service-list">
+        <li data-service="intake-site">
+          <strong>Public site</strong>
+          <span>The external intake website, hosted on Pages.</span>
+          <b class="pill is-unknown" data-status>Not checked yet</b>
+        </li>
+        <li data-service="fde-worker">
+          <strong>FDE</strong>
+          <span>The worker that talks with visitors and writes the requirements.</span>
+          <b class="pill is-unknown" data-status>Not checked yet</b>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band alt" id="apis" aria-labelledby="apis-h">
+    <div class="wrap">
+      <h2 id="apis-h">APIs and services we use</h2>
+      <p class="hint">On, Off, In use and Not in use are written on each card. Collection names and document counts only — no document text.</p>
+      <ul class="hiw-cards" id="api-list">
+        <li data-placeholder><strong>APIs</strong><span>The list appears when the snapshot loads.</span><b class="pill is-unknown" data-status>Not checked yet</b></li>
+      </ul>
+      <h3 class="hiw-subh" id="collections-h">Collections</h3>
+      <p class="hint" id="collections-note">Knowledge search is on. Each row is one collection.</p>
+      <div class="hiw-table-wrap">
+        <table class="hiw-table" id="collections-table">
+          <thead>
+            <tr><th>Name</th><th>Short ID</th><th>Documents</th><th>Who reads it</th><th>What it is for</th></tr>
+          </thead>
+          <tbody id="collections-body">
+            <tr data-placeholder><td data-label="Name">Waiting for the snapshot</td><td data-label="Short ID">—</td><td data-label="Documents">—</td><td data-label="Who reads it">—</td><td data-label="What it is for">—</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="parallel" aria-labelledby="parallel-h">
+    <div class="wrap">
+      <h2 id="parallel-h">Phase 1 parallel work</h2>
+      <p class="hint">In phase 1 the flow engine can send specialist consults in the same stage at the same time, for example Standards and Security during estimate, or Standards and Change Analyst at the security gate. Skills, merge and deploy stay unchanged.</p>
+      <div id="parallel-card" class="hiw-parallel" data-verdict="unknown">
+        <p class="hiw-health-kicker">Phase 1</p>
+        <p class="hiw-health-label" id="parallel-label">Not checked yet</p>
+        <p class="hint" id="parallel-summary">The latest runs are checked when the snapshot loads.</p>
+      </div>
+      <ul class="hiw-waves" id="parallel-waves"></ul>
+    </div>
+  </section>
+
+  <section class="band alt" id="team" aria-labelledby="team-h">
+    <div class="wrap">
+      <h2 id="team-h">The team</h2>
+      <p class="hint">Active means the bot handled work in the last hour. Waiting means it is standing by for the next request.</p>
+      <ul class="hiw-cards hiw-team" id="team-list">
+        <li data-bot="lead"><strong>Lead</strong><span>Runs the stages and hands work to the specialists.</span><b class="pill is-idle" data-status>Waiting</b></li>
+        <li data-bot="fde"><strong>FDE</strong><span>Talks with visitors and writes the hashed requirements.</span><b class="pill is-idle" data-status>Waiting</b></li>
+        <li data-bot="change-analyst"><strong>Change Analyst</strong><span>Scope, estimate and the finance recommendation.</span><b class="pill is-idle" data-status>Waiting</b></li>
+        <li data-bot="standards"><strong>Standards</strong><span>Checks the work against the standards for the request.</span><b class="pill is-idle" data-status>Waiting</b></li>
+        <li data-bot="security"><strong>Security</strong><span>Security review before any release.</span><b class="pill is-idle" data-status>Waiting</b></li>
+        <li data-bot="builder"><strong>Builder</strong><span>Builds the change and opens the pull request.</span><b class="pill is-idle" data-status>Waiting</b></li>
+        <li data-bot="intake"><strong>Intake</strong><span>The public front door that receives new requests.</span><b class="pill is-idle" data-status>Waiting</b></li>
+        <li data-bot="log"><strong>Log</strong><span>Keeps the record of every handoff and decision.</span><b class="pill is-idle" data-status>Waiting</b></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band" id="gates" aria-labelledby="gates-h">
+    <div class="wrap">
+      <h2 id="gates-h">Approval gates</h2>
+      <p class="hint">Each gate stays closed until the named person types APPROVE or REJECT. Bots cannot approve a gate.</p>
+      <ul class="hiw-cards hiw-gates" id="gate-list">
+        <li data-gate="proposal"><strong>Proposal</strong><span>Agree the plan before it is priced.</span><b class="pill is-idle" data-status>None waiting</b></li>
+        <li data-gate="finance-approval"><strong>Finance</strong><span>Agree the estimate before work is built.</span><b class="pill is-idle" data-status>None waiting</b></li>
+        <li data-gate="security-compliance-approval"><strong>Security and compliance</strong><span>Review before a change is released.</span><b class="pill is-idle" data-status>None waiting</b></li>
+        <li data-gate="release-gate"><strong>Release GO</strong><span>Final go or no-go to publish.</span><b class="pill is-idle" data-status>None waiting</b></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band alt" id="runs" aria-labelledby="runs-h">
+    <div class="wrap">
+      <h2 id="runs-h">Recent runs</h2>
+      <p class="hint">Request IDs only. Stage, the next approval and the outcome come from the latest snapshot.</p>
+      <ul class="hiw-runs" id="run-list">
+        <li data-placeholder class="hiw-run-empty">Recent runs appear when the snapshot loads.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band" id="architecture" aria-labelledby="arch-h">
+    <div class="wrap">
+      <h2 id="arch-h">How it works</h2>
+      <figure class="hiw-figure">
+        <svg viewBox="0 0 960 470" role="img" aria-labelledby="arch-t arch-d" class="hiw-svg">
+          <title id="arch-t">Release Desk architecture</title>
+          <desc id="arch-d">You talk to FDE on the public site. FDE hands a requirements baseline to Lead, which coordinates Change Analyst, Standards, Security and Builder, and writes every step to the audit log. Builder uses Cursor cloud agents to open a pull request in your repository, CI checks it, and Cloudflare Pages publishes it. Four human gates sit across the flow: proposal, finance, security and compliance, and release GO.</desc>
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="arrow-head" /></marker>
+          </defs>
+          <g class="edges" marker-end="url(#arr)">
+            <path d="M150 70 H200" /><path d="M340 70 H390" />
+            <path d="M510 100 V150" /><path d="M450 100 L150 150" /><path d="M570 100 L815 150" />
+            <path d="M815 220 V260" /><path d="M690 300 H570" /><path d="M360 300 H290" />
+          </g>
+          <g class="edges dashed" marker-end="url(#arr)"><path d="M630 70 H720" /></g>
+          <g class="nodes">
+            <rect x="20" y="40" width="130" height="60" rx="8" class="n-ext" /><text x="85" y="66" class="t-main">You</text><text x="85" y="86" class="t-sub">public site</text>
+            <rect x="200" y="40" width="140" height="60" rx="8" class="n-bot" /><text x="270" y="66" class="t-main">FDE</text><text x="270" y="86" class="t-sub">your conversation</text>
+            <rect x="390" y="40" width="240" height="60" rx="8" class="n-lead" /><text x="510" y="66" class="t-main">Lead</text><text x="510" y="86" class="t-sub">orchestrates the stages</text>
+            <rect x="720" y="50" width="220" height="40" rx="8" class="n-log" /><text x="830" y="75" class="t-main">Audit log</text>
+            <rect x="20" y="150" width="260" height="70" rx="8" class="n-bot" /><text x="150" y="178" class="t-main">Change Analyst</text><text x="150" y="198" class="t-sub">scope, estimate, finance</text>
+            <rect x="350" y="150" width="260" height="70" rx="8" class="n-bot" /><text x="480" y="178" class="t-main">Standards and Security</text><text x="480" y="198" class="t-sub">reviews before any release</text>
+            <rect x="690" y="150" width="250" height="70" rx="8" class="n-bot" /><text x="815" y="178" class="t-main">Builder</text><text x="815" y="198" class="t-sub">Cursor cloud agents</text>
+            <rect x="690" y="260" width="250" height="80" rx="8" class="n-ext" /><text x="815" y="290" class="t-main">Your repository</text><text x="815" y="310" class="t-sub">pull request and CI checks</text>
+            <rect x="360" y="270" width="210" height="60" rx="8" class="n-ext" /><text x="465" y="296" class="t-main">Cloudflare Pages</text><text x="465" y="316" class="t-sub">published site</text>
+            <rect x="60" y="270" width="230" height="60" rx="8" class="n-ext" /><text x="175" y="296" class="t-main">Delivered</text><text x="175" y="316" class="t-sub">live link sent to you</text>
+          </g>
+          <g class="gates">
+            <rect x="20" y="370" width="920" height="80" rx="8" class="gate-band" />
+            <text x="40" y="396" class="t-sub">Human gates, each a typed APPROVE or REJECT by a named person</text>
+            <rect x="40" y="406" width="200" height="30" rx="15" class="gate" /><text x="140" y="426" class="t-gate">1 Proposal</text>
+            <rect x="260" y="406" width="200" height="30" rx="15" class="gate" /><text x="360" y="426" class="t-gate">2 Finance</text>
+            <rect x="480" y="406" width="230" height="30" rx="15" class="gate" /><text x="595" y="426" class="t-gate">3 Security and compliance</text>
+            <rect x="730" y="406" width="190" height="30" rx="15" class="gate" /><text x="825" y="426" class="t-gate">4 Release GO</text>
+          </g>
+        </svg>
+        <figcaption class="hint">The audit log (dashed link) records every handoff between the bots. Bots never approve a gate for a person.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="band alt" id="stages" aria-labelledby="stages-h">
+    <div class="wrap">
+      <h2 id="stages-h">The stages</h2>
+      <div class="hiw-cols">
+        <div>
+          <h3>New build (PID-NC)</h3>
+          <ol class="hiw-stages">
+            <li>Intake</li><li>Customer check</li><li>Discovery</li><li>Scope</li>
+            <li class="gate-step">Proposal <em>approval gate</em></li><li>Estimate</li>
+            <li class="gate-step">Finance <em>approval gate</em></li>
+            <li class="gate-step">Security and compliance <em>approval gate</em></li>
+            <li>Build</li><li>Automated tests</li><li class="gate-step">Release <em>GO gate</em></li><li>Delivered</li>
+          </ol>
+        </div>
+        <div>
+          <h3>Change to an existing service (PID-ER)</h3>
+          <ol class="hiw-stages">
+            <li>Intake</li><li>Estimate</li>
+            <li class="gate-step">Finance <em>approval gate</em></li>
+            <li class="gate-step">Security and compliance <em>approval gate</em></li>
+            <li>Build</li><li>Automated tests</li><li class="gate-step">Release <em>GO gate</em></li><li>Delivered</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="track" aria-labelledby="track-h">
+    <div class="wrap">
+      <h2 id="track-h">Where is my delivery?</h2>
+      <p class="hint">Enter your request ID, for example REQ-2026-0001. You see the stage and the next approval only.</p>
+      <div class="hiw-track">
+        <label for="req-id">Request ID</label>
+        <input id="req-id" type="text" autocomplete="off" spellcheck="false" maxlength="64" />
+        <button type="button" id="req-go">Check</button>
+      </div>
+      <div id="req-result" class="hiw-result" role="status" aria-live="polite" hidden></div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap hint">Service names and prices on this site are EXAMPLE data for demonstration. Nothing here is an offer or an approval.</div>
+</footer>
+</body>
+</html>

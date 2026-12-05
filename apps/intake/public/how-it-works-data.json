@@ -1,0 +1,362 @@
+{
+ "generatedAt": "2026-12-03T04:02:53.586Z",
+ "upWindowMinutes": 60,
+ "health": "ok",
+ "healthLabel": "All services are up",
+ "services": {
+  "intake-site": {
+   "status": "up",
+   "label": "Public site"
+  },
+  "fde-worker": {
+   "status": "up",
+   "label": "FDE"
+  }
+ },
+ "bots": {
+  "lead": "idle",
+  "fde": "idle",
+  "change-analyst": "idle",
+  "standards": "idle",
+  "security": "idle",
+  "builder": "idle",
+  "intake": "idle",
+  "log": "idle"
+ },
+ "gates": {
+  "proposal": {
+   "label": "Proposal",
+   "waiting": 0
+  },
+  "finance-approval": {
+   "label": "Finance",
+   "waiting": 0
+  },
+  "security-compliance-approval": {
+   "label": "Security and compliance",
+   "waiting": 1
+  },
+  "release-gate": {
+   "label": "Release GO",
+   "waiting": 0
+  }
+ },
+ "requests": {
+  "f291da8345a86617ba6273602b7e182f4d03816c510e268d47760277ae15a3ca": {
+   "process": "PID-ER",
+   "stage": "Security and compliance approval",
+   "status": "Waiting for an approver",
+   "nextGate": "Security and compliance approval",
+   "updated": "2026-11-27T19:10:00+05:30"
+  },
+  "19c5db138a69633141a7797bd41c9e3f5664aa010a2ec2638f3d629647f6a3bd": {
+   "process": "PID-ER",
+   "stage": "Delivered",
+   "status": "Delivered",
+   "nextGate": null,
+   "updated": "2026-11-30T15:07:00+05:30"
+  },
+  "a4378c85f650806ce55b81033096a6ea4f5243f9098a818f17dd5c12a17184ea": {
+   "process": "PID-NC",
+   "stage": "Proposal approval",
+   "status": "On hold",
+   "nextGate": "Proposal approval",
+   "updated": "2026-11-29T22:51:00+05:30"
+  },
+  "f9668b3adf5daee59c147b68f9c7e2e6d163fb417465518ecb8781dc4a6e052d": {
+   "process": "PID-NC",
+   "stage": "Delivered",
+   "status": "Delivered",
+   "nextGate": null,
+   "updated": "2026-12-01T19:33:00+05:30"
+  },
+  "1865a771cc7228e6a1e98fd8fce620c973b36b5058ca66710a4fec295ab7c1f5": {
+   "process": "PID-ER",
+   "stage": "Delivered",
+   "status": "Delivered",
+   "nextGate": null,
+   "updated": "2026-12-02T10:54:00+05:30"
+  }
+ },
+ "recent": [
+  {
+   "id": "REQ-FDE-20261201-fa02caacf4b0",
+   "process": "PID-ER",
+   "stage": "Delivered",
+   "status": "Delivered",
+   "nextGate": null,
+   "updated": "2026-12-02T10:54:00+05:30"
+  },
+  {
+   "id": "REQ-FDE-20261201-8505cd0cd88b",
+   "process": "PID-NC",
+   "stage": "Delivered",
+   "status": "Delivered",
+   "nextGate": null,
+   "updated": "2026-12-01T19:33:00+05:30"
+  },
+  {
+   "id": "REQ-2026-0005",
+   "process": "PID-ER",
+   "stage": "Delivered",
+   "status": "Delivered",
+   "nextGate": null,
+   "updated": "2026-11-30T15:07:00+05:30"
+  },
+  {
+   "id": "REQ-20261128-293170",
+   "process": "PID-NC",
+   "stage": "Proposal approval",
+   "status": "On hold",
+   "nextGate": "Proposal approval",
+   "updated": "2026-11-29T22:51:00+05:30"
+  },
+  {
+   "id": "REQ-2026-0001",
+   "process": "PID-ER",
+   "stage": "Security and compliance approval",
+   "status": "Waiting for an approver",
+   "nextGate": "Security and compliance approval",
+   "updated": "2026-11-27T19:10:00+05:30"
+  }
+ ],
+ "apis": [
+  {
+   "name": "xAI Responses API",
+   "on": true,
+   "health": "up",
+   "healthLabel": "On (default)",
+   "detail": "Default path for bounded model calls by Lead and the specialists."
+  },
+  {
+   "name": "xAI Collections",
+   "on": true,
+   "health": "up",
+   "healthLabel": "On",
+   "detail": "Knowledge search. Each collection is listed below, with who reads it."
+  },
+  {
+   "name": "xAI Management API usage",
+   "on": true,
+   "health": "attention",
+   "healthLabel": "This credential gets HTTP 403 for usage",
+   "detail": "Billing usage for the management credential. Delivery report reconcile stays off."
+  },
+  {
+   "name": "Cloudflare Workers",
+   "on": true,
+   "health": "up",
+   "healthLabel": "Up",
+   "detail": "The FDE worker that talks with visitors."
+  },
+  {
+   "name": "Cloudflare Pages",
+   "on": true,
+   "health": "up",
+   "healthLabel": "Up",
+   "detail": "The public intake website."
+  },
+  {
+   "name": "Cloudflare KV",
+   "on": true,
+   "health": "up",
+   "healthLabel": "In use",
+   "detail": "Public current-customer directory used by FDE."
+  },
+  {
+   "name": "Cloudflare Vectorize",
+   "on": false,
+   "health": "idle",
+   "healthLabel": "Not in use",
+   "detail": "No Vectorize index is on the account."
+  },
+  {
+   "name": "Workers AI",
+   "on": true,
+   "health": "up",
+   "healthLabel": "In use",
+   "detail": "Catalogue matching uses a small embeddings model."
+  },
+  {
+   "name": "Hugging Face",
+   "on": false,
+   "health": "idle",
+   "healthLabel": "Not in use",
+   "detail": "Release Desk does not call Hugging Face directly."
+  },
+  {
+   "name": "GitHub Actions",
+   "on": true,
+   "health": "up",
+   "healthLabel": "In use",
+   "detail": "CI checks on the harness and customer pull requests."
+  },
+  {
+   "name": "Cursor cloud agents",
+   "on": true,
+   "health": "up",
+   "healthLabel": "In use",
+   "detail": "Builder starts them to write the change and open the pull request."
+  }
+ ],
+ "collections": {
+  "enabled": true,
+  "health": "up",
+  "healthLabel": "On",
+  "managementUsage": {
+   "health": "attention",
+   "healthLabel": "This credential gets HTTP 403 for usage"
+  },
+  "items": [
+   {
+    "name": "releasedesk-synthetic-validation",
+    "shortId": "11bf0e2b",
+    "documents": 1,
+    "role": "customer",
+    "readers": "FDE, Change Analyst, Standards, Security and Builder",
+    "purpose": "Customer collection, searched only for that customer's requests"
+   },
+   {
+    "name": "releasedesk-empty-correction-test",
+    "shortId": "a300ed4f",
+    "documents": 0,
+    "role": "test",
+    "readers": "Harness only",
+    "purpose": "Empty test collection, not in the live search map and skipped by search"
+   },
+   {
+    "name": "Northwind Demo",
+    "shortId": "245ee64f",
+    "documents": 3,
+    "role": "customer",
+    "readers": "FDE, Change Analyst, Standards, Security and Builder",
+    "purpose": "Customer collection, searched only for that customer's requests"
+   },
+   {
+    "name": "Common Standards",
+    "shortId": "0dadb8b4",
+    "documents": 39,
+    "role": "org",
+    "readers": "FDE, Change Analyst, Standards, Security and Builder",
+    "purpose": "Shared Common Standards, read on every knowledge search"
+   }
+  ]
+ },
+ "parallel": {
+  "phase": 1,
+  "verdict": "partly",
+  "label": "Partly working",
+  "summary": "Some parallel groups overlapped in time; at least one group was staggered by more than a minute.",
+  "waves": [
+   {
+    "id": "REQ-FDE-20261201-fa02caacf4b0",
+    "stage": "Estimate",
+    "actors": [
+     "change-analyst",
+     "standards"
+    ],
+    "started": "2026-12-01T19:05:00.000Z",
+    "ended": "2026-12-01T19:08:00.000Z",
+    "overlapped": true,
+    "spanSeconds": 0
+   },
+   {
+    "id": "REQ-FDE-20261201-fa02caacf4b0",
+    "stage": "Security and compliance approval",
+    "actors": [
+     "standards",
+     "change-analyst"
+    ],
+    "started": "2026-12-01T19:20:00.000Z",
+    "ended": "2026-12-01T19:20:00.000Z",
+    "overlapped": true,
+    "spanSeconds": 0
+   },
+   {
+    "id": "REQ-FDE-20261201-fa02caacf4b0",
+    "stage": "Build",
+    "actors": [
+     "security",
+     "standards"
+    ],
+    "started": "2026-12-02T02:26:00.000Z",
+    "ended": "2026-12-02T02:26:00.000Z",
+    "overlapped": true,
+    "spanSeconds": 0
+   },
+   {
+    "id": "REQ-FDE-20261201-8505cd0cd88b",
+    "stage": "Estimate",
+    "actors": [
+     "builder",
+     "security",
+     "standards"
+    ],
+    "started": "2026-12-01T12:17:00.000Z",
+    "ended": "2026-12-01T12:24:00.000Z",
+    "overlapped": false,
+    "spanSeconds": 420
+   },
+   {
+    "id": "REQ-FDE-20261201-8505cd0cd88b",
+    "stage": "Security and compliance approval",
+    "actors": [
+     "standards",
+     "change-analyst"
+    ],
+    "started": "2026-12-01T12:55:00.000Z",
+    "ended": "2026-12-01T12:55:00.000Z",
+    "overlapped": true,
+    "spanSeconds": 0
+   },
+   {
+    "id": "REQ-FDE-20261201-8505cd0cd88b",
+    "stage": "Build",
+    "actors": [
+     "security",
+     "standards"
+    ],
+    "started": "2026-12-01T13:59:00.000Z",
+    "ended": "2026-12-01T13:59:00.000Z",
+    "overlapped": true,
+    "spanSeconds": 0
+   },
+   {
+    "id": "REQ-2026-0005",
+    "stage": "Estimate",
+    "actors": [
+     "change-analyst",
+     "standards"
+    ],
+    "started": "2026-11-30T07:21:00.000Z",
+    "ended": "2026-11-30T07:26:00.000Z",
+    "overlapped": false,
+    "spanSeconds": 300
+   },
+   {
+    "id": "REQ-2026-0005",
+    "stage": "Security and compliance approval",
+    "actors": [
+     "standards",
+     "change-analyst"
+    ],
+    "started": "2026-11-30T08:12:00.000Z",
+    "ended": "2026-11-30T08:12:00.000Z",
+    "overlapped": true,
+    "spanSeconds": 0
+   },
+   {
+    "id": "REQ-2026-0005",
+    "stage": "Build",
+    "actors": [
+     "security",
+     "standards"
+    ],
+    "started": "2026-11-30T09:33:30.000Z",
+    "ended": "2026-11-30T09:33:30.000Z",
+    "overlapped": true,
+    "spanSeconds": 0
+   }
+  ]
+ }
+}
