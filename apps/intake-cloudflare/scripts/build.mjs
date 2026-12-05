@@ -2,6 +2,7 @@
 // Builds dist/ for Cloudflare Pages (advanced mode). No dependencies, no network.
 //   dist/index.html, app.js, styles.css  <- apps/intake/public (one front end for both hosts)
 //   dist/_headers, dist/_routes.json      <- static/
+//   dist/desk.html, desk.js, desk.css     <- static/ (public Release Desk summary page; Cloudflare build only)
 //   dist/_worker.js                       <- src/catalogue-data.mjs + src/worker.mjs, one ES module
 // Also refreshes src/catalogue-data.mjs from apps/intake/private/catalogue.example.json.
 //
@@ -45,7 +46,9 @@ export function bundle(catalogueSrc, workerSrc) {
   return "// Built by apps/intake-cloudflare/scripts/build.mjs. Edit src/, not this file.\n" + data + "\n" + workerSrc.replace(importLine, "");
 }
 
-const STATIC_TYPES = { "index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "styles.css": "text/css; charset=utf-8" };
+const STATIC_TYPES = { "index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "styles.css": "text/css; charset=utf-8",
+  "desk.html": "text/html; charset=utf-8", "desk.js": "text/javascript; charset=utf-8", "desk.css": "text/css; charset=utf-8" };
+export const DESK_FILES = ["desk.html", "desk.js", "desk.css"];
 
 export function inlineStatic(workerJs, files) {
   const marker = "const INLINE_STATIC = {}; // replaced by scripts/build.mjs --inline-static";
@@ -68,7 +71,7 @@ export function build(outDir) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
   for (const f of ["index.html", "app.js", "styles.css"]) copyFileSync(join(phpApp, "public", f), join(outDir, f));
-  for (const f of ["_headers", "_routes.json"]) copyFileSync(join(root, "static", f), join(outDir, f));
+  for (const f of ["_headers", "_routes.json", ...DESK_FILES]) copyFileSync(join(root, "static", f), join(outDir, f));
   writeFileSync(join(outDir, "_worker.js"), bundle(catalogue, readFileSync(join(root, "src", "worker.mjs"), "utf8")));
   return outDir;
 }

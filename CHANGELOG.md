@@ -5,6 +5,7 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 ## [Unreleased]
 
 ### Added
+- Public Release Desk summary for intake.vishalmathur.org (`/desk`, `GET /api/desk-summary.json`): stages and counts only, opaque `Request N` labels, no names, prices, findings, links or paths. The box publishes it with `apps/intake-cloudflare/scripts/desk-summary-publish.mjs` (dry run by default) to the signed `POST /api/desk-update.php` (purpose key `desk-summary`, 300 s window, newer-only replay guard, 30/10 min rate limit, strict schema). New D1 migration `0002_desk_summary.sql`. Not deployed; see `apps/intake-cloudflare/DESK-SUMMARY.md`.
 - `npm run merge:risk` classifies a PR or file list against `governance/merge-risk.json` (low / medium / high). A PR takes the highest file tier; unknown paths default to medium. High-risk gate, finance, auth, CI, and deploy changes wait for Vishal. After two failed remediation rounds, stop and ask a human. Advisory only — not a required CI check. `--pr` applies a `ci.yml` test-only carve-out (medium) and upgrades intake/FDE worker diffs to high when they touch webhook-key, auth, Bearer, or secret handling lines.
 - `npm run customer:request` appends or updates a customer-store `requests[]` row via `upsertRequest` when Lead opens a request (`--customer`, `--request`, `--pid`, optional `--store`). Re-running the same request is idempotent. Lead's `public-intake-relay` and `open-request` skills run the CLI after opening. FDE counts these rows as `storeRequestCount`.
 

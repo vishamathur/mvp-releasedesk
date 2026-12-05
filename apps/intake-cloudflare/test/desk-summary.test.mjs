@@ -1,0 +1,238 @@
+// Public Release Desk summary: sanitizer (box side), signed update endpoint, public read endpoint and page.
+// The leak tests plant names, prices, findings, paths, emails, URLs and request ids in every state field and prove
+// none of them reach the payload, the stored row or the public response.
+import { test, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import worker, * as W from "../src/worker.mjs";
+import { testEnv, getReq, call, blockNetwork, purposeSign, ORIGIN, ROOT } from "./helpers.mjs";
+import { sanitizeStates, buildPayload, signDesk, publish, STATE_FILE_RE } from "../scripts/desk-summary-publish.mjs";
+
+let restore;
+beforeEach(() => { restore = blockNetwork(); });
+afterEach(() => restore());
+
+const NOW = Date.parse("2026-12-05T16:00:00Z");
+const nowS = () => Math.floor(Date.now() / 1000);
+const iso = (s) => new Date(s * 1000).toISOString().replace(".000Z", "Z");
+
+// Every planted marker below must never appear in any output.
+const PLANTED = [
+  "Acme Widgets Pvt Ltd", "Jane Q Customer", "Vishal Mathur", "jane@example.com", "offers@example.com", "INR 49,500", "49500", "₹2,69,500",
+  "https://github.com/vishamathur/secret-repo", "github.com", "/workspace/releasedesk-state", "C:\\\\Users\\\\x", "B1 critical unauthenticated KYC APIs",
+  "M1 repo protection", "REQ-FDE-20261205-b7919a634c7b", "b7919a634c7b", "thr_2026120579196347", "secret-repo", "<script>alert(1)</script>",
+  "javascript:alert(1)", "cust_1042", "approved by Vishal", "sk-live-PLANTED",
+];
+const P = (i) => PLANTED[i % PLANTED.length];
+
+function plantedState(pid = "PID-NC") {
+  return {
+    requestId: P(14), threadId: P(16), pid, processVersion: P(5), stage: "build", status: "ready-for-human", currentStage: "release-gate",
+    owner: P(2), customer: { name: P(0), legalName: P(0), contact: P(1), email: P(3), id: P(20) }, openedBy: P(2), openedAt: "2026-12-05T14:22:00+05:30",
+    target: { repo: P(17), url: P(8) }, finance: { totalInr: 49500, quote: P(5), bands: [42000, 50000, 62000], note: P(7) },
+    pendingGate: { gate: "release-gate", status: "pending", decidedBy: P(2), note: P(21) }, securityBlockers: [P(12), P(13)],
+    openSecurityBlockers: [P(12)], testGate: { result: "pass", securityBlockers: 0, openMediums: P(13), refs: [P(8), P(10)] },
+    conversation: P(1), evidence: [P(10), P(11)], decisions: [{ by: P(2), verbatim: P(21) }], conditions: [P(18), P(19)],
+    secretish: P(22),
+    transitions: [
+      { fromStage: null, toStage: "intake", at: "2026-12-05T14:22:00+05:30", by: P(2), reason: P(12) },
+      { fromStage: "build", toStage: "test-gate", at: "2026-12-05T21:59:00+05:30", actor: "lead", reason: P(13) },
+      { fromStage: "test-gate", toStage: "release-gate", at: "2026-12-05T21:59:00+05:30", actor: "lead", reason: P(8), humanDecision: P(21) },
+    ],
+  };
+}
+
+function assertNoLeak(text, where) {
+  for (const p of PLANTED) assert.ok(!text.includes(p), `${where} leaked ${JSON.stringify(p)}`);
+  assert.ok(!/REQ-|thr_|https?:|@|\/workspace|\\\\|INR|₹|<|>/.test(text), `${where} has a forbidden pattern`);
+}
+
+test("sanitizer: planted names, prices, findings, paths, emails, URLs and ids never reach the payload", () => {
+  const states = [
+    { file: "REQ-FDE-20261205-b7919a634c7b.json", state: plantedState("PID-NC") },
+    { file: "REQ-2026-0001.json", state: { ...plantedState("PID-ER"), status: "done", openedAt: "2026-12-06T00:00:00Z" } },
+  ];
+  const payload = buildPayload(states, NOW);
+  const text = JSON.stringify(payload);
+  assertNoLeak(text, "payload");
+  assert.deepEqual(Object.keys(payload).sort(), ["generatedAt", "requests", "schema", "v"]);
+  for (const r of payload.requests) assert.deepEqual(Object.keys(r).sort(), ["daysInStage", "label", "openBlockers", "stage", "status", "type"]);
+  assert.deepEqual(payload.requests.map((r) => r.label), ["Request 1", "Request 2"]);
+  assert.equal(payload.requests[0].stage, "release-gate");
+  assert.equal(payload.requests[0].status, "waiting-on-gate");
+  assert.equal(payload.requests[0].openBlockers, 0);
+  assert.equal(payload.requests[1].stage, "done");
+});
+
+test("sanitizer: free text planted in the allowlisted fields themselves is mapped to an enum or dropped", () => {
+  const evil = (over) => ({ ...plantedState("PID-ER"), transitions: [], ...over });
+  const rows = sanitizeStates([
+    { file: "REQ-2026-0002.json", state: evil({ stage: P(0), currentStage: P(8), status: P(3) }) },
+    { file: "REQ-2026-0003.json", state: evil({ pid: P(18) }) }, // unknown pid: whole row dropped
+    { file: "REQ-2026-0004.json", state: evil({ pid: "PID-ER", testGate: { securityOpenBlockers: P(12) }, openSecurityBlockers: P(13) }) },
+    { file: "../../etc/passwd", state: evil({}) }, // not a state file name: dropped
+    { file: "REQ-2026-0005.json", state: [P(0)] },
+    { file: "REQ-2026-0006.json", state: evil({ transitions: [{ toStage: P(0), at: "2026-12-01T00:00:00Z" }, { to: "build", at: P(8) }] }) },
+    { file: "REQ-2026-0007.json", state: evil({ testGate: { securityOpenBlockers: 1e9 }, openSecurityBlockers: undefined }) },
+  ], NOW);
+  assertNoLeak(JSON.stringify(rows), "rows");
+  assert.equal(rows.length, 4);
+  assert.deepEqual(rows[0], { label: "Request 1", type: "ER", stage: "other", status: "in-progress", daysInStage: null, openBlockers: 0 });
+  assert.equal(rows[1].openBlockers, null, "a non-integer count is unknown, never text");
+  assert.equal(rows[2].stage, "release-gate", "undated or non-stage transitions are ignored");
+  assert.equal(rows[3].openBlockers, null, "out-of-range counts are unknown");
+  assert.ok(STATE_FILE_RE.test("REQ-FDE-20261205-b7919a634c7b.json") && !STATE_FILE_RE.test("REQ-FDE-x-estimation.md"));
+});
+
+test("sanitizer: labels are ordinal by openedAt, days in stage counts from entry into the stage", () => {
+  const a = { pid: "PID-ER", status: "active", openedAt: "2026-12-01T00:00:00Z", transitions: [{ from: "intake", to: "build", at: "2026-12-02T16:00:00Z" }, { from: "build", to: "build", at: "2026-12-04T00:00:00Z" }] };
+  const b = { pid: "PID-NC", status: "waiting-requestor", openedAt: "2026-11-01T00:00:00Z", transitions: [] , stage: "intake" };
+  const rows = sanitizeStates([{ file: "REQ-2026-0009.json", state: a }, { file: "REQ-2026-0008.json", state: b }], NOW);
+  assert.deepEqual(rows.map((r) => [r.label, r.type]), [["Request 1", "NC"], ["Request 2", "ER"]]);
+  assert.equal(rows[0].daysInStage, 34); assert.equal(rows[0].status, "waiting-on-requester");
+  assert.equal(rows[1].daysInStage, 3, "a build->build re-entry does not reset the clock");
+});
+
+// ---------------------------------------------------------------- endpoint
+
+function deskReq(body, secret, { ts = nowS(), purpose = "desk-summary", sig } = {}) {
+  const raw = typeof body === "string" ? body : JSON.stringify(body);
+  const label = purpose === "desk-summary" ? "desk-summary.v1" : "lead-to-site.v1";
+  return new Request(ORIGIN + "/api/desk-update.php", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Intake-Timestamp": String(ts), "X-Intake-Signature": sig ?? purposeSign(secret, purpose, `${label}.${ts}.${raw}`), "CF-Connecting-IP": "198.51.100.20" },
+    body: raw,
+  });
+}
+const good = (over = {}) => ({ v: 1, schema: "desk-summary.v1", generatedAt: iso(nowS() - 5),
+  requests: [{ label: "Request 1", type: "NC", stage: "release-gate", status: "waiting-on-gate", daysInStage: 0, openBlockers: 0 },
+    { label: "Request 2", type: "ER", stage: "done", status: "done", daysInStage: 3, openBlockers: null }], ...over });
+
+test("desk-update: signed payload stored; public GET serves only allowlisted fields with server-computed totals", async () => {
+  const env = testEnv();
+  assert.equal((await call(worker, env, getReq("/api/desk-summary.json"))).status, 404);
+  const r = await call(worker, env, deskReq(good(), env.LEAD_HMAC_SECRET));
+  assert.equal(r.status, 200, r.text); assert.equal(r.json.requests, 2);
+  const g = await call(worker, env, getReq("/api/desk-summary.json"));
+  assert.equal(g.status, 200);
+  assert.equal(g.headers.get("Cache-Control"), "public, max-age=30");
+  assert.equal(g.headers.get("Access-Control-Allow-Origin"), null);
+  assert.ok(g.headers.get("Content-Security-Policy").includes("default-src 'self'"));
+  assert.equal(g.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.deepEqual(Object.keys(g.json).sort(), ["generatedAt", "ok", "requests", "schema", "totals", "v"]);
+  assert.equal(g.json.totals.requests, 2); assert.equal(g.json.totals.open, 1); assert.equal(g.json.totals.closed, 1);
+  assert.equal(g.json.totals.byStage["release-gate"], 1); assert.equal(g.json.totals.blockersUnknown, 1);
+  const post = await call(worker, env, new Request(ORIGIN + "/api/desk-summary.json", { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } }));
+  assert.equal(post.status, 405);
+  const getUpd = await call(worker, env, getReq("/api/desk-update.php"));
+  assert.equal(getUpd.status, 405); assert.equal(getUpd.headers.get("Access-Control-Allow-Origin"), null);
+});
+
+test("desk-update: auth: unsigned, wrong key, stale timestamp and a lead-to-site signature are all 401", async () => {
+  const env = testEnv();
+  const body = good();
+  const unsigned = new Request(ORIGIN + "/api/desk-update.php", { method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.21" }, body: JSON.stringify(body) });
+  assert.equal((await call(worker, env, unsigned)).status, 401);
+  assert.equal((await call(worker, env, deskReq(body, "x".repeat(64)))).status, 401);
+  assert.equal((await call(worker, env, deskReq(body, env.LEAD_HMAC_SECRET, { ts: nowS() - 301 }))).status, 401);
+  assert.equal((await call(worker, env, deskReq(body, env.LEAD_HMAC_SECRET, { purpose: "lead-to-site" }))).status, 401, "domain separated from lead-update");
+  assert.equal((await call(worker, env, deskReq(body, env.LEAD_HMAC_SECRET, { sig: "zz" }))).status, 401);
+  assert.equal((await call({ fetch: worker.fetch }, { ...env, LEAD_HMAC_SECRET: "" }, deskReq(body, "y".repeat(64)))).status, 401);
+  assert.equal((await call(worker, env, getReq("/api/desk-summary.json"))).status, 404, "nothing stored");
+});
+
+test("desk-update: schema is strict: extra fields, ids, free text, bad enums and out-of-range numbers are 400", async () => {
+  const env = testEnv();
+  const row = good().requests[0];
+  const bad = [
+    good({ extra: P(0) }),
+    good({ requests: [{ ...row, customer: P(0) }] }),
+    good({ requests: [{ ...row, label: P(14) }] }),
+    good({ requests: [{ ...row, label: "Request 1 " + P(0) }] }),
+    good({ requests: [{ ...row, stage: P(0) }] }),
+    good({ requests: [{ ...row, status: P(8) }] }),
+    good({ requests: [{ ...row, type: "PID-NC" }] }),
+    good({ requests: [{ ...row, daysInStage: "3" }] }),
+    good({ requests: [{ ...row, openBlockers: -1 }] }),
+    good({ requests: [{ ...row, openBlockers: 1.5 }] }),
+    good({ requests: [row, row] }),
+    good({ schema: "desk-summary.v2" }),
+    good({ generatedAt: "2026-12-05T16:00:00+05:30" }),
+    good({ generatedAt: iso(nowS() + 3600) }),
+    good({ requests: Array.from({ length: 201 }, (_, i) => ({ ...row, label: `Request ${i + 1}` })) }),
+    { ...good(), totals: { requests: 999 } },
+  ];
+  for (const b of bad) {
+    const r = await call(worker, env, deskReq(b, env.LEAD_HMAC_SECRET));
+    assert.ok(r.status === 400 || r.status === 413, `${r.status} ${JSON.stringify(b).slice(0, 120)}`);
+    assertNoLeak(r.text, "error response");
+  }
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM desk_summary").get().n, 0);
+});
+
+test("desk-update: replay and rollback: same payload is a duplicate, an older one is 409, a newer one replaces", async () => {
+  const env = testEnv();
+  const first = good({ generatedAt: iso(nowS() - 60) });
+  assert.equal((await call(worker, env, deskReq(first, env.LEAD_HMAC_SECRET))).status, 200);
+  const dup = await call(worker, env, deskReq(first, env.LEAD_HMAC_SECRET));
+  assert.equal(dup.status, 200); assert.equal(dup.json.duplicate, true);
+  const older = await call(worker, env, deskReq(good({ generatedAt: iso(nowS() - 120), requests: [] }), env.LEAD_HMAC_SECRET));
+  assert.equal(older.status, 409);
+  const sameTimeDifferent = await call(worker, env, deskReq(good({ generatedAt: first.generatedAt, requests: [] }), env.LEAD_HMAC_SECRET));
+  assert.equal(sameTimeDifferent.status, 409);
+  assert.equal((await call(worker, env, deskReq(good({ generatedAt: iso(nowS() - 1), requests: [] }), env.LEAD_HMAC_SECRET))).status, 200);
+  assert.equal((await call(worker, env, getReq("/api/desk-summary.json"))).json.totals.requests, 0);
+});
+
+test("desk-update: size cap 413 and rate limit 429", async () => {
+  const env = testEnv();
+  const big = JSON.stringify(good()).replace('"requests"', `"pad":"${"a".repeat(17000)}","requests"`);
+  assert.equal((await call(worker, env, deskReq(big, env.LEAD_HMAC_SECRET))).status, 413);
+  let last;
+  for (let i = 0; i < W.DESK_UPDATE_RATE_MAX + 1; i++) last = await call(worker, env, deskReq(good({ generatedAt: iso(nowS() - 200 + i) }), env.LEAD_HMAC_SECRET));
+  assert.equal(last.status, 429); assert.ok(Number(last.headers.get("Retry-After")) >= 1);
+});
+
+test("desk-summary GET: a tampered stored row is never served; missing table is 503", async () => {
+  const env = testEnv();
+  env.DB.raw.prepare("INSERT INTO desk_summary (id, summary_json, generated_at, updated_at) VALUES (1, ?, ?, ?)")
+    .run(JSON.stringify({ ...good(), requests: [{ ...good().requests[0], label: P(14), note: P(0) }] }), nowS(), nowS());
+  const r = await call(worker, env, getReq("/api/desk-summary.json"));
+  assert.equal(r.status, 503); assertNoLeak(r.text, "tampered GET");
+  env.DB.raw.exec("DROP TABLE desk_summary");
+  assert.equal((await call(worker, env, getReq("/api/desk-summary.json"))).status, 503);
+});
+
+test("publisher: signs exactly as the site verifies, end to end, and a dry run builds without a key or network", async () => {
+  const env = testEnv();
+  const states = [{ file: "REQ-FDE-20261205-b7919a634c7b.json", state: plantedState("PID-NC") }];
+  const payload = buildPayload(states);
+  const fetchImpl = (url, init) => worker.fetch(new Request(url, { ...init, headers: { ...init.headers, "CF-Connecting-IP": "198.51.100.30" } }), env, { waitUntil() {} });
+  const r = await publish(payload, { url: ORIGIN, env: { RELEASEDESK_INTAKE_HMAC_SECRET: env.LEAD_HMAC_SECRET }, fetchImpl });
+  assert.deepEqual(r, { status: 200, ok: true, error: null });
+  const g = await call(worker, env, getReq("/api/desk-summary.json"));
+  assertNoLeak(g.text, "public GET");
+  assertNoLeak(env.DB.raw.prepare("SELECT summary_json FROM desk_summary").get().summary_json, "stored row");
+  await assert.rejects(publish(payload, { url: ORIGIN, env: {}, fetchImpl }), /signing key missing/);
+  await assert.rejects(publish(payload, { url: "http://intake.vishalmathur.org", env: { RELEASEDESK_INTAKE_HMAC_SECRET: env.LEAD_HMAC_SECRET }, fetchImpl }), /https/);
+  assert.equal(signDesk("k".repeat(32), "1700000000", "{}").length, 64);
+});
+
+// ---------------------------------------------------------------- page
+
+test("desk page: same-origin assets only, no inline script or style, textContent rendering, every id exists", () => {
+  const html = readFileSync(join(ROOT, "static", "desk.html"), "utf8");
+  const js = readFileSync(join(ROOT, "static", "desk.js"), "utf8");
+  const css = readFileSync(join(ROOT, "static", "desk.css"), "utf8");
+  assert.ok(!/https?:\/\/|\/\/[a-z]/i.test(html + css), "no third-party URLs or fonts");
+  assert.ok(!/<script(?![^>]*\bsrc="\/desk\.js")/.test(html), "only the same-origin desk.js script");
+  assert.ok(!/<style|\sstyle=|\son[a-z]+=/i.test(html), "no inline style or handlers (CSP style-src/script-src 'self')");
+  assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*["']/.test(js), "no HTML-string sinks");
+  assert.ok(!/@import|url\(/.test(css));
+  const fetches = [...js.matchAll(/fetch\(\s*"([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(fetches, ["/api/desk-summary.json"]);
+  for (const id of [...js.matchAll(/\$\("([^"]+)"\)/g)].map((m) => m[1])) assert.ok(html.includes(`id="${id}"`), id);
+  assert.match(js, /textContent/);
+  assert.equal(W.inlineStaticFile("/desk", { "/desk.html": { type: "text/html", body: "d" } }).body, "d");
+});
