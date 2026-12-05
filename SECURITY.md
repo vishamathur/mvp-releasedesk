@@ -15,3 +15,4 @@ Do not open a public issue. Report privately through GitHub's **Report a vulnera
 ## Supported versions
 
 Only `main` is supported.
+<!-- enforcement test, do not merge -->
