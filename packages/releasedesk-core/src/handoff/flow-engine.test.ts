@@ -66,7 +66,7 @@ function types(actions: { type: string }[]): string[] {
 
 describe("flow rules and process spine", () => {
   it("keeps PID-ER and PID-NC spines and human gates on process 1.1.0", () => {
-    expect(FLOW_RULES_VERSION).toBe("1.0.0");
+    expect(FLOW_RULES_VERSION).toBe("1.1.0");
     expect(FLOW_PROCESS_VERSION).toBe("1.1.0");
     const er = processes.find((p) => p.id === "PID-ER")!;
     const nc = processes.find((p) => p.id === "PID-NC")!;
@@ -207,6 +207,20 @@ describe("PID-ER happy path", () => {
       }),
     );
     current = result.state;
+    // flow-rules 1.1.0: Security is in the same-turn estimation wave too.
+    expect(current.waitingOn).toContain("security");
+    result = step(
+      current,
+      msg({
+        kind: "consult",
+        from: "security",
+        to: "lead",
+        stage: "estimation",
+        action: "return",
+        summary: "security note",
+      }),
+    );
+    current = result.state;
     result = step(
       current,
       msg({
@@ -246,7 +260,12 @@ describe("PID-ER happy path", () => {
     expect(result.actions.some((a) => a.type === "handoff" && a.to === "security" && a.kind === "stage-handoff")).toBe(
       true,
     );
-    expect(result.actions.some((a) => a.type === "handoff" && a.to === "standards" && a.sameTurnAsHandoff)).toBe(true);
+    // flow-rules 1.1.0: Standards and Change Analyst already answered at estimation on the same
+    // requirements hash, so the security gate reuses that evidence instead of re-consulting.
+    expect(
+      result.actions.some((a) => a.type === "reuse-evidence" && a.actor === "standards" && a.reason === "prior-stage"),
+    ).toBe(true);
+    expect(result.actions.some((a) => a.type === "handoff" && a.to === "standards")).toBe(false);
 
     result = step(
       current,
@@ -732,5 +751,95 @@ describe("PID-NC prefix and parallel estimation", () => {
     expect(entered.actions.some((a) => a.type === "handoff" && a.to === "change-analyst" && a.kind === "stage-handoff")).toBe(
       true,
     );
+  });
+});
+
+describe("flow-rules 1.1.0 parallel estimation wave", () => {
+  function atEstimation(): ReturnType<typeof step> {
+    let current = stateOf();
+    current = step(current, null).state;
+    return step(
+      current,
+      msg({ kind: "consult", from: "fde", to: "lead", stage: "intake", action: "return", summary: "baseline ready" }),
+    );
+  }
+
+  it("PID-ER: dispatches Change Analyst, Security and Standards in the same turn", () => {
+    const result = atEstimation();
+    expect(result.state.stage).toBe("estimation");
+    const sends = result.actions.filter((a) => a.type === "handoff");
+    expect(sends.some((a) => a.type === "handoff" && a.to === "change-analyst" && a.kind === "stage-handoff")).toBe(true);
+    const consults = sends.filter((a) => a.type === "handoff" && a.kind === "consult");
+    expect(consults.map((a) => (a.type === "handoff" ? a.to : "")).sort()).toEqual(["security", "standards"]);
+    expect(consults.every((a) => a.type === "handoff" && a.sameTurnAsHandoff === true)).toBe(true);
+    expect([...result.state.waitingOn].sort()).toEqual(["change-analyst", "security", "standards"]);
+  });
+
+  it("does not advance to the finance gate until every wave member has returned", () => {
+    let current = atEstimation().state;
+    current = step(
+      current,
+      msg({ kind: "stage-return", from: "change-analyst", to: "lead", stage: "estimation", action: "return", summary: "estimate" }),
+    ).state;
+    expect(current.stage).toBe("estimation");
+    current = step(
+      current,
+      msg({ kind: "consult", from: "standards", to: "lead", stage: "estimation", action: "return", summary: "std" }),
+    ).state;
+    expect(current.stage).toBe("estimation");
+    const last = step(
+      current,
+      msg({ kind: "consult", from: "security", to: "lead", stage: "estimation", action: "return", summary: "sec" }),
+    );
+    expect(last.state.stage).toBe("finance-approval");
+    expect(last.state.status).toBe("waiting-human");
+  });
+
+  function financeApproved(requirementsSha256: string) {
+    let current = atEstimation().state;
+    for (const from of ["standards", "security"] as const) {
+      current = step(current, msg({ kind: "consult", from, to: "lead", stage: "estimation", action: "return", summary: "ok" })).state;
+    }
+    current = step(
+      current,
+      msg({ kind: "stage-return", from: "change-analyst", to: "lead", stage: "estimation", action: "return", summary: "estimate" }),
+    ).state;
+    return step(
+      current,
+      msg({
+        kind: "stage-return",
+        from: "change-analyst",
+        to: "lead",
+        stage: "finance-approval",
+        action: "return",
+        summary: "finance approved",
+        requirementsSha256,
+        humanGate: {
+          gate: "finance-approval",
+          status: "approved",
+          decidedBy: "Vishal Mathur (Finance partner)",
+          note: gateNote("APPROVE", "finance-approval"),
+        },
+      }),
+    );
+  }
+
+  it("security gate reuses estimation evidence on the same requirements hash, but still raises the human gate", () => {
+    const result = financeApproved(REQ_SHA);
+    expect(result.state.stage).toBe("security-compliance-approval");
+    const reused = result.actions.filter((a) => a.type === "reuse-evidence").map((a) => (a.type === "reuse-evidence" ? a.actor : ""));
+    expect(reused.sort()).toEqual(["change-analyst", "standards"]);
+    expect(result.actions.some((a) => a.type === "handoff" && a.to === "security" && a.kind === "stage-handoff")).toBe(true);
+    expect(result.actions.some((a) => a.type === "raise-human-gate" && a.gate === "security-compliance-approval")).toBe(true);
+    expect(result.state.pendingGate).toBe("security-compliance-approval");
+  });
+
+  it("security gate re-consults when the requirements hash changed after estimation", () => {
+    const result = financeApproved("44".repeat(32));
+    const consults = result.actions
+      .filter((a) => a.type === "handoff" && a.kind === "consult")
+      .map((a) => (a.type === "handoff" ? a.to : ""));
+    expect(consults.sort()).toEqual(["change-analyst", "standards"]);
+    expect(result.actions.some((a) => a.type === "reuse-evidence")).toBe(false);
   });
 });
