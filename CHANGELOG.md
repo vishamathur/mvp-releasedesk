@@ -5,6 +5,7 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 ## [Unreleased]
 
 ### Added
+- `npm run merge:risk` classifies a PR or file list against `governance/merge-risk.json` (low / medium / high). A PR takes the highest file tier; unknown paths default to medium. High-risk gate, finance, auth, CI, and deploy changes wait for Vishal. After two failed remediation rounds, stop and ask a human. Advisory only — not a required CI check.
 - `npm run customer:request` appends or updates a customer-store `requests[]` row via `upsertRequest` when Lead opens a request (`--customer`, `--request`, `--pid`, optional `--store`). Re-running the same request is idempotent. Lead's `public-intake-relay` and `open-request` skills run the CLI after opening. FDE counts these rows as `storeRequestCount`.
 
 ### Fixed
