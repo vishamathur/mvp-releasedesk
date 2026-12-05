@@ -247,7 +247,23 @@ function emitConsults(
         !state.reviews.some(
           (row) => row.actor === "security" && row.commitSha.toLowerCase() === state.headSha!.toLowerCase(),
         );
-      const decision = alreadyReviewed
+      const priorStageMatch =
+        !alreadyReviewed && kind === "consult" && sha256
+          ? (group.reuseFromStages ?? []).some((prior) =>
+              decideEvidenceReuse({
+                rows: state.evidence,
+                current: {
+                  requestId: state.requestId,
+                  artifactType: prior,
+                  sha256,
+                  producingActor: actor,
+                  policyVersion: null,
+                  commitSha: null,
+                },
+              }).action === "reuse",
+            )
+          : false;
+      const decision = alreadyReviewed || priorStageMatch
         ? ({ action: "reuse" as const, row: state.evidence[0]! })
         : decideEvidenceReuse({
             rows: state.evidence,
@@ -262,7 +278,7 @@ function emitConsults(
             mandatoryIndependent: newSecurityHead,
           });
       if (decision.action === "reuse" && sha256) {
-        actions.push({ type: "reuse-evidence", actor, stage: stageId, reason: alreadyReviewed ? "head-sha" : "match" });
+        actions.push({ type: "reuse-evidence", actor, stage: stageId, reason: alreadyReviewed ? "head-sha" : priorStageMatch ? "prior-stage" : "match" });
         if (kind === "review") recordReview(state, actor, state.headSha!);
       } else {
         actions.push({

@@ -10,7 +10,7 @@
 import type { HumanGateId, ProcessId, TeammateId } from "./process-defs.js";
 
 export const FLOW_RULES_ID = "flow-rules" as const;
-export const FLOW_RULES_VERSION = "1.0.0" as const;
+export const FLOW_RULES_VERSION = "1.1.0" as const;
 /** Process JSON version this overlay was written against. */
 export const FLOW_PROCESS_VERSION = "1.1.0" as const;
 
@@ -24,6 +24,12 @@ export type ParallelGroup = {
   kind: ParallelKind;
   reuseKeys: readonly EvidenceKey[];
   sameTurnAsHandoff?: boolean;
+  /**
+   * Earlier stages whose evidence (same requestId, actor, requirementsSha256)
+   * may be reused instead of a fresh consult. Never used for human-gate
+   * decisions themselves, only for teammate consult input.
+   */
+  reuseFromStages?: readonly string[];
 };
 
 export const PARALLEL_GROUPS: Record<
@@ -33,7 +39,12 @@ export const PARALLEL_GROUPS: Record<
   "PID-ER": {
     intake: [{ actors: ["fde"], kind: "consult", reuseKeys: ["requirementsSha256"] }],
     estimation: [
-      { actors: ["standards"], kind: "consult", reuseKeys: ["requirementsSha256", "scopeSha256"] },
+      {
+        actors: ["security", "standards"],
+        kind: "consult",
+        reuseKeys: ["requirementsSha256", "scopeSha256"],
+        sameTurnAsHandoff: true,
+      },
     ],
     "security-compliance-approval": [
       {
@@ -41,6 +52,7 @@ export const PARALLEL_GROUPS: Record<
         kind: "consult",
         reuseKeys: ["requirementsSha256", "scopeSha256"],
         sameTurnAsHandoff: true,
+        reuseFromStages: ["estimation"],
       },
     ],
     build: [
@@ -61,6 +73,7 @@ export const PARALLEL_GROUPS: Record<
         actors: ["builder", "security", "standards"],
         kind: "consult",
         reuseKeys: ["requirementsSha256", "scopeSha256"],
+        sameTurnAsHandoff: true,
       },
     ],
     "security-compliance-approval": [
@@ -69,6 +82,7 @@ export const PARALLEL_GROUPS: Record<
         kind: "consult",
         reuseKeys: ["requirementsSha256", "scopeSha256"],
         sameTurnAsHandoff: true,
+        reuseFromStages: ["estimation"],
       },
     ],
     build: [
