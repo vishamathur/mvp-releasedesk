@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -15,19 +15,46 @@ describe("FDE bot pack", () => {
     }
   });
 
-  it("every bot's validate-handoff copy is identical and knows the FDE and the requirements fields", () => {
-    const canonical = read("grok-bots/skills/validate-handoff.skill.md");
-    expect(canonical).toMatch(/fde_only_with_lead/);
-    expect(canonical).toMatch(/requirementsRef/);
+  it("validate-handoff and raise-human-gate live once in grok-bots/shared/skills and are never copied per bot", () => {
+    const handoff = read("grok-bots/shared/skills/validate-handoff.md");
+    expect(handoff).toMatch(/fde_only_with_lead/);
+    expect(handoff).toMatch(/requirementsRef/);
+    const gate = read("grok-bots/shared/skills/raise-human-gate.md");
+    for (const phrase of [
+      "Security partner",
+      "Finance partner",
+      "Customer sponsor",
+      "Release manager",
+      "verbatim",
+      "rule:er-release-auto",
+      "combined-fin-sec-card",
+      "OWNER QUESTIONS",
+      "SELF-CHECK",
+    ]) {
+      expect(gate, phrase).toContain(phrase);
+    }
     for (const bot of readdirSync(path.join(root, "grok-bots/bots"))) {
-      const file = path.join("grok-bots/bots", bot, "skills/validate-handoff.md");
-      let copy: string;
-      try {
-        copy = read(file);
-      } catch {
-        continue;
+      for (const shared of ["validate-handoff.md", "raise-human-gate.md"]) {
+        expect(existsSync(path.join(root, "grok-bots/bots", bot, "skills", shared)), `${bot}/${shared}`).toBe(false);
       }
-      expect(copy, file).toBe(canonical);
+    }
+  });
+
+  it("every skill source in the definitions exists and shared skills are embedded in each user's onboarding", () => {
+    const catalog = JSON.parse(read("grok-bots/definitions/catalog.json"));
+    for (const shared of catalog.sharedSkills) {
+      expect(existsSync(path.join(root, shared.source)), shared.source).toBe(true);
+      for (const bot of shared.usedBy) {
+        const onboarding = read(`grok-bots/personas/${bot}.onboarding.md`);
+        expect(onboarding, `${bot} onboarding embeds ${shared.name}`).toContain(read(shared.source).trimEnd());
+      }
+    }
+    for (const file of readdirSync(path.join(root, "grok-bots/definitions"))) {
+      if (file === "catalog.json") continue;
+      const def = JSON.parse(read(`grok-bots/definitions/${file}`));
+      for (const skill of def.skills ?? []) {
+        if (skill.source) expect(existsSync(path.join(root, skill.source)), skill.source).toBe(true);
+      }
     }
   });
 

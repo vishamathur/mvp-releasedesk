@@ -27,7 +27,8 @@
         "REJECT the sender on the first failure"
       ],
       "requiresApproval": [],
-      "output": "Accept or REJECT"
+      "output": "Accept or REJECT",
+      "source": "grok-bots/shared/skills/validate-handoff.md"
     },
     {
       "name": "check-compliance",

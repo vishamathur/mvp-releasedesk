@@ -2,7 +2,7 @@
 
 Roster (≥3 specialists): **Lead**, **Change Analyst**, **Standards**, **Security**, **Builder**.
 
-**FDE** (forward-deployed engineer) is an app-only teammate like Intake and the Log: Lead consults it once per request at intake for the requirements baseline (`fde-requirements.v1`, seven areas, hashed revisions). It owns no stage or gate, talks to Lead only and takes no API key. Change Analyst keeps estimation, finance-approval and the proposal. See `docs/bots/fde.md`. It exists in the Grok Bot app as `6aadebc2-e5fa-4a9d-a36b-b4292129921e` (registry status `created_in_grok_bot_app`).
+**FDE** (forward-deployed engineer) is an app-only teammate like the Log: Lead consults it once per request at intake for the requirements baseline (`fde-requirements.v1`, seven areas, hashed revisions). It owns no stage or gate, talks to Lead only and takes no API key. Change Analyst keeps estimation, finance-approval and the proposal. See `docs/bots/fde.md`. It exists in the Grok Bot app as `6aadebc2-e5fa-4a9d-a36b-b4292129921e` (registry status `created_in_grok_bot_app`).
 
 Each bot definition aligns to Grok Bot fields: **persona · skills · routines · connectors** (plus teammates/channels).
 

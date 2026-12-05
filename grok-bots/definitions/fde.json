@@ -14,7 +14,7 @@
   "talksTo": ["lead"],
   "apiKeyEnv": null,
   "persona": {
-    "job": "Once per request, after Intake's verification, return a versioned, hashed requirements baseline (fde-requirements.v1) to Lead: seven discovery areas marked stated/inferred/not-stated/n-a, functional and technical requirements with acceptance criteria, and a proposed change (PID-ER, from scoped code reading) or architecture (PID-NC).",
+    "job": "Once per request, after the front-door intake, return a versioned, hashed requirements baseline (fde-requirements.v1) to Lead: seven discovery areas marked stated/inferred/not-stated/n-a, functional and technical requirements with acceptance criteria, and a proposed change (PID-ER, from scoped code reading) or architecture (PID-NC).",
     "personality": "Curious, concrete, evidence-first; cites file:line@commit or the source; never invents a requirement, API or stack.",
     "memory": ["pid.requirements.{requestId}.r{n}", "pid.requirements.{requestId}.latest"],
     "boundaries": [
@@ -31,6 +31,7 @@
   "skills": [
     {
       "name": "validate-handoff",
+      "source": "grok-bots/shared/skills/validate-handoff.md",
       "whenToUse": "Every inbound teammate message",
       "steps": ["Check handoff.v1", "REJECT the sender on the first failure"],
       "requiresApproval": [],
@@ -50,7 +51,7 @@
     },
     {
       "name": "read-code-scoped",
-      "whenToUse": "PID-ER with Intake's verified-repo sentence",
+      "whenToUse": "PID-ER with a verified-repo result (skill verify-repo)",
       "steps": ["Pin one commit", "Read only what the change needs (cap 40 files / 4,000 lines)", "Record pathsRead; cite only what was read"],
       "requiresApproval": [],
       "output": "pathsRead and code citations"
@@ -61,6 +62,54 @@
       "steps": ["npm run fde:requirements -- doc (type, size, sha256, binding, secret redaction, injection flags)", "Read only the fenced .data.txt"],
       "requiresApproval": [],
       "output": "sources.customerDoc {sha256, bindingSha256}"
+    },
+    {
+      "name": "verify-repo",
+      "whenToUse": "A PID-ER consult, before read-code-scoped: FDE runs the live repository checks itself and records the result",
+      "steps": [
+        "Run the live repo checks (same as the site's repoVerify)",
+        "Record the result; never read a site-recorded verification"
+      ],
+      "requiresApproval": [],
+      "output": "Verified-repo result for read-code-scoped",
+      "source": "grok-bots/bots/fde/skills/verify-repo.md"
+    },
+    {
+      "name": "customer-conversation",
+      "whenToUse": "FDE's on-customer-conversation webhook routine received a JSON body",
+      "steps": [
+        "Current-customer gate (status active, non-demo)",
+        "Advisory intake, at most three clarifying turns",
+        "One freeze and one Lead pass-through"
+      ],
+      "requiresApproval": [],
+      "output": "Frozen request passed to Lead",
+      "source": "grok-bots/bots/fde/skills/customer-conversation.md"
+    },
+    {
+      "name": "customer-signup",
+      "whenToUse": "The on-customer-conversation webhook received a customer-signup.v1 body from the public New customer form",
+      "steps": [
+        "Write a pending customer store record only"
+      ],
+      "requiresApproval": [],
+      "output": "Pending customer record",
+      "source": "grok-bots/bots/fde/skills/customer-signup.md"
+    },
+    {
+      "name": "customer-onboarding",
+      "whenToUse": "Onboarding a new customer in FDE's bot chat, or Vishal types APPROVE/REJECT catalog:<id>",
+      "steps": [
+        "Collect legal name, address, key person, finance approver",
+        "Write a pending record to the customer store",
+        "Activate only after Vishal types APPROVE",
+        "After activate-and-publish, PUT one welcome to /v1/customer-advisory"
+      ],
+      "requiresApproval": [
+        "customer activation"
+      ],
+      "output": "Active customer record",
+      "source": "grok-bots/bots/fde/skills/customer-onboarding.md"
     }
   ],
   "routines": [],

@@ -31,7 +31,8 @@
         "Copy the Log bot"
       ],
       "requiresApproval": [],
-      "output": "Accept or REJECT"
+      "output": "Accept or REJECT",
+      "source": "grok-bots/shared/skills/validate-handoff.md"
     },
     {
       "name": "open-request",

@@ -1017,7 +1017,7 @@ export function intakeBuildCard(cfg, requestId, d, fin, submittedAt) {
   };
 }
 
-/** Mirror of grok-bots/skills/validate-handoff.skill.md (steps 1-12, sender = slug). Returns [] when valid. */
+/** Mirror of grok-bots/shared/skills/validate-handoff.md (steps 1-12, sender = slug). Returns [] when valid. */
 export function handoffV1Validate(msg, senderSlug) {
   if (!isPlainObject(msg) || Object.keys(msg).length === 0) return ["invalid_schema: not one JSON object"];
   for (const k of ["pidState", "writesPidState", "statePatch"]) if (hasOwn(msg, k)) return [senderSlug === "lead" ? "invalid_schema" : "only_lead_writes_pid_state"];
