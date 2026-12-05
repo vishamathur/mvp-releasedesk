@@ -9,7 +9,7 @@ import {
   type ProcessId,
   type TeammateId,
 } from "./process-defs.js";
-import { FLOW_PROCESS_VERSION } from "./flow-rules.js";
+import { ESTIMATION_COMPLETES_ON, FLOW_PROCESS_VERSION, PARALLEL_GROUPS } from "./flow-rules.js";
 import { initialFlowState, type FlowChecks, type FlowState, type HeadReview } from "./flow-engine.js";
 import type { EvidenceRow } from "./evidence.js";
 
@@ -219,6 +219,37 @@ export type FlowStateLoad =
   | { ok: true; state: FlowState }
   | { ok: false; errors: string[] };
 
+
+function waitingOnOf(
+  raw: Record<string, unknown>,
+  stage: string,
+  pid: ProcessId,
+  evidence: EvidenceRow[],
+  owner: TeammateId,
+): TeammateId[] {
+  if (Array.isArray(raw.waitingOn)) {
+    return raw.waitingOn.filter((id): id is TeammateId => typeof id === "string" && isTeammateId(id));
+  }
+  if (stage === "intake") return [];
+  const actors = new Set<TeammateId>();
+  if (owner && owner !== "lead") actors.add(owner);
+  if (stage === "estimation") actors.add(ESTIMATION_COMPLETES_ON);
+  const groups = PARALLEL_GROUPS[pid][stage] ?? [];
+  for (const group of groups) {
+    for (const actor of group.actors) actors.add(actor);
+  }
+  const dispatch = raw.dispatch;
+  if (isRecord(dispatch)) {
+    for (const key of Object.keys(dispatch)) {
+      const parts = key.split("|");
+      const actor = parts[1];
+      if (parts.length >= 5 && parts[3] === stage && actor && isTeammateId(actor)) actors.add(actor);
+    }
+  }
+  const returned = new Set(evidence.filter((row) => row.artifactType === stage).map((row) => row.producingActor));
+  return [...actors].filter((actor) => !returned.has(actor));
+}
+
 export function flowStateFromRequestRecord(raw: unknown): FlowStateLoad {
   if (!isRecord(raw)) return { ok: false, errors: ["State file must be a JSON object"] };
   const requestId = asString(raw.requestId);
@@ -266,11 +297,13 @@ export function flowStateFromRequestRecord(raw: unknown): FlowStateLoad {
   state.finance = financeOf(raw);
   state.release = releaseOf(raw);
   if (raw.customerActive === true) state.customerActive = true;
+  state.waitingOn = waitingOnOf(raw, stage, pid, evidence, owner);
   if (merged) state.status = "merged";
   else if (blocked) state.status = "blocked";
   else if (state.pendingGate) state.status = "waiting-human";
   else if (stage === "build") state.status = "waiting-build";
   else if (stage === "test-gate") state.status = "waiting-checks";
+  else if (state.waitingOn.length > 0) state.status = "waiting-consult";
   return { ok: true, state };
 }
 

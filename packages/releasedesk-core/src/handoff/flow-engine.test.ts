@@ -66,7 +66,7 @@ function types(actions: { type: string }[]): string[] {
 
 describe("flow rules and process spine", () => {
   it("keeps PID-ER and PID-NC spines and human gates on process 1.1.0", () => {
-    expect(FLOW_RULES_VERSION).toBe("1.2.0");
+    expect(FLOW_RULES_VERSION).toBe("1.2.1");
     expect(FLOW_PROCESS_VERSION).toBe("1.1.0");
     const er = processes.find((p) => p.id === "PID-ER")!;
     const nc = processes.find((p) => p.id === "PID-NC")!;
@@ -965,5 +965,71 @@ describe("matchesAuthDataPath", () => {
     for (const f of ["README.md", "docs/guide.md", "src/footer.ts", "public/index.html", "config/site.json"]) {
       expect(matchesAuthDataPath(f), f).toBe(false);
     }
+  });
+});
+
+describe("flow-rules 1.2.1: estimation completes only on the Change Analyst stage-return", () => {
+  function atEstimationCleared(): FlowState {
+    let current = stateOf();
+    current = step(current, null).state;
+    current = step(
+      current,
+      msg({ kind: "consult", from: "fde", to: "lead", stage: "intake", action: "return", summary: "baseline ready" }),
+    ).state;
+    // Live CLI load: the state file does not persist waitingOn.
+    return { ...current, waitingOn: [], status: "waiting-consult" };
+  }
+
+  it("a Standards consult-return does not leave estimation or raise the combined card", () => {
+    const result = step(
+      atEstimationCleared(),
+      msg({ kind: "consult", from: "standards", to: "lead", stage: "estimation", action: "return", summary: "standards note" }),
+    );
+    expect(result.state.stage).toBe("estimation");
+    expect(result.state.status).toBe("waiting-consult");
+    expect(result.state.pendingGate).toBeNull();
+    expect(result.state.combinedGates).toBeUndefined();
+    expect(result.actions.some((a) => a.type === "raise-human-gate")).toBe(false);
+    expect(result.actions.some((a) => a.type === "record-transition")).toBe(false);
+    expect(result.actions).toContainEqual(expect.objectContaining({ type: "none" }));
+    expect(result.state.waitingOn).toEqual(expect.arrayContaining(["change-analyst"]));
+    expect(result.state.waitingOn).not.toContain("standards");
+    expect(result.state.evidence.some((row) => row.producingActor === "standards" && row.artifactType === "estimation")).toBe(
+      true,
+    );
+  });
+
+  it("a Security consult-return is also evidence only", () => {
+    const result = step(
+      atEstimationCleared(),
+      msg({ kind: "consult", from: "security", to: "lead", stage: "estimation", action: "return", summary: "security note" }),
+    );
+    expect(result.state.stage).toBe("estimation");
+    expect(result.actions.some((a) => a.type === "raise-human-gate" || a.type === "record-transition")).toBe(false);
+    expect(result.state.waitingOn).toEqual(expect.arrayContaining(["change-analyst"]));
+  });
+
+  it("the Change Analyst stage-return still waits for outstanding wave consults", () => {
+    const result = step(
+      atEstimationCleared(),
+      msg({ kind: "stage-return", from: "change-analyst", to: "lead", stage: "estimation", action: "return", summary: "estimate" }),
+    );
+    expect(result.state.stage).toBe("estimation");
+    expect(result.actions.some((a) => a.type === "raise-human-gate")).toBe(false);
+    expect(result.state.waitingOn.sort()).toEqual(["security", "standards"]);
+  });
+
+  it("after every wave member has returned, the Change Analyst stage-return may advance", () => {
+    let current = atEstimationCleared();
+    current = step(current, msg({ kind: "consult", from: "standards", to: "lead", stage: "estimation", action: "return", summary: "s" })).state;
+    current = { ...current, waitingOn: [] };
+    current = step(current, msg({ kind: "consult", from: "security", to: "lead", stage: "estimation", action: "return", summary: "s" })).state;
+    current = { ...current, waitingOn: [] };
+    const result = step(
+      current,
+      msg({ kind: "stage-return", from: "change-analyst", to: "lead", stage: "estimation", action: "return", summary: "estimate" }),
+    );
+    expect(result.state.stage).toBe("security-compliance-approval");
+    expect(result.actions.some((a) => a.type === "raise-human-gate")).toBe(true);
   });
 });
