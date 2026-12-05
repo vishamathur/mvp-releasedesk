@@ -61,6 +61,11 @@ npm run merge:risk -- --pr 132
 npm run merge:risk -- --files packages/releasedesk-core/src/handoff/flow-rules.ts
 ```
 
+`--pr` also applies two diff-content checks, which `--files` (path-only) does not:
+
+- A change to `.github/workflows/ci.yml` that only adds a test step or script to the existing `test` job is medium. Any other workflow change stays high.
+- Edits to `apps/intake-cloudflare/src/worker.mjs` and `apps/fde-relay-hosted/worker.mjs` stay medium unless the diff touches webhook-key, auth, Bearer, or secret handling lines (patterns and limits are in `scripts/merge-risk.ts`). A missing worker patch is treated as high.
+
 The checker is advisory. It is not a required CI check and is not wired into branch protection.
 
 ## Demo labels

@@ -8,6 +8,14 @@
  * Advisory only: prints the PR tier and the files that drive it.
  * Not a required CI check and not wired into branch protection.
  *
+ * Diff-content checks run only when --pr is given (a patch per file):
+ * - .github/workflows/ci.yml is medium if the diff only adds a test
+ *   step/script to the existing test job. Any other workflow change stays high.
+ * - apps/intake-cloudflare/src/worker.mjs and apps/fde-relay-hosted/worker.mjs
+ *   stay medium unless the diff touches webhook-key / auth / Bearer / secret
+ *   handling lines (see WORKER_AUTH_LINE_PATTERNS). Path-only --files leaves
+ *   both workers medium.
+ *
  * Exit 1 on missing args, a bad map, or a failed --pr lookup.
  * A high tier still exits 0.
  */
@@ -42,6 +50,21 @@ export type FileClassification = {
   reason: string;
 };
 
+/** One changed file from a PR, including its unified diff when GitHub returns it. */
+export type PrChange = {
+  path: string;
+  /** Unified diff. Undefined or empty means GitHub omitted the patch. */
+  patch?: string;
+  status?: string;
+};
+
+export type ClassifyOptions = {
+  /** True when classifying a PR with per-file patches (the --pr path). */
+  hasDiffs?: boolean;
+  /** Map of repo path → unified diff. Missing/empty patch is treated as omitted. */
+  diffs?: Record<string, string | undefined>;
+};
+
 export type RiskResult = {
   tier: Tier;
   action: string;
@@ -53,6 +76,8 @@ export type RiskResult = {
 export type RiskIo = {
   stdout?: { write(s: string): void };
   stderr?: { write(s: string): void };
+  loadPrChanges?: (pr: number) => PrChange[];
+  /** @deprecated Prefer loadPrChanges; used only when patches are not available. */
   loadPrFiles?: (pr: number) => string[];
 };
 
@@ -64,6 +89,184 @@ export function isTier(value: string): value is Tier {
 
 export function higherTier(a: Tier, b: Tier): Tier {
   return TIER_RANK[a] >= TIER_RANK[b] ? a : b;
+}
+
+export const CI_WORKFLOW_PATH = ".github/workflows/ci.yml";
+
+export const WORKER_AUTH_PATHS = [
+  "apps/intake-cloudflare/src/worker.mjs",
+  "apps/fde-relay-hosted/worker.mjs",
+] as const;
+
+/**
+ * Patterns for webhook-key / auth / Bearer / secret handling lines in
+ * intake and FDE worker diffs. Only added and removed lines are tested,
+ * not unchanged context.
+ *
+ * Limits:
+ * - `--files` (path-only) does not run this check; workers stay medium.
+ * - KV/storage keys (convKey, chatKey, DIRECTORY_KEY, CATALOGUE_KEY) are
+ *   not matches.
+ * - SSRF webhook host allow-lists (webhookHostAllowed, FDE_WEBHOOK_ALLOWED_HOSTS)
+ *   are not matches unless the same line also hits a pattern below.
+ * - A generic "key", "secret", or "webhook" in a comment or identifier is
+ *   not enough. "Do not put secrets in this file" does not match.
+ * - Comments that do name Bearer / a webhook key / unauthorized() do match.
+ * - Authorization / Bearer matches any such header in these workers, including
+ *   the Grok API key header, not only webhook keys.
+ * - If GitHub omits the patch (file too large), the worker is treated as high
+ *   because the auth lines cannot be verified.
+ */
+export const WORKER_AUTH_LINE_PATTERNS: readonly RegExp[] = [
+  /\bINTAKE_WEBHOOK_KEY\b/,
+  /\bLEAD_WEBHOOK_KEY\b/,
+  /\bLEAD_WEBHOOK_URL\b/,
+  /\bFDE_ROUTINE_WEBHOOK_SECRET\b/,
+  /\bFDE_ROUTINE_WEBHOOK_URL\b/,
+  /\bLEAD_HMAC_SECRET\b/,
+  /\bFDE_WEBHOOK_SERVICE\b/,
+  /\bsiteBearer\b/,
+  /\bbearerOf\b/,
+  /\bsameSecret\b/,
+  /\bfdeConversationBearer\b/,
+  /\bpurposeKeyBytes\b/,
+  /\bhmacBytes\b/,
+  /\bhmacHex\b/,
+  /\bHMAC_PURPOSES\b/,
+  /\bunauthorized\s*\(/,
+  /\bAuthorization\b/i,
+  /\bBearer\s+/i,
+  /\bWEBHOOK_KEY\b/,
+  /\bWEBHOOK_SECRET\b/,
+  /\bHMAC_SECRET\b/,
+];
+
+/** Markers that a ci.yml hunk is in a job other than `test`. */
+const CI_OTHER_JOB_MARKERS: readonly RegExp[] = [
+  /^ {2}(?!test:)[A-Za-z0-9_-]+:\s*$/,
+  /\bintake-cloudflare:/,
+  /Build Pages output/,
+  /Cloudflare intake tests/,
+  /Check the generated catalogue/,
+  /apps\/intake-cloudflare\/scripts\/build\.mjs/,
+];
+
+const CI_TEST_RUN_RE =
+  /^(?:npm test|npm run test(?::[A-Za-z0-9:-]+)?|node --test\b.*|python3 -m unittest\b.*|bash \S*tests\/\S+)$/;
+
+export function isWorkerAuthPath(filePath: string): boolean {
+  const path = normalizeRepoPath(filePath);
+  return (WORKER_AUTH_PATHS as readonly string[]).includes(path);
+}
+
+/** Added and removed lines from a unified diff, excluding headers and context. */
+export function diffChangedLines(patch: string): string[] {
+  const lines: string[] = [];
+  for (const raw of patch.split(/\r?\n/)) {
+    if (
+      raw.startsWith("+++") ||
+      raw.startsWith("---") ||
+      raw.startsWith("@@") ||
+      raw.startsWith("diff ") ||
+      raw.startsWith("index ") ||
+      raw.startsWith("\\") ||
+      raw.startsWith("new file") ||
+      raw.startsWith("deleted file")
+    ) {
+      continue;
+    }
+    if (raw.startsWith("+") || raw.startsWith("-")) {
+      lines.push(raw.slice(1));
+    }
+  }
+  return lines;
+}
+
+export function workerAuthLineHit(line: string): string | null {
+  for (const re of WORKER_AUTH_LINE_PATTERNS) {
+    if (re.test(line)) return re.source;
+  }
+  return null;
+}
+
+export function workerDiffTouchesAuth(patch: string): boolean {
+  return diffChangedLines(patch).some((line) => workerAuthLineHit(line) !== null);
+}
+
+function isCiOtherJobLine(line: string): boolean {
+  return CI_OTHER_JOB_MARKERS.some((re) => re.test(line));
+}
+
+function isAllowedCiTestRun(value: string): boolean {
+  const v = value.trim();
+  if (v.startsWith("|") || v.startsWith(">")) return false;
+  return CI_TEST_RUN_RE.test(v);
+}
+
+/**
+ * True when a ci.yml unified diff only adds a test step/script to the
+ * existing `test` job: no deletions, no other jobs, no uses/env/with/if,
+ * and every added run line is a test command.
+ *
+ * Limits: multiline `run: |` blocks are not a carve-out; a missing or
+ * empty patch is not a carve-out; a new or deleted ci.yml is not a
+ * carve-out; adding a test step to `intake-cloudflare` (or any other job)
+ * stays high.
+ */
+export function isCiTestOnlyCarveOut(patch: string): boolean {
+  const trimmed = patch.trim();
+  if (!trimmed) return false;
+  if (
+    /^new file mode /m.test(patch) ||
+    /^deleted file mode /m.test(patch) ||
+    patch.includes("dev/null")
+  ) {
+    return false;
+  }
+
+  const added: string[] = [];
+  const hunkLines: string[] = [];
+  for (const raw of patch.split(/\r?\n/)) {
+    if (raw.startsWith("@@") || raw.startsWith(" ") || raw.startsWith("+") || raw.startsWith("-")) {
+      if (!raw.startsWith("+++") && !raw.startsWith("---")) hunkLines.push(raw);
+    }
+    if (raw.startsWith("-") && !raw.startsWith("---")) {
+      if (raw.slice(1).trim() !== "") return false;
+    }
+    if (raw.startsWith("+") && !raw.startsWith("+++")) {
+      added.push(raw.slice(1));
+    }
+  }
+  if (added.length === 0) return false;
+  if (hunkLines.some((l) => isCiOtherJobLine(l.slice(1)))) return false;
+
+  const significant = added.map((l) => l.trim()).filter(Boolean);
+  if (significant.length === 0) return false;
+
+  // Parse as one or more steps: optional "- name: ..." then "- run:" or "run:".
+  let i = 0;
+  let steps = 0;
+  while (i < significant.length) {
+    const line = significant[i]!;
+    const name = line.match(/^- name:\s*(.+)$/);
+    if (name) {
+      i += 1;
+      if (i >= significant.length) return false;
+      const run = significant[i]!.match(/^(?:- )?run:\s*(.+)$/);
+      if (!run || !isAllowedCiTestRun(run[1]!)) return false;
+      i += 1;
+      steps += 1;
+      continue;
+    }
+    const runOnly = line.match(/^- run:\s*(.+)$/);
+    if (runOnly && isAllowedCiTestRun(runOnly[1]!)) {
+      i += 1;
+      steps += 1;
+      continue;
+    }
+    return false;
+  }
+  return steps > 0;
 }
 
 /** Glob with `*`, `?`, and `**` (including a trailing `/**`). */
@@ -148,7 +351,11 @@ function isTierActions(actions: unknown): actions is Record<Tier, string> {
   return TIERS.every((t) => typeof a[t] === "string" && a[t].length > 0);
 }
 
-export function classifyFile(filePath: string, map: RiskMap): FileClassification {
+export function classifyFile(
+  filePath: string,
+  map: RiskMap,
+  opts?: ClassifyOptions,
+): FileClassification {
   const path = normalizeRepoPath(filePath);
   const matches: Array<{ rule: RiskRule }> = [];
   for (const rule of map.rules) {
@@ -167,24 +374,65 @@ export function classifyFile(filePath: string, map: RiskMap): FileClassification
     };
   }
 
+  let base: FileClassification;
   if (matches.length === 0) {
-    return {
+    base = {
       path,
       tier: map.defaultTier,
       ruleId: null,
       reason: "unmatched path (default)",
     };
+  } else {
+    let best = matches[0]!.rule;
+    for (const { rule } of matches.slice(1)) {
+      if (TIER_RANK[rule.tier] > TIER_RANK[best.tier]) best = rule;
+    }
+    base = { path, tier: best.tier, ruleId: best.id, reason: best.reason };
   }
 
-  let best = matches[0]!.rule;
-  for (const { rule } of matches.slice(1)) {
-    if (TIER_RANK[rule.tier] > TIER_RANK[best.tier]) best = rule;
+  if (!opts?.hasDiffs) return base;
+
+  if (isWorkerAuthPath(path)) {
+    const patch = opts.diffs?.[path];
+    if (!patch || patch.trim() === "") {
+      return {
+        path,
+        tier: "high",
+        ruleId: "worker-auth-lines",
+        reason: "Worker patch omitted; cannot verify auth, Bearer, or secret handling lines",
+      };
+    }
+    if (workerDiffTouchesAuth(patch)) {
+      return {
+        path,
+        tier: "high",
+        ruleId: "worker-auth-lines",
+        reason: "Worker diff touches webhook-key, auth, Bearer, or secret handling lines",
+      };
+    }
   }
-  return { path, tier: best.tier, ruleId: best.id, reason: best.reason };
+
+  if (path === CI_WORKFLOW_PATH && base.tier === "high") {
+    const patch = opts.diffs?.[path];
+    if (patch && isCiTestOnlyCarveOut(patch)) {
+      return {
+        path,
+        tier: "medium",
+        ruleId: "ci-test-only-carve-out",
+        reason: "ci.yml only adds a test step or script to the existing test job",
+      };
+    }
+  }
+
+  return base;
 }
 
-export function classifyFiles(filePaths: string[], map: RiskMap): RiskResult {
-  const files = filePaths.map((p) => classifyFile(p, map));
+export function classifyFiles(
+  filePaths: string[],
+  map: RiskMap,
+  opts?: ClassifyOptions,
+): RiskResult {
+  const files = filePaths.map((p) => classifyFile(p, map, opts));
   const tier = files.reduce<Tier>(
     (acc, file) => higherTier(acc, file.tier),
     "low",
@@ -292,19 +540,50 @@ export function resolveMapPath(argv: string[], cwd = process.cwd()): string {
 }
 
 export function loadPrFilesFromGh(pr: number, cwd = process.cwd()): string[] {
+  return loadPrChangesFromGh(pr, cwd).map((f) => f.path);
+}
+
+export function loadPrChangesFromGh(pr: number, cwd = process.cwd()): PrChange[] {
   const stdout = execFileSync(
     "gh",
-    ["pr", "view", String(pr), "--json", "files", "--jq", ".files[].path"],
+    [
+      "api",
+      "--paginate",
+      `repos/{owner}/{repo}/pulls/${pr}/files`,
+      "--jq",
+      ".[] | {path: .filename, patch, status}",
+    ],
     { cwd, encoding: "utf8" },
   );
-  const files = stdout
-    .split(/\r?\n/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (files.length === 0) {
+  const changes: PrChange[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const row = JSON.parse(trimmed) as {
+      path?: string;
+      patch?: string | null;
+      status?: string;
+    };
+    if (!row.path) continue;
+    const change: PrChange = { path: row.path };
+    if (typeof row.patch === "string" && row.patch.length > 0) {
+      change.patch = row.patch;
+    }
+    if (row.status) change.status = row.status;
+    changes.push(change);
+  }
+  if (changes.length === 0) {
     throw new Error(`PR #${pr} has no files (or gh returned an empty list)`);
   }
-  return files;
+  return changes;
+}
+
+function diffsFromChanges(changes: PrChange[]): Record<string, string | undefined> {
+  const diffs: Record<string, string | undefined> = {};
+  for (const change of changes) {
+    diffs[normalizeRepoPath(change.path)] = change.patch;
+  }
+  return diffs;
 }
 
 export function runMergeRisk(argv: string[], io: RiskIo = {}, cwd = process.cwd()): number {
@@ -325,10 +604,20 @@ export function runMergeRisk(argv: string[], io: RiskIo = {}, cwd = process.cwd(
   }
 
   let files: string[];
+  let classifyOpts: ClassifyOptions | undefined;
   try {
     if (parsed.pr !== undefined) {
-      const loader = io.loadPrFiles ?? ((n: number) => loadPrFilesFromGh(n, cwd));
-      files = loader(parsed.pr);
+      if (io.loadPrChanges) {
+        const changes = io.loadPrChanges(parsed.pr);
+        files = changes.map((c) => c.path);
+        classifyOpts = { hasDiffs: true, diffs: diffsFromChanges(changes) };
+      } else if (io.loadPrFiles) {
+        files = io.loadPrFiles(parsed.pr);
+      } else {
+        const changes = loadPrChangesFromGh(parsed.pr, cwd);
+        files = changes.map((c) => c.path);
+        classifyOpts = { hasDiffs: true, diffs: diffsFromChanges(changes) };
+      }
     } else {
       files = parsed.files ?? [];
     }
@@ -337,7 +626,7 @@ export function runMergeRisk(argv: string[], io: RiskIo = {}, cwd = process.cwd(
     return 1;
   }
 
-  const result = classifyFiles(files, map);
+  const result = classifyFiles(files, map, classifyOpts);
   stdout.write(formatResult(result, { json: parsed.json }));
   return 0;
 }

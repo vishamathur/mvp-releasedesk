@@ -3,7 +3,7 @@
   "source": "OpenAI's public Practical guide to building agents: rate each action low, medium, or high by reversibility, permissions, and financial impact. High-risk actions, and any agent that keeps failing past a set limit, go to a human.",
   "defaultTier": "medium",
   "failureRemediationRounds": 2,
-  "matching": "Test-path rules always win, so tests stay low even when they sit next to gate code. Otherwise a file takes the highest tier of any matching rule. Unmatched paths default to medium. A PR's tier is the highest tier of any changed file.",
+  "matching": "Test-path rules always win, so tests stay low even when they sit next to gate code. Otherwise a file takes the highest tier of any matching rule. Unmatched paths default to medium. A PR's tier is the highest tier of any changed file. When --pr is given, two diff-content checks also run: (1) .github/workflows/ci.yml is medium if the diff only adds a test step or script to the existing test job; any other workflow change stays high; (2) intake and FDE worker.mjs stay medium unless the diff's added or removed lines match webhook-key / auth / Bearer / secret handling patterns (see scripts/merge-risk.ts). Path-only --files does not run those checks. A missing worker patch is treated as high.",
   "actions": {
     "low": "auto-merge on green checks",
     "medium": "auto-merge on green checks plus Security review",

@@ -5,8 +5,11 @@ Notable changes to the Release Desk harness. The format follows [Keep a Changelo
 ## [Unreleased]
 
 ### Added
-- `npm run merge:risk` classifies a PR or file list against `governance/merge-risk.json` (low / medium / high). A PR takes the highest file tier; unknown paths default to medium. High-risk gate, finance, auth, CI, and deploy changes wait for Vishal. After two failed remediation rounds, stop and ask a human. Advisory only — not a required CI check.
+- `npm run merge:risk` classifies a PR or file list against `governance/merge-risk.json` (low / medium / high). A PR takes the highest file tier; unknown paths default to medium. High-risk gate, finance, auth, CI, and deploy changes wait for Vishal. After two failed remediation rounds, stop and ask a human. Advisory only — not a required CI check. `--pr` applies a `ci.yml` test-only carve-out (medium) and upgrades intake/FDE worker diffs to high when they touch webhook-key, auth, Bearer, or secret handling lines.
 - `npm run customer:request` appends or updates a customer-store `requests[]` row via `upsertRequest` when Lead opens a request (`--customer`, `--request`, `--pid`, optional `--store`). Re-running the same request is idempotent. Lead's `public-intake-relay` and `open-request` skills run the CLI after opening. FDE counts these rows as `storeRequestCount`.
+
+### Changed
+- The remediation controller defaults to 2 autonomous rounds before escalation, matching the merge-risk failure threshold. The hard ceiling remains 3 if a trusted caller sets it.
 
 ### Fixed
 - `npm run grok:estimate` and `grok:release-evidence` resolve the monorepo root and build `@releasedesk/core` when `dist/index.js` is missing, so Change Analyst can run them from any working directory. The wrapper is `.mts` so tsx loads it as ESM even when the launch cwd has no `"type": "module"` package.json.

@@ -206,7 +206,18 @@ describe("remediation policy", () => {
 
   it("refuses a cap above 3", () => {
     expect(RemediationPolicyConfigSchema.safeParse({ maxAutonomousRounds: 4 }).success).toBe(false);
-    expect(DEFAULT_REMEDIATION_POLICY.maxAutonomousRounds).toBe(3);
+    expect(DEFAULT_REMEDIATION_POLICY.maxAutonomousRounds).toBe(2);
+  });
+
+  it("escalates at the default cap of 2 autonomous rounds", () => {
+    let ledger = baseline([csrf]);
+    ledger = recordObservation(ledger, { round: 1, commitSha: SHA1, findings: [csrf], coverageComplete: true, tokensUsed: 10 });
+    ledger = recordObservation(ledger, { round: 2, commitSha: SHA2, findings: [csrf], coverageComplete: true, tokensUsed: 10 });
+    const d = decideRemediation({ ledger });
+    expect(d.roundsCompleted).toBe(2);
+    expect(d.action).toBe("escalate");
+    expect(d.reasons.map((r) => r.code)).toContain("iteration_cap");
+    expect(d.autoPass).toBe(false);
   });
 
   it("stops on a security regression and asks to reassess the design", () => {
