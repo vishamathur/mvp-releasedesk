@@ -10,7 +10,8 @@
  *
  * Requirements document (fde-requirements.v1):
  *   npm run fde:requirements -- validate --file r2.json [--previous r1.json]
- *   Prints {ok, requirementsSha256, scopeSha256, coverage, handoffFields, materialChange} or {ok:false, errors}.
+ *   Prints {ok, requirementsSha256, scopeSha256, coverage, handoffFields, materialChange, riskProfile} or {ok:false, errors}.
+ *   riskProfile is derived (light|standard|full) and is not written into the document or its hashes.
  *
  * Exit 1 on any failure, with the real error. No network, no model calls, no fallbacks.
  */
@@ -87,6 +88,7 @@ export async function runValidate(argv: string[]): Promise<Record<string, unknow
     coverage: result.coverage,
     handoffFields: result.handoffFields,
     materialChange,
+    riskProfile: result.riskProfile,
   };
 }
 
