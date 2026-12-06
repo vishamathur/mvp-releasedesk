@@ -7,13 +7,14 @@
 //                ACTIONS_ID_TOKEN_REQUEST_URL / ACTIONS_ID_TOKEN_REQUEST_TOKEN (provided by `permissions: id-token: write`).
 // Env (record):  RESULTS_JSON, DESK_BRANCH_DIR (checkout of desk-publish).
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { MAX_FILE_BYTES, NAME_RE, RESULTS_DIR, checkResultRecord, processOutbox, requestOidcToken } from "./lib/desk-outbox.mjs";
 
 /** Regular files only (lstat: a symlink is never followed), size-capped before reading. */
 export function readOutbox(dir) {
   if (!existsSync(dir)) return [];
+  if (lstatSync(dir).isSymbolicLink() || lstatSync(dirname(dir)).isSymbolicLink()) return []; // a symlinked outbox directory is never followed
   const files = [];
   for (const name of readdirSync(dir).sort()) {
     if (!NAME_RE.test(name)) continue;
@@ -38,17 +39,21 @@ export async function runProcess(env = process.env, { fetchImpl = fetch, log = c
   return results.every((r) => r.result.ok) ? 0 : 1;
 }
 
+/** true for any symlink, including a dangling one (existsSync follows links and would say false). */
+const isLink = (p) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
+
 export function runRecord(env = process.env, log = console.log) {
   if (!env.RESULTS_JSON) { log("desk-outbox: no results to record"); return 0; }
   let results;
   try { results = JSON.parse(env.RESULTS_JSON); } catch { throw new Error("results are not JSON"); }
   if (!Array.isArray(results)) throw new Error("results are not a list");
   const dir = join(env.DESK_BRANCH_DIR ?? ".", RESULTS_DIR);
+  if (isLink(dir) || isLink(join(env.DESK_BRANCH_DIR ?? ".", "desk"))) throw new Error("results directory is a symlink");
   mkdirSync(dir, { recursive: true });
   let n = 0;
   for (const r of results) {
     if (!r || !checkResultRecord(r.name, r.result)) { log("desk-outbox: skipped an invalid result"); continue; }
-    if (existsSync(join(dir, r.name))) { log("desk-outbox: result already recorded, skipped"); continue; }
+    if (isLink(join(dir, r.name)) || existsSync(join(dir, r.name))) { log("desk-outbox: result already recorded, skipped"); continue; }
     writeFileSync(join(dir, r.name), JSON.stringify(r.result, null, 2) + "\n");
     n++;
   }

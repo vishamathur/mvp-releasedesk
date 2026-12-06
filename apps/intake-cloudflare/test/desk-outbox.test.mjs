@@ -240,3 +240,20 @@ test(".gitignore keeps signing-key files out of the repo", () => {
   const out = execFileSync("git", ["check-ignore", "-v", "lead-hmac", "x/.lead-hmac.bak", "intake-hmac-master", "intake-hmac-master.old"], { cwd: REPO, encoding: "utf8" });
   assert.equal(out.trim().split("\n").length, 4);
 });
+
+test("symlinks: a symlinked outbox or results directory, and a dangling result symlink, are never followed", () => {
+  const base = tmp();
+  const real = join(base, "real"); mkdirSync(real, { recursive: true });
+  writeFileSync(join(real, nameOf("desk-summary")), doc("desk-summary", deskPayload()));
+  symlinkSync(real, join(base, "outbox-link"));
+  assert.deepEqual(readOutbox(join(base, "outbox-link")), []);
+  const br = join(base, "branch"); mkdirSync(join(br, "desk"), { recursive: true });
+  symlinkSync(real, join(br, "desk", "results"));
+  const rec = JSON.stringify([{ name: nameOf("desk-summary"), result: { v: 1, schema: "desk-result.v1", id: "20261206-aaaa0001", kind: "desk-summary", httpStatus: 200, ok: true, error: null, at: "2026-12-06T00:00:00Z" } }]);
+  assert.throws(() => runRecord({ RESULTS_JSON: rec, DESK_BRANCH_DIR: br }, () => {}), /symlink/);
+  const br2 = join(base, "branch2"); mkdirSync(join(br2, "desk", "results"), { recursive: true });
+  const victim = join(base, "victim.json");
+  symlinkSync(victim, join(br2, "desk", "results", nameOf("desk-summary")));
+  runRecord({ RESULTS_JSON: rec, DESK_BRANCH_DIR: br2 }, () => {});
+  assert.equal(existsSync(victim), false, "a dangling symlink target must not be created");
+});
