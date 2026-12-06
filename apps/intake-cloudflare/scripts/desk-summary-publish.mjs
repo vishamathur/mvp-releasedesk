@@ -5,7 +5,8 @@
 //   node apps/intake-cloudflare/scripts/desk-summary-publish.mjs --publish [--state-dir DIR] [--url https://intake.vishalmathur.org]
 //
 // Reads Release Desk request state files (REQ-*.json), keeps ONLY allowlisted facts (type, stage, status, days in stage,
-// open release-blocker count, and the customer's legal or display name when it passes the strict name rule), replaces
+// open release-blocker count, the customer's legal or display name when it passes the strict name rule, and a compact
+// timeline derived from the audit log in /workspace/releasedesk-log: distinct handovers, gate decisions, merges, deploys, anomaly count), replaces
 // request ids with opaque "Request N" labels, validates with the same function the
 // site uses, then signs with the "desk-summary" purpose key and POSTs to /api/desk-update.php.
 // --dry-run prints the exact payload and the public view; it reads no secret and makes no network call.
@@ -17,7 +18,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { DESK_SCHEMA, DESK_STAGES, DESK_MAX_REQUESTS, DESK_MAX_DAYS, DESK_MAX_BLOCKERS, deskValidate, deskView, deskCustomerOk } from "../src/worker.mjs";
+import { DESK_SCHEMA, DESK_STAGES, DESK_MAX_REQUESTS, DESK_MAX_DAYS, DESK_MAX_BLOCKERS, deskValidate, deskView, deskCustomerOk, DESK_BOTS, DESK_HOP_KINDS, DESK_GATES, DESK_TL_MAX } from "../src/worker.mjs";
 
 export const STATE_FILE_RE = /^REQ-(?:\d{4}-\d{4}|\d{8}-\d{6}|FDE-\d{8}-[0-9a-f]{12})\.json$/;
 const TERMINAL = { done: "done", rejected: "rejected", cancelled: "rejected", canceled: "rejected", withdrawn: "rejected" };
@@ -94,11 +95,132 @@ export function customerName(state, directory = {}) {
   return null;
 }
 
+
+// ---------------------------------------------------------------- audit-log timeline (public-safe)
+export const DEFAULT_LOG_DIR = "/workspace/releasedesk-log";
+export const LOG_FILE_RE = /^(REQ-(?:\d{4}-\d{4}|\d{8}-\d{6}|FDE-\d{8}-[0-9a-f]{12}))\.jsonl$/;
+export const DESK_BODY_BUDGET = 15000; // the site caps a publish at 16384 bytes
+const BOT_ALIASES = { vishal: "human", "vishal mathur": "human", human: "human", owner: "human" };
+const botOf = (v) => {
+  if (typeof v !== "string") return "other";
+  const k = v.trim().toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(BOT_ALIASES, k)) return BOT_ALIASES[k];
+  return DESK_BOTS.includes(k) && k !== "other" && k !== "human" ? k : "other";
+};
+/** Log kinds vary ("consult return", "stage-handoff (finance re-ask)"): the base word decides, the parenthesis never matters. */
+const baseKind = (k) => (typeof k === "string" ? k.split(" (")[0].trim().toLowerCase().replace(/\s+/g, "-") : "");
+/** Minute-precision UTC "YYYY-MM-DDTHH:MMZ" from an IST or UTC stamp; null when absent or approximate. */
+function atOf(d) {
+  for (const key of ["at", "timestampIST", "timestamp", "loggedAt"]) {
+    let v = get(d, key);
+    if (typeof v !== "string") continue;
+    v = v.trim();
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)) continue;
+    const t = Date.parse(v.replace(/T(\d{2}:\d{2})(Z|[+-])/, "T$1:00$2"));
+    if (Number.isFinite(t)) return new Date(Math.floor(t / 60000) * 60000).toISOString().replace(":00.000Z", "Z");
+  }
+  return null;
+}
+const gateOf = (g) => {
+  if (typeof g !== "string") return "other";
+  const k = g.trim().toLowerCase();
+  if (k.includes("+")) return "combined";
+  for (const x of ["proposal", "finance-approval", "security-compliance-approval", "release-gate"]) if (k === x || k.startsWith(x + " ")) return k.includes("waiver") ? "other" : x;
+  return "other";
+};
+const decisionOf = (v) => {
+  if (typeof v !== "string") return "other";
+  const k = v.toLowerCase();
+  if (/withdr/.test(k)) return "withdrawn";
+  if (/waiv/.test(k)) return "waived";
+  if (/reject|not accepted/.test(k)) return "rejected";
+  if (/^(approve|approved|yes)\b/.test(k)) return "approved";
+  return "other";
+};
+/** "Vishal" for any decision made by the owner, "rule:<id>" for a recorded rule, else "Other". Never a role, note or free text. */
+const deciderOf = (d) => {
+  const v = get(d, "decidedBy");
+  if (typeof v !== "string") return "Other";
+  const m = /rule:([a-z0-9][a-z0-9-]{0,39})/.exec(v);
+  if (m) return `rule:${m[1]}`;
+  return /vishal/i.test(v) ? "Vishal" : "Other";
+};
+
+/**
+ * Derives the public timeline from one request's audit-log lines (parsed objects).
+ * Later lines with the same seq replace earlier ones; copy-merge receipts are skipped (a real entry that merged a copy keeps its own mergesSeq and counts once); a correction that names
+ * earlier entries (resolves / refersToSeq / closesSeq as seq numbers) clears the anomaly flag on those entries.
+ * handovers: the distinct hops (from, to, kind, stage) in order of first appearance with an occurrence count.
+ */
+export function timelineFromLog(lines) {
+  const bySeq = new Map();
+  lines.forEach((d, i) => { if (d !== null && typeof d === "object" && !Array.isArray(d)) bySeq.set(Number.isInteger(get(d, "seq")) ? get(d, "seq") : -i - 1, d); });
+  const entries = [...bySeq.entries()].sort((a, b) => (a[0] < 0 || b[0] < 0 ? 0 : a[0] - b[0])).map((e) => e[1]);
+  const resolved = new Set();
+  for (const d of entries) {
+    if (baseKind(get(d, "kind")) !== "correction") continue;
+    for (const key of ["resolves", "refersToSeq", "closesSeq"]) { const v = get(d, key); for (const n of Array.isArray(v) ? v : [v]) if (Number.isInteger(n)) resolved.add(n); }
+  }
+  const hops = new Map(); let handoverCount = 0, anomalies = 0; const gates = []; const events = [];
+  for (const d of entries) {
+    const kind = baseKind(get(d, "kind"));
+    if (/copy-merge|receipt/i.test(String(get(d, "kind")))) continue; // receipts only point back (mergesSeq) at the original entry
+    const an = get(d, "anomalies");
+    if (Array.isArray(an) && an.length > 0 && !resolved.has(get(d, "seq"))) anomalies += 1;
+    const at = atOf(d);
+    if (DESK_HOP_KINDS.includes(kind.toLowerCase()) || DESK_HOP_KINDS.includes(kind)) {
+      const k = kind;
+      const from = botOf(get(d, "from")), to = botOf(get(d, "to")), stage = stageOf(get(d, "stage"));
+      handoverCount += 1;
+      const key = [from, to, k, stage].join("|");
+      const h = hops.get(key);
+      if (h) h[5] += 1; else hops.set(key, [at, from, to, k, stage, 1]);
+    } else if (kind === "gate-decision") {
+      gates.push([at, gateOf(get(d, "gate")), decisionOf(get(d, "decision")), deciderOf(d)]);
+    } else if (kind === "merge" || kind === "merge-fact" || kind === "deploy") {
+      const ev = [at, kind === "deploy" ? "deploy" : "merge"];
+      if (!events.some((x) => x[0] === ev[0] && x[1] === ev[1])) events.push(ev);
+    }
+  }
+  return {
+    handoverCount: Math.min(handoverCount, DESK_TL_MAX.count), handovers: [...hops.values()].slice(0, DESK_TL_MAX.handovers),
+    gates: gates.slice(-DESK_TL_MAX.gates), events: events.slice(-DESK_TL_MAX.events), anomalies: Math.min(anomalies, DESK_TL_MAX.anomalies),
+  };
+}
+
+/** requestId -> timeline for every REQ-*.jsonl in the log directory (probe, usage and no-request files never match). Missing dir: empty. */
+export function readLogTimelines(dir = process.env.DESK_LOG_DIR || DEFAULT_LOG_DIR) {
+  const out = Object.create(null);
+  let names = [];
+  try { names = readdirSync(dir).filter((f) => LOG_FILE_RE.test(f)).sort(); } catch { return out; }
+  for (const f of names) {
+    const lines = [];
+    try { for (const ln of readFileSync(join(dir, f), "utf8").split("\n")) { if (!ln.trim()) continue; try { lines.push(JSON.parse(ln)); } catch { /* skip bad line */ } } } catch { continue; }
+    out[LOG_FILE_RE.exec(f)[1]] = timelineFromLog(lines);
+  }
+  return out;
+}
+
+/** Trims timelines (oldest distinct hop of the busiest request first, then oldest gates) until the JSON fits the publish budget. */
+export function fitBudget(rows, budget = DESK_BODY_BUDGET, overhead = 400) {
+  const size = () => Buffer.byteLength(JSON.stringify(rows)) + overhead;
+  while (size() > budget) {
+    let best = null;
+    for (const r of rows) if (r.timeline && r.timeline.handovers.length > 0 && (!best || r.timeline.handovers.length > best.timeline.handovers.length)) best = r;
+    if (best) { best.timeline.handovers.pop(); continue; }
+    const g = rows.find((r) => r.timeline && r.timeline.gates.length > 0);
+    if (!g) break;
+    g.timeline.gates.shift();
+  }
+  return rows;
+}
+
 /**
  * states: [{ file, state }] parsed state files. Builds rows ONLY from allowlisted facts; nothing is copied through.
  * Rows are ordered by openedAt (then file name) and labelled "Request 1..N"; request ids never leave this function.
  */
-export function sanitizeStates(states, nowMs = Date.now(), directory = {}) {
+const tlOf = (file, timelines) => { const id = file.replace(/\.json$/, ""); return Object.prototype.hasOwnProperty.call(timelines, id) ? timelines[id] : null; };
+export function sanitizeStates(states, nowMs = Date.now(), directory = {}, timelines = {}) {
   const rows = [];
   for (const { file, state } of states) {
     if (typeof file !== "string" || !STATE_FILE_RE.test(file)) continue;
@@ -110,18 +232,18 @@ export function sanitizeStates(states, nowMs = Date.now(), directory = {}) {
     const status = pick(get(state, "status"), STATUS_MAP, "in-progress");
     const openedAt = timeOf(get(state, "openedAt"));
     rows.push({ sortAt: Number.isFinite(openedAt) ? openedAt : Number.MAX_SAFE_INTEGER, sortKey: file,
-      row: { type, stage, status, daysInStage: daysInStage(stage, trans, openedAt, nowMs), openBlockers: openBlockers(state), customer: customerName(state, directory) } });
+      row: { type, stage, status, daysInStage: daysInStage(stage, trans, openedAt, nowMs), openBlockers: openBlockers(state), customer: customerName(state, directory), timeline: tlOf(file, timelines) } });
   }
   rows.sort((a, b) => a.sortAt - b.sortAt || (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0));
   return rows.slice(-DESK_MAX_REQUESTS).map((r, i) => {
-    const { customer, ...rest } = r.row;
-    return { label: `Request ${i + 1}`, ...rest, ...(customer ? { customer } : {}) };
+    const { customer, timeline, ...rest } = r.row;
+    return { label: `Request ${i + 1}`, ...rest, ...(customer ? { customer } : {}), ...(timeline ? { timeline } : {}) };
   });
 }
 
-export function buildPayload(states, nowMs = Date.now(), directory = {}) {
+export function buildPayload(states, nowMs = Date.now(), directory = {}, timelines = {}) {
   const generatedAt = new Date(Math.floor(nowMs / 1000) * 1000).toISOString().replace(".000Z", "Z");
-  const payload = { v: 1, schema: DESK_SCHEMA, generatedAt, requests: sanitizeStates(states, nowMs, directory) };
+  const payload = { v: 1, schema: DESK_SCHEMA, generatedAt, requests: fitBudget(sanitizeStates(states, nowMs, directory, timelines)) };
   const [errors, norm] = deskValidate(payload, Math.floor(nowMs / 1000));
   if (errors.length) throw new Error(`payload failed validation: ${errors.slice(0, 5).join(", ")}`);
   return norm;
@@ -168,7 +290,7 @@ export async function publish(payload, { url, env = process.env, fetchImpl = fet
 async function main(argv) {
   const arg = (name, d) => { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
   const dir = arg("--state-dir", process.env.RELEASEDESK_STATE_DIR || "/workspace/releasedesk-state");
-  const payload = buildPayload(readStates(dir), Date.now(), readCustomerDirectory(arg("--customer-directory", undefined)));
+  const payload = buildPayload(readStates(dir), Date.now(), readCustomerDirectory(arg("--customer-directory", undefined)), readLogTimelines(arg("--log-dir", undefined)));
   if (argv.includes("--publish")) {
     const r = await publish(payload, { url: arg("--url", "https://intake.vishalmathur.org") });
     console.log(JSON.stringify({ published: r.ok, httpStatus: r.status, error: r.error, requests: payload.requests.length, generatedAt: payload.generatedAt }));

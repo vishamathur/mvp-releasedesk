@@ -78,3 +78,13 @@ main { padding-top: 12px; padding-bottom: 24px; }
   .top { flex-direction: column; } .right { text-align: left; } .legend { justify-content: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* handover timelines */
+.tls { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.tl { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 0 14px; }
+.tl summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
+.tlb { padding: 0 0 12px; }
+.tlb h4 { margin: 10px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.tlt { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tlt th, .tlt td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.tlt thead th { color: var(--muted); font-weight: 600; }

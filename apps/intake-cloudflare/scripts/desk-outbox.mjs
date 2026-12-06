@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { BRANCH, KINDS, OUTBOX_DIR, OUTBOX_SCHEMA, RESULTS_DIR, NAME_RE, parseOutbox } from "./lib/desk-outbox.mjs";
-import { buildPayload, readStates, readCustomerDirectory } from "./desk-summary-publish.mjs";
+import { buildPayload, readStates, readCustomerDirectory, readLogTimelines } from "./desk-summary-publish.mjs";
 
 export const DEFAULT_REMOTE = "https://github.com/vishamathur/mvp-releasedesk.git";
 export const DEFAULT_WORKDIR = "/workspace/releasedesk-state/desk-outbox-repo";
@@ -90,7 +90,7 @@ async function main(argv) {
   let kind, payload;
   if (cmd === "summary") {
     kind = "desk-summary";
-    payload = buildPayload(readStates(arg("--state-dir", process.env.RELEASEDESK_STATE_DIR || "/workspace/releasedesk-state")), Date.now(), readCustomerDirectory(arg("--customer-directory", undefined)));
+    payload = buildPayload(readStates(arg("--state-dir", process.env.RELEASEDESK_STATE_DIR || "/workspace/releasedesk-state")), Date.now(), readCustomerDirectory(arg("--customer-directory", undefined)), readLogTimelines(arg("--log-dir", undefined)));
   } else if (cmd === "post" && argv[1] && !argv[1].startsWith("--")) {
     kind = argv[1];
     payload = JSON.parse(readFileSync(0, "utf8"));

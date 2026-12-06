@@ -18,6 +18,7 @@ It replaces nothing: the private "Release Desk status" Page stays the internal d
 | `requests[].status` | one of `in-progress, waiting-on-gate, waiting-on-requester, blocked, done, rejected` |
 | `requests[].daysInStage` | integer 0–3650 or `null` |
 | `requests[].customer` | OPTIONAL customer legal or display name, only if it matches the strict name rule (letters, spaces and `' & ( ) . , -`; 3 to 60 chars; no digits, `@`, `:`, `/` or domain-like text). Taken from the state file's `customer.name` or `customer.legalName`, else the public customer directory by `customerId`. Used by `/dashboard` only; `/desk` does not show it. |
+| `requests[].timeline` | OPTIONAL, derived by the publisher from `/workspace/releasedesk-log/REQ-*.jsonl` (probe, usage and no-request files are never read): `handoverCount`, `handovers` (up to 14 distinct hops `[atUTCminute\|null, from, to, kind, stage\|null, times]`, enums only), `gates` (up to 8 `[at, gate, decision, "Vishal"\|"rule:<id>"\|"Other"]`), `events` (up to 6 merges or deploys), `anomalies` (count of log entries with a non-empty anomalies list, after corrections). No summary, verbatim reply, thread id, hash, URL or cost. Kept under the 16 KB publish cap by trimming the oldest hops. |
 | `requests[].openBlockers` | counted open release blockers, integer 0–999 or `null` (unknown) |
 | `totals` | computed by the site from the rows (the publisher cannot set totals) |
 
