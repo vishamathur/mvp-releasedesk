@@ -2644,7 +2644,8 @@ async function apiFdeSignup(c) {
 // A public, stages-and-counts-only view of the Release Desk. The box publishes it (signed, purpose key "desk-summary");
 // visitors read it at GET /api/desk-summary.json and the static page /desk.html renders it.
 // Allowlist only: every stored or served value is rebuilt here from enums, bounded integers and a fixed label pattern.
-// No request id, customer, repo, price, finding, person, URL or path can pass: there is no free-text field.
+// No request id, repo, price, finding, person, URL or path can pass. The one name-like field is `customer`: an OPTIONAL
+// display name that must match DESK_CUSTOMER_RE (letters, spaces and ' & ( ) . , - only: no digits, @, :, / or domains).
 
 export const DESK_SCHEMA = "desk-summary.v1";
 export const DESK_STAGES = ["intake", "discovery", "scope", "estimation", "proposal", "finance-approval", "repo-setup",
@@ -2661,8 +2662,13 @@ const DESK_LABEL_RE = /^Request [1-9]\d{0,3}$/;
 const DESK_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const DESK_TOP_KEYS = ["v", "schema", "generatedAt", "requests"];
 const DESK_ROW_KEYS = ["label", "type", "stage", "status", "daysInStage", "openBlockers"];
+const DESK_CUSTOMER_RE = /^[A-Za-z][A-Za-z '&().,-]{1,58}[A-Za-z).]$/;
+/** A customer display name is public. Only a short name of letters and light punctuation passes; never an email, URL, id or number. */
+export const deskCustomerOk = (v) => typeof v === "string" && DESK_CUSTOMER_RE.test(v) && !/\.[A-Za-z]|\s{2}|\bREQ\b|\bhttps?\b/i.test(v);
 
 const deskExactKeys = (o, keys) => isPlainObject(o) && Object.keys(o).length === keys.length && keys.every((k) => hasOwn(o, k));
+/** A row has exactly DESK_ROW_KEYS, or those plus the optional `customer`. */
+const deskRowShape = (o) => deskExactKeys(o, DESK_ROW_KEYS) || deskExactKeys(o, [...DESK_ROW_KEYS, "customer"]);
 const deskIntOrNull = (v, max) => v === null || (Number.isInteger(v) && v >= 0 && v <= max);
 
 /**
@@ -2681,8 +2687,9 @@ export function deskValidate(body, nowSecValue = nowSec()) {
   if (!Array.isArray(body.requests) || body.requests.length > DESK_MAX_REQUESTS) { errors.push("requests"); return [errors, null]; }
   const rows = []; const seen = new Set();
   body.requests.forEach((r, i) => {
-    if (!deskExactKeys(r, DESK_ROW_KEYS)) { errors.push(`requests[${i}]`); return; }
+    if (!deskRowShape(r)) { errors.push(`requests[${i}]`); return; }
     const bad = [];
+    if (hasOwn(r, "customer") && !deskCustomerOk(r.customer)) bad.push("customer");
     if (typeof r.label !== "string" || !DESK_LABEL_RE.test(r.label) || seen.has(r.label)) bad.push("label");
     if (!DESK_TYPES.includes(r.type)) bad.push("type");
     if (!DESK_STAGES.includes(r.stage)) bad.push("stage");
@@ -2693,7 +2700,7 @@ export function deskValidate(body, nowSecValue = nowSec()) {
     seen.add(r.label);
     rows.push({ label: String(r.label), type: DESK_TYPES[DESK_TYPES.indexOf(r.type)], stage: DESK_STAGES[DESK_STAGES.indexOf(r.stage)],
       status: DESK_STATUSES[DESK_STATUSES.indexOf(r.status)], daysInStage: r.daysInStage === null ? null : Number(r.daysInStage),
-      openBlockers: r.openBlockers === null ? null : Number(r.openBlockers) });
+      openBlockers: r.openBlockers === null ? null : Number(r.openBlockers), ...(hasOwn(r, "customer") ? { customer: String(r.customer) } : {}) });
   });
   if (errors.length) return [errors, null];
   return [[], { v: 1, schema: DESK_SCHEMA, generatedAt: new Date(genSec * 1000).toISOString().replace(".000Z", "Z"), requests: rows }];
@@ -2869,7 +2876,7 @@ export async function appRun(handler, request, env, ctx) {
 const INLINE_STATIC = {}; // replaced by scripts/build.mjs --inline-static
 
 export function inlineStaticFile(pathname, files = INLINE_STATIC) {
-  const key = pathname === "/" ? "/index.html" : pathname === "/desk" ? "/desk.html" : pathname;
+  const key = pathname === "/" ? "/index.html" : pathname === "/desk" ? "/desk.html" : pathname === "/dashboard" ? "/dashboard.html" : pathname;
   return hasOwn(files, key) ? files[key] : null;
 }
 

@@ -5,7 +5,8 @@
 //   node apps/intake-cloudflare/scripts/desk-summary-publish.mjs --publish [--state-dir DIR] [--url https://intake.vishalmathur.org]
 //
 // Reads Release Desk request state files (REQ-*.json), keeps ONLY allowlisted facts (type, stage, status, days in stage,
-// open release-blocker count), replaces request ids with opaque "Request N" labels, validates with the same function the
+// open release-blocker count, and the customer's legal or display name when it passes the strict name rule), replaces
+// request ids with opaque "Request N" labels, validates with the same function the
 // site uses, then signs with the "desk-summary" purpose key and POSTs to /api/desk-update.php.
 // --dry-run prints the exact payload and the public view; it reads no secret and makes no network call.
 //
@@ -16,7 +17,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { DESK_SCHEMA, DESK_STAGES, DESK_MAX_REQUESTS, DESK_MAX_DAYS, DESK_MAX_BLOCKERS, deskValidate, deskView } from "../src/worker.mjs";
+import { DESK_SCHEMA, DESK_STAGES, DESK_MAX_REQUESTS, DESK_MAX_DAYS, DESK_MAX_BLOCKERS, deskValidate, deskView, deskCustomerOk } from "../src/worker.mjs";
 
 export const STATE_FILE_RE = /^REQ-(?:\d{4}-\d{4}|\d{8}-\d{6}|FDE-\d{8}-[0-9a-f]{12})\.json$/;
 const TERMINAL = { done: "done", rejected: "rejected", cancelled: "rejected", canceled: "rejected", withdrawn: "rejected" };
@@ -72,11 +73,32 @@ export function openBlockers(state) {
   return null;
 }
 
+export const DEFAULT_CUSTOMER_DIRECTORY = "/workspace/releasedesk-state/customer-directory.public.json";
+
+/** customerId -> display name, from the public customer directory ({ customers: [{ customerId, name }] }). Missing or bad file: empty. */
+export function readCustomerDirectory(file = process.env.DESK_CUSTOMER_DIRECTORY_FILE || DEFAULT_CUSTOMER_DIRECTORY) {
+  const out = Object.create(null);
+  try {
+    const list = get(JSON.parse(readFileSync(file, "utf8")), "customers");
+    if (Array.isArray(list)) for (const c of list) { const id = get(c, "customerId"), name = get(c, "name"); if (typeof id === "string" && deskCustomerOk(name)) out[id] = name; }
+  } catch { /* no directory: names come from the state file only */ }
+  return out;
+}
+
+/** The customer's legal or display name, or null. State name, then legalName, then the directory by customerId. Only a value that passes the public name rule survives. */
+export function customerName(state, directory = {}) {
+  const c = get(state, "customer");
+  const id = get(c, "customerId");
+  const cands = [get(c, "name"), get(c, "legalName"), typeof id === "string" && Object.prototype.hasOwnProperty.call(directory, id) ? directory[id] : undefined];
+  for (const v of cands) { const t = typeof v === "string" ? v.trim() : v; if (deskCustomerOk(t)) return t; }
+  return null;
+}
+
 /**
  * states: [{ file, state }] parsed state files. Builds rows ONLY from allowlisted facts; nothing is copied through.
  * Rows are ordered by openedAt (then file name) and labelled "Request 1..N"; request ids never leave this function.
  */
-export function sanitizeStates(states, nowMs = Date.now()) {
+export function sanitizeStates(states, nowMs = Date.now(), directory = {}) {
   const rows = [];
   for (const { file, state } of states) {
     if (typeof file !== "string" || !STATE_FILE_RE.test(file)) continue;
@@ -88,15 +110,18 @@ export function sanitizeStates(states, nowMs = Date.now()) {
     const status = pick(get(state, "status"), STATUS_MAP, "in-progress");
     const openedAt = timeOf(get(state, "openedAt"));
     rows.push({ sortAt: Number.isFinite(openedAt) ? openedAt : Number.MAX_SAFE_INTEGER, sortKey: file,
-      row: { type, stage, status, daysInStage: daysInStage(stage, trans, openedAt, nowMs), openBlockers: openBlockers(state) } });
+      row: { type, stage, status, daysInStage: daysInStage(stage, trans, openedAt, nowMs), openBlockers: openBlockers(state), customer: customerName(state, directory) } });
   }
   rows.sort((a, b) => a.sortAt - b.sortAt || (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0));
-  return rows.slice(-DESK_MAX_REQUESTS).map((r, i) => ({ label: `Request ${i + 1}`, ...r.row }));
+  return rows.slice(-DESK_MAX_REQUESTS).map((r, i) => {
+    const { customer, ...rest } = r.row;
+    return { label: `Request ${i + 1}`, ...rest, ...(customer ? { customer } : {}) };
+  });
 }
 
-export function buildPayload(states, nowMs = Date.now()) {
+export function buildPayload(states, nowMs = Date.now(), directory = {}) {
   const generatedAt = new Date(Math.floor(nowMs / 1000) * 1000).toISOString().replace(".000Z", "Z");
-  const payload = { v: 1, schema: DESK_SCHEMA, generatedAt, requests: sanitizeStates(states, nowMs) };
+  const payload = { v: 1, schema: DESK_SCHEMA, generatedAt, requests: sanitizeStates(states, nowMs, directory) };
   const [errors, norm] = deskValidate(payload, Math.floor(nowMs / 1000));
   if (errors.length) throw new Error(`payload failed validation: ${errors.slice(0, 5).join(", ")}`);
   return norm;
@@ -143,7 +168,7 @@ export async function publish(payload, { url, env = process.env, fetchImpl = fet
 async function main(argv) {
   const arg = (name, d) => { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
   const dir = arg("--state-dir", process.env.RELEASEDESK_STATE_DIR || "/workspace/releasedesk-state");
-  const payload = buildPayload(readStates(dir));
+  const payload = buildPayload(readStates(dir), Date.now(), readCustomerDirectory(arg("--customer-directory", undefined)));
   if (argv.includes("--publish")) {
     const r = await publish(payload, { url: arg("--url", "https://intake.vishalmathur.org") });
     console.log(JSON.stringify({ published: r.ok, httpStatus: r.status, error: r.error, requests: payload.requests.length, generatedAt: payload.generatedAt }));

@@ -7,7 +7,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import worker, * as W from "../src/worker.mjs";
 import { testEnv, getReq, call, blockNetwork, purposeSign, ORIGIN, ROOT } from "./helpers.mjs";
-import { sanitizeStates, buildPayload, signDesk, publish, STATE_FILE_RE } from "../scripts/desk-summary-publish.mjs";
+import { sanitizeStates, buildPayload, signDesk, publish, STATE_FILE_RE, customerName, readCustomerDirectory } from "../scripts/desk-summary-publish.mjs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 let restore;
 beforeEach(() => { restore = blockNetwork(); });
@@ -29,7 +31,7 @@ const P = (i) => PLANTED[i % PLANTED.length];
 function plantedState(pid = "PID-NC") {
   return {
     requestId: P(14), threadId: P(16), pid, processVersion: P(5), stage: "build", status: "ready-for-human", currentStage: "release-gate",
-    owner: P(2), customer: { name: P(0), legalName: P(0), contact: P(1), email: P(3), id: P(20) }, openedBy: P(2), openedAt: "2026-12-05T14:22:00+05:30",
+    owner: P(2), customer: { name: P(3), legalName: P(8), contact: P(1), email: P(3), id: P(20), customerId: P(22) }, openedBy: P(2), openedAt: "2026-12-05T14:22:00+05:30",
     target: { repo: P(17), url: P(8) }, finance: { totalInr: 49500, quote: P(5), bands: [42000, 50000, 62000], note: P(7) },
     pendingGate: { gate: "release-gate", status: "pending", decidedBy: P(2), note: P(21) }, securityBlockers: [P(12), P(13)],
     openSecurityBlockers: [P(12)], testGate: { result: "pass", securityBlockers: 0, openMediums: P(13), refs: [P(8), P(10)] },
@@ -94,6 +96,32 @@ test("sanitizer: labels are ordinal by openedAt, days in stage counts from entry
   assert.equal(rows[1].daysInStage, 3, "a build->build re-entry does not reset the clock");
 });
 
+test("customer names: a legal or display name passes the strict rule; emails, URLs, ids, numbers and markup never do", () => {
+  const dir = { cust_test_synthetic_customer_pvt_ltd: "TEST Synthetic Customer Pvt Ltd", cust_bad: "jane@example.com" };
+  assert.equal(customerName({ customer: { name: "Northwind Bank", demo: true, product: "KYC portal" } }), "Northwind Bank");
+  assert.equal(customerName({ customer: { legalName: "Vishal Mathur (owner test)", sponsor: P(1), contactRef: P(3), jurisdiction: "India" } }), "Vishal Mathur (owner test)");
+  assert.equal(customerName({ customer: { customerId: "cust_test_synthetic_customer_pvt_ltd" } }, dir), "TEST Synthetic Customer Pvt Ltd");
+  assert.equal(customerName({ customer: { name: P(3), customerId: "cust_test_synthetic_customer_pvt_ltd" } }, dir), "TEST Synthetic Customer Pvt Ltd", "a bad state name falls back to the directory");
+  for (const bad of [P(3), P(8), P(14), P(16), P(20), P(18), "javascript:alert(1)", "Acme 49500", "acme.example", "A", "x".repeat(80), "Acme  Ltd", "Req REQ Ltd", 42, null, ["Acme"], "Acme\nLtd"]) assert.equal(customerName({ customer: { name: bad } }), null, JSON.stringify(bad));
+  assert.equal(customerName({ customer: { customerId: "cust_bad" } }, dir), null);
+  assert.equal(customerName({}), null); assert.equal(customerName(null), null);
+  const rows = sanitizeStates([{ file: "REQ-2026-0001.json", state: { pid: "PID-ER", status: "done", customer: { name: "Northwind Bank", email: P(3), contact: P(1), jurisdiction: "India", product: "KYC" }, finance: { totalInr: 49500 } } }], NOW);
+  assert.deepEqual(rows, [{ label: "Request 1", type: "ER", stage: "done", status: "done", daysInStage: null, openBlockers: null, customer: "Northwind Bank" }]);
+  const text = JSON.stringify(buildPayload([{ file: "REQ-2026-0001.json", state: { pid: "PID-ER", customer: { name: "Northwind Bank", email: P(3), jurisdiction: "India" } } }], NOW));
+  assert.ok(text.includes("Northwind Bank") && !text.includes("@") && !text.includes("India") && !text.includes("example.com"));
+});
+
+test("customer directory: reads only customerId to a valid name, a missing or broken file is empty", () => {
+  const d = mkdtempSync(join(tmpdir(), "desk-dir-"));
+  try {
+    const f = join(d, "dir.json");
+    writeFileSync(f, JSON.stringify({ version: 1, customers: [{ customerId: "cust_a", name: "Acme Pvt Ltd", email: P(3) }, { customerId: "cust_b", name: P(3) }, { customerId: 5, name: "Zed" }, "x"] }));
+    assert.deepEqual({ ...readCustomerDirectory(f) }, { cust_a: "Acme Pvt Ltd" });
+    assert.deepEqual({ ...readCustomerDirectory(join(d, "missing.json")) }, {});
+    writeFileSync(f, "{not json"); assert.deepEqual({ ...readCustomerDirectory(f) }, {});
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
 // ---------------------------------------------------------------- endpoint
 
 function deskReq(body, secret, { ts = nowS(), purpose = "desk-summary", sig } = {}) {
@@ -147,7 +175,15 @@ test("desk-update: schema is strict: extra fields, ids, free text, bad enums and
   const row = good().requests[0];
   const bad = [
     good({ extra: P(0) }),
-    good({ requests: [{ ...row, customer: P(0) }] }),
+    good({ requests: [{ ...row, customer: P(3) }] }),
+    good({ requests: [{ ...row, customer: P(8) }] }),
+    good({ requests: [{ ...row, customer: "Acme 49500" }] }),
+    good({ requests: [{ ...row, customer: "<b>Acme</b>" }] }),
+    good({ requests: [{ ...row, customer: "a".repeat(80) }] }),
+    good({ requests: [{ ...row, customer: "" }] }),
+    good({ requests: [{ ...row, customer: null }] }),
+    good({ requests: [{ ...row, customer: "acme.example" }] }),
+    good({ requests: [{ ...row, customer: "Acme", email: P(3) }] }),
     good({ requests: [{ ...row, label: P(14) }] }),
     good({ requests: [{ ...row, label: "Request 1 " + P(0) }] }),
     good({ requests: [{ ...row, stage: P(0) }] }),
@@ -235,4 +271,40 @@ test("desk page: same-origin assets only, no inline script or style, textContent
   for (const id of [...js.matchAll(/\$\("([^"]+)"\)/g)].map((m) => m[1])) assert.ok(html.includes(`id="${id}"`), id);
   assert.match(js, /textContent/);
   assert.equal(W.inlineStaticFile("/desk", { "/desk.html": { type: "text/html", body: "d" } }).body, "d");
+});
+
+test("desk-update: an optional customer display name is stored and served; rows without one still validate", async () => {
+  const env = testEnv();
+  const withName = good({ requests: [{ ...good().requests[0], customer: "Northwind Bank" }, good().requests[1]] });
+  const r = await call(worker, env, deskReq(withName, env.LEAD_HMAC_SECRET));
+  assert.equal(r.status, 200, r.text);
+  const g = await call(worker, env, getReq("/api/desk-summary.json"));
+  assert.equal(g.json.requests[0].customer, "Northwind Bank");
+  assert.equal(Object.prototype.hasOwnProperty.call(g.json.requests[1], "customer"), false);
+  assert.equal(g.json.totals.requests, 2);
+});
+
+// ---------------------------------------------------------------- dashboard page
+
+test("dashboard page: same-origin script and style, no inline code, textContent rendering, every id exists, links are allowlisted", () => {
+  const html = readFileSync(join(ROOT, "static", "dashboard.html"), "utf8");
+  const js = readFileSync(join(ROOT, "static", "dashboard.js"), "utf8");
+  const css = readFileSync(join(ROOT, "static", "dashboard.css"), "utf8");
+  assert.ok(!/<script(?![^>]*\bsrc="\/dashboard\.js")/.test(html), "only the same-origin dashboard.js script");
+  assert.ok(!/<style|\sstyle=|\son[a-z]+=/i.test(html), "no inline style or handlers (CSP)");
+  assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*["']/.test(js), "no HTML-string sinks");
+  assert.ok(!/@import|url\(|https?:/.test(css));
+  assert.deepEqual([...js.matchAll(/fetch\(\s*"([^"]+)"/g)].map((m) => m[1]), ["/api/desk-summary.json"]);
+  for (const id of [...js.matchAll(/\$\("([^"]+)"\)/g)].map((m) => m[1])) assert.ok(html.includes(`id="${id}"`), id);
+  assert.match(js, /textContent/);
+  assert.match(js, /Asia\/Kolkata/); assert.match(js, /Live · updated/);
+  const GH = "https://github.com/vishamathur/mvp-releasedesk/";
+  const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]).filter((h) => h !== "/dashboard.css");
+  assert.ok(hrefs.length > 30);
+  for (const h of hrefs) assert.ok(h.startsWith(GH) || h === GH.slice(0, -1) || h === "/desk" || h === "/api/desk-summary.json" || h.startsWith("https://www.figma.com/design/kqafrt7x0AvRvoeaCeh1n5") || h.startsWith("https://cursor.com/canvas/"), h);
+  for (const m of html.matchAll(/<a [^>]*href="[^"]+"[^>]*>/g)) assert.match(m[0], /target="_blank" rel="noopener noreferrer"/, m[0]);
+  for (const n of [36, 71, 74, 106, 107, 119, 131, 132, 136, 141, 144]) assert.ok(html.includes(`${GH}pull/${n}"`), `PR ${n}`);
+  assert.ok(!/zscaler/i.test(html + js + css));
+  assert.ok(!/OIDC[^<]{0,40}\b(is live|fully live|live now)\b/i.test(html));
+  assert.equal(W.inlineStaticFile("/dashboard", { "/dashboard.html": { type: "text/html", body: "d" } }).body, "d");
 });
