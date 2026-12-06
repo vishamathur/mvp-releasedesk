@@ -1,0 +1,77 @@
+{
+  "v": 1,
+  "schema": "desk-outbox.v1",
+  "kind": "desk-summary",
+  "id": "20261206165847-6fe600e8",
+  "payload": {
+    "v": 1,
+    "schema": "desk-summary.v1",
+    "generatedAt": "2026-12-06T16:58:47Z",
+    "requests": [
+      {
+        "label": "Request 1",
+        "type": "ER",
+        "stage": "security-compliance-approval",
+        "status": "waiting-on-gate",
+        "daysInStage": 9,
+        "openBlockers": 0
+      },
+      {
+        "label": "Request 2",
+        "type": "NC",
+        "stage": "proposal",
+        "status": "blocked",
+        "daysInStage": 8,
+        "openBlockers": null
+      },
+      {
+        "label": "Request 3",
+        "type": "ER",
+        "stage": "done",
+        "status": "done",
+        "daysInStage": 6,
+        "openBlockers": 0
+      },
+      {
+        "label": "Request 4",
+        "type": "NC",
+        "stage": "done",
+        "status": "done",
+        "daysInStage": 5,
+        "openBlockers": null
+      },
+      {
+        "label": "Request 5",
+        "type": "ER",
+        "stage": "done",
+        "status": "done",
+        "daysInStage": 4,
+        "openBlockers": null
+      },
+      {
+        "label": "Request 6",
+        "type": "ER",
+        "stage": "done",
+        "status": "done",
+        "daysInStage": 1,
+        "openBlockers": null
+      },
+      {
+        "label": "Request 7",
+        "type": "ER",
+        "stage": "intake",
+        "status": "waiting-on-requester",
+        "daysInStage": 1,
+        "openBlockers": null
+      },
+      {
+        "label": "Request 8",
+        "type": "NC",
+        "stage": "done",
+        "status": "done",
+        "daysInStage": 0,
+        "openBlockers": 0
+      }
+    ]
+  }
+}
