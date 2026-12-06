@@ -65,3 +65,7 @@ Code only reads the Collections management key by the environment variable name 
 Do not put the new value in the repository, in `.env.local`, or in `/workspace/releasedesk-secrets/`. Do not use shared `XAI_API_KEY` / `GROK_API_KEY`. The login vault cannot feed scripts. Leave `XAI_TEAM_ID` unset unless an operator sets it.
 
 Do not dump the store file to a terminal, log, or commit.
+
+## Intake desk signing does not use this store
+
+`INTAKE_HMAC_SECRET` is injected from this store but is not the live intake master key (it did not match the Pages secret when a desk publish was tried on 6 Dec 2026), and no desk or Lead publish reads it. Inbound calls to the intake site (`desk-update`, `lead-update`, `finance-estimate`) are authenticated by GitHub OIDC from the `desk-sign-publish` workflow; see `docs/ops/desk-signing.md`. Do not add a signing key for that path to this store.

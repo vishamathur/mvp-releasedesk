@@ -145,3 +145,7 @@ Lead: verify_intake.py --file <saved envelope> ──> pid.state ──> finance
 Rollback: set the two Pages secrets back to Lead's webhook and redeploy; Lead's transition mode still accepts it.
 
 A PROBE card is a card whose title starts `PROBE-E2E`. Anyone can type that title; the only effect is that Lead logs that visitor's own card instead of opening it.
+
+## Lead -> site publishing (GitHub OIDC)
+
+Inbound calls to `desk-update.php`, `lead-update.php` and `finance-estimate.php` are authenticated by a GitHub Actions OIDC token, not by Lead's HMAC signature, once the transition in `docs/ops/desk-signing.md` is complete. Lead's notice and envelope verification above is unchanged: the site still signs those with `LEAD_HMAC_SECRET`.

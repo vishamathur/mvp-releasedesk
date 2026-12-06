@@ -111,7 +111,10 @@
         "packages/releasedesk-core/src/agent-credentials.ts",
         "packages/releasedesk-core/src/handoff/dispatch-key.ts",
         "packages/releasedesk-core/src/requirements/secrets.ts",
-        "apps/releasedesk/scripts/setup-nhi-keys.sh"
+        "apps/releasedesk/scripts/setup-nhi-keys.sh",
+        "apps/intake-cloudflare/scripts/lib/desk-outbox.mjs",
+        "apps/intake-cloudflare/scripts/desk-outbox*.mjs",
+        "docs/ops/desk-signing.md"
       ]
     },
     {

@@ -1,0 +1,93 @@
+# Publishes the Release Desk's requests to the intake site, authenticated by this run's GitHub OIDC token. No shared secret.
+#
+# Trust model (read before editing):
+#   * Started by workflow_run, so GitHub runs THIS file as it is on the default branch (main), never as pushed to desk-publish.
+#   * The site accepts only a token whose repository, ref (main), event (workflow_run), runner (github-hosted) and
+#     job_workflow_ref (this file on main) all match (apps/intake-cloudflare OIDC_* vars). Renaming this file or its trigger
+#     means changing OIDC_ALLOWED_WORKFLOW_REF / OIDC_ALLOWED_EVENTS in wrangler.toml in the same change.
+#   * Files under desk/outbox/ on desk-publish are DATA. They are read as JSON, size-capped, schema-checked, never executed,
+#     never interpolated into a shell line. Symlinks are ignored.
+#   * Two jobs: `sign` has id-token: write but cannot write the repo; `record` can write the repo but has no OIDC token and no secrets.
+name: desk-sign-publish
+on:
+  workflow_run:
+    workflows: [desk-outbox-notify]
+    types: [completed]
+    branches: [desk-publish]
+permissions: {}
+concurrency:
+  group: desk-sign-publish
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'desk-publish' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      results: ${{ steps.process.outputs.results }}
+    steps:
+      - name: Trusted scripts (main)
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Outbox data (desk-publish tip, never executed)
+        uses: actions/checkout@v7
+        with:
+          ref: desk-publish
+          path: untrusted
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Validate and publish (OIDC)
+        id: process
+        env:
+          DESK_OUTBOX_DIR: untrusted/desk/outbox
+          DESK_RESULTS_DIR: untrusted/desk/results
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+        run: node apps/intake-cloudflare/scripts/desk-outbox-process.mjs process
+  record:
+    needs: sign
+    if: ${{ always() && needs.sign.outputs.results != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Trusted scripts (main)
+        uses: actions/checkout@v7
+        with:
+          path: trusted
+          persist-credentials: false
+      - name: desk-publish branch
+        uses: actions/checkout@v7
+        with:
+          ref: desk-publish
+          path: branch
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Write results
+        env:
+          RESULTS_JSON: ${{ needs.sign.outputs.results }}
+          DESK_BRANCH_DIR: branch
+        run: node trusted/apps/intake-cloudflare/scripts/desk-outbox-process.mjs record
+      - name: Commit results
+        working-directory: branch
+        run: |
+          git add desk/results
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "desk outbox: record results"
+          for i in 1 2 3; do
+            git push -q origin HEAD:desk-publish && exit 0
+            git fetch -q origin desk-publish
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" merge -q --no-edit origin/desk-publish
+          done
+          echo "could not push results" >&2; exit 1

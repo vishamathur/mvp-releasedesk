@@ -42,6 +42,18 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: ./node_modules/.bin/tsx scripts/prior-review.ts --kind owasp-review >> "$GITHUB_OUTPUT"
+      - name: Log which review key path is available (names only, never values)
+        env:
+          HAS_SECURITY_KEY: ${{ secrets.RELEASEDESK_GROK_API_KEY_SECURITY != '' }}
+          HAS_LEAD_KEY: ${{ secrets.RELEASEDESK_GROK_API_KEY_LEAD != '' }}
+        run: |
+          if [ "$HAS_SECURITY_KEY" = "true" ]; then
+            echo "owasp-review key path: RELEASEDESK_GROK_API_KEY_SECURITY (set; used)"
+          elif [ "$HAS_LEAD_KEY" = "true" ]; then
+            echo "owasp-review key path: RELEASEDESK_GROK_API_KEY_LEAD (fallback; RELEASEDESK_GROK_API_KEY_SECURITY is not set)"
+          else
+            echo "owasp-review key path: none. Neither RELEASEDESK_GROK_API_KEY_SECURITY nor RELEASEDESK_GROK_API_KEY_LEAD is set; the review will be skipped and risk will be reported as not assessed."
+          fi
       - name: Review the pull request diff
         id: review
         env:

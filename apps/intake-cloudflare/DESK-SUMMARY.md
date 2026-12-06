@@ -54,6 +54,10 @@ Options: `--state-dir DIR` (default `/workspace/releasedesk-state`, or `RELEASED
 `https://intake.vishalmathur.org`, must be https). The key is read from `DESK_HMAC_MASTER_FILE` or
 `RELEASEDESK_INTAKE_HMAC_SECRET` and is never printed.
 
+**Preferred (no key on the box):** `npm run desk:publish` commits the payload to branch `desk-publish`; the `desk-sign-publish`
+workflow publishes it with GitHub OIDC. `--publish` above remains the HMAC fallback and works only while the site's
+`HMAC_FALLBACK` is on. See `docs/ops/desk-signing.md`.
+
 ## Deploy runbook (each step needs Vishal's go; none is done by this change)
 
 1. **Review and merge** this PR after the required checks (`test`, `intel`, `review`).
