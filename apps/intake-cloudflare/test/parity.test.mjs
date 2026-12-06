@@ -21,7 +21,7 @@ test("build: one front end, advanced-mode _worker.js, routes only /api/*", async
   const out = mkdtempSync(join(tmpdir(), "intake-cf-"));
   try {
     build(out);
-    assert.deepEqual(readdirSync(out).sort(), ["_headers", "_routes.json", "_worker.js", "app.js", "desk.css", "desk.html", "desk.js", "index.html", "styles.css"]);
+    assert.deepEqual(readdirSync(out).sort(), ["_headers", "_routes.json", "_worker.js", "app.js", "dashboard.css", "dashboard.html", "dashboard.js", "desk.css", "desk.html", "desk.js", "index.html", "styles.css"]);
     for (const f of ["index.html", "app.js", "styles.css"]) assert.equal(readFileSync(join(out, f), "utf8"), readFileSync(join(PHP_APP, "public", f), "utf8"), f);
     assert.deepEqual(JSON.parse(readFileSync(join(out, "_routes.json"), "utf8")), { version: 1, include: ["/api/*"], exclude: [] });
     const src = readFileSync(join(out, "_worker.js"), "utf8");

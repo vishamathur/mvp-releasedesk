@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Release Desk: live dashboard</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="title">
+      <h1>Release Desk</h1>
+      <p class="sub">Lead is the only interface. Bots hand work through a typed contract. Gates are decided by a human or by a recorded rule.</p>
+      <p id="dash-summary" class="sub strong">Loading the live feed…</p>
+    </div>
+    <div class="right">
+      <p id="dash-state" class="live" role="status" aria-live="polite">Loading…</p>
+      <ul class="legend" aria-label="Legend">
+        <li><i class="sw red"></i>Open, waiting 5+ days</li>
+        <li><i class="sw amber"></i>Open, waiting under 5 days</li>
+        <li><i class="sw green"></i>Closed or shipped</li>
+      </ul>
+    </div>
+  </header>
+  <main>
+    <section id="problem" class="row" aria-labelledby="problem-h">
+      <h2 id="problem-h">The problem</h2>
+      <div class="links"><ul><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/docs/learnings/2026-12-02-black-friday-full-run.md" target="_blank" rel="noopener noreferrer">Black Friday full-run learnings</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/131" target="_blank" rel="noopener noreferrer">flow-rules 1.1.0: parallel estimation wave + evidence reuse at security gate</a></li><li><a href="/desk" target="_blank" rel="noopener noreferrer">Public desk, stages and counts</a></li></ul></div>
+    </section>
+    <section id="flow" class="row wide" aria-labelledby="flow-h">
+      <h2 id="flow-h">How a request flows</h2>
+      <div class="links"><ol class="versions"><li class="ver "><div class="vh"><b>V1.0</b><span>Human-gated</span></div></li><li class="ver "><div class="vh"><b>V1.5</b><span>Serial handoffs</span></div><div class="vl"><a href="https://github.com/vishamathur/mvp-releasedesk/pull/36" target="_blank" rel="noopener noreferrer">Run Release Desk end to end with PID handover</a><a href="https://github.com/vishamathur/mvp-releasedesk/pull/71" target="_blank" rel="noopener noreferrer">Remediation Controller: bound the blocker-back-to-build loop</a></div></li><li class="ver "><div class="vh"><b>V2.0</b><span>Parallel consults</span></div><div class="vl"><a href="https://github.com/vishamathur/mvp-releasedesk/pull/106" target="_blank" rel="noopener noreferrer">Concurrent specialist consults after a frozen FDE baseline</a><a href="https://github.com/vishamathur/mvp-releasedesk/pull/119" target="_blank" rel="noopener noreferrer">flow-rules and nextActions engine (phase 1)</a></div></li><li class="ver now"><div class="vh"><b>Current</b><span>Rule-based gates</span></div><div class="vl"><a href="https://github.com/vishamathur/mvp-releasedesk/pull/132" target="_blank" rel="noopener noreferrer">flow-rules 1.2.0: gate automation rules</a><a href="https://github.com/vishamathur/mvp-releasedesk/pull/144" target="_blank" rel="noopener noreferrer">Hybrid skill loading (manifests, shared context block, skillSha)</a></div></li></ol><div class="team"><div class="node"><b>FDE</b><span>Hashed requirements baseline</span><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/grok-bots/protocols/handoff.v1.md" target="_blank" rel="noopener noreferrer">handoff.v1.md</a></div><div class="node"><b>Lead</b><span>Only interface · flow-as-code</span><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/packages/releasedesk-core/src/handoff/flow-rules.ts" target="_blank" rel="noopener noreferrer">flow-rules.ts</a><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/grok-bots/protocols/handoff.v1.json" target="_blank" rel="noopener noreferrer">handoff.v1.json</a></div><div class="node"><b>Change Analyst</b><span>Estimate and proposal</span><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/grok-bots/protocols/handoff.v1.md" target="_blank" rel="noopener noreferrer">handoff.v1.md</a></div><div class="node"><b>Standards</b><span>Scope and quality</span><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/grok-bots/protocols/handoff.v1.md" target="_blank" rel="noopener noreferrer">handoff.v1.md</a></div><div class="node"><b>Security</b><span>Mandatory review · never auto-pass</span><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/docs/security/remediation-controller.md" target="_blank" rel="noopener noreferrer">remediation-controller.md</a></div><div class="node"><b>Builder</b><span>Grok Build, a Cursor cloud agent</span><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/grok-bots/bots/builder/skills/launch-cursor-build.md" target="_blank" rel="noopener noreferrer">launch-cursor-build.md</a><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/packages/releasedesk-core/src/grok-responses/index.ts" target="_blank" rel="noopener noreferrer">grok-responses/index.ts</a></div><div class="node"><b>Log</b><span>Append-only audit</span><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/grok-bots/protocols/handoff.v1.md" target="_blank" rel="noopener noreferrer">handoff.v1.md</a></div></div>
+      </div>
+    </section>
+    <section id="live" class="row wide board-row" aria-labelledby="board-h">
+      <h2 id="board-h">Live requests</h2>
+      <div class="links">
+        <div id="dash-board" class="board" role="table" aria-label="Requests by customer and stage"></div>
+        <p id="dash-empty" class="empty" hidden>No requests in the feed yet.</p>
+      </div>
+    </section>
+    <section id="requirements" class="row" aria-labelledby="requirements-h">
+      <h2 id="requirements-h">Requirements baseline</h2>
+      <div class="links"><ul><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/74" target="_blank" rel="noopener noreferrer">Add FDE bot: one hashed 7-area requirements baseline at intake</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/grok-bots/protocols/handoff.v1.json" target="_blank" rel="noopener noreferrer">handoff.v1 schema (handoff.v1.json)</a></li></ul></div>
+    </section>
+    <section id="handovers" class="row" aria-labelledby="handovers-h">
+      <h2 id="handovers-h">Handovers</h2>
+      <div class="links"><ul><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/grok-bots/protocols/handoff.v1.md" target="_blank" rel="noopener noreferrer">handoff.v1 contract</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/grok-bots/protocols/handoff.v1.json" target="_blank" rel="noopener noreferrer">handoff.v1 schema</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/grok-bots/shared/skills/validate-handoff.md" target="_blank" rel="noopener noreferrer">validate-handoff skill</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/36" target="_blank" rel="noopener noreferrer">Run Release Desk end to end with PID handover</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/107" target="_blank" rel="noopener noreferrer">Versioned evidence reuse on the request state file</a></li></ul><div id="dash-handovers" class="tls"></div></div>
+    </section>
+    <section id="parallel" class="row" aria-labelledby="parallel-h">
+      <h2 id="parallel-h">Parallel consults</h2>
+      <div class="links"><ul><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/106" target="_blank" rel="noopener noreferrer">Concurrent specialist consults after a frozen FDE baseline</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/131" target="_blank" rel="noopener noreferrer">flow-rules 1.1.0: parallel estimation wave</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/107" target="_blank" rel="noopener noreferrer">Versioned evidence reuse</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/packages/releasedesk-core/src/handoff/flow-engine.ts" target="_blank" rel="noopener noreferrer">flow-engine.ts</a></li></ul></div>
+    </section>
+    <section id="gates" class="row" aria-labelledby="gates-h">
+      <h2 id="gates-h">Gates and rules</h2>
+      <div class="links"><ul><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/packages/releasedesk-core/src/handoff/flow-rules.ts" target="_blank" rel="noopener noreferrer">flow-rules.ts</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/119" target="_blank" rel="noopener noreferrer">flow-rules and nextActions engine (phase 1)</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/132" target="_blank" rel="noopener noreferrer">flow-rules 1.2.0: gate automation rules</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/136" target="_blank" rel="noopener noreferrer">Human gate answers recorded verbatim</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/grok-bots/shared/skills/raise-human-gate.md" target="_blank" rel="noopener noreferrer">raise-human-gate skill</a></li></ul></div>
+    </section>
+    <section id="build" class="row" aria-labelledby="build-h">
+      <h2 id="build-h">Build</h2>
+      <div class="links"><ul><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/grok-bots/bots/builder/skills/launch-cursor-build.md" target="_blank" rel="noopener noreferrer">launch-cursor-build.md</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/grok-bots/bots/lead/skills.manifest.json" target="_blank" rel="noopener noreferrer">Lead skills.manifest.json</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/packages/releasedesk-core/src/handoff/skill-sha.ts" target="_blank" rel="noopener noreferrer">skill-sha.ts</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/144" target="_blank" rel="noopener noreferrer">Hybrid skill loading with skillSha</a></li></ul></div>
+    </section>
+    <section id="inference" class="row" aria-labelledby="inference-h">
+      <h2 id="inference-h">Inference</h2>
+      <div class="links"><ul><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/packages/releasedesk-core/src/grok-responses/index.ts" target="_blank" rel="noopener noreferrer">grok-responses/index.ts</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/packages/releasedesk-core/src/grok-responses/first.ts" target="_blank" rel="noopener noreferrer">grok-responses/first.ts</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/apps/releasedesk/src/lib/grok-release-intel.ts" target="_blank" rel="noopener noreferrer">grok-release-intel.ts</a></li></ul></div>
+    </section>
+    <section id="economics" class="row" aria-labelledby="economics-h">
+      <h2 id="economics-h">Economics</h2>
+      <div class="links"><ul><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/docs/usage.md" target="_blank" rel="noopener noreferrer">Usage and metering</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/packages/releasedesk-core/src/usage/record.ts" target="_blank" rel="noopener noreferrer">usage.v1 record</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/docs/learnings/2026-12-02-black-friday-full-run.md" target="_blank" rel="noopener noreferrer">Black Friday full-run learnings</a></li></ul></div>
+    </section>
+    <section id="evidence-sha" class="row" aria-labelledby="evidence-sha-h">
+      <h2 id="evidence-sha-h">Evidence by commit</h2>
+      <div class="links"><ul><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/.github/workflows/release-intel.yml" target="_blank" rel="noopener noreferrer">release-intel workflow</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/.github/workflows/owasp-review.yml" target="_blank" rel="noopener noreferrer">owasp-review workflow</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/packages/releasedesk-core/src/handoff/evidence.ts" target="_blank" rel="noopener noreferrer">evidence.ts</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/docs/security/owasp-review.md" target="_blank" rel="noopener noreferrer">OWASP review</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pulls?q=is%3Apr" target="_blank" rel="noopener noreferrer">Pull requests</a></li></ul></div>
+    </section>
+    <section id="safety" class="row" aria-labelledby="safety-h">
+      <h2 id="safety-h">Safety and the repair loop</h2>
+      <div class="links"><ul><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/docs/security/remediation-controller.md" target="_blank" rel="noopener noreferrer">remediation-controller.md</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/packages/releasedesk-core/src/remediation/policy.ts" target="_blank" rel="noopener noreferrer">remediation policy.ts</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/71" target="_blank" rel="noopener noreferrer">Remediation Controller: bound the build-fix loop</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/.github/CODEOWNERS" target="_blank" rel="noopener noreferrer">CODEOWNERS</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/141" target="_blank" rel="noopener noreferrer">GitHub OIDC for desk publishing</a> <span class="note">merged, finishing verification</span></li></ul></div>
+    </section>
+    <section id="release" class="row" aria-labelledby="release-h">
+      <h2 id="release-h">Release gate</h2>
+      <div class="links"><ul><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/packages/releasedesk-core/src/handoff/flow-rules.ts" target="_blank" rel="noopener noreferrer">flow-rules.ts (release rule)</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/132" target="_blank" rel="noopener noreferrer">flow-rules 1.2.0: gate automation rules</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pull/136" target="_blank" rel="noopener noreferrer">Human gate answers recorded verbatim</a></li></ul></div>
+    </section>
+    <section id="log" class="row" aria-labelledby="log-h">
+      <h2 id="log-h">Log and desk</h2>
+      <div class="links"><ul><li><a href="/desk" target="_blank" rel="noopener noreferrer">Public desk</a></li><li><a href="/api/desk-summary.json" target="_blank" rel="noopener noreferrer">Live desk feed (JSON)</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/grok-bots/protocols/handoff.v1.md" target="_blank" rel="noopener noreferrer">handoff.v1 contract (Log)</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/docs/learnings/2026-12-02-black-friday-full-run.md" target="_blank" rel="noopener noreferrer">Black Friday full-run learnings</a></li></ul></div>
+    </section>
+    <section id="tradeoffs" class="row" aria-labelledby="tradeoffs-h">
+      <h2 id="tradeoffs-h">Trade-offs and what is next</h2>
+      <div class="links"><ul><li><a href="https://cursor.com/canvas/store-93d59a9d-1df9-42d0-ada9-b2063ab62c8a/08b961cf-e571-47a5-b193-bd6258a5c7e5" target="_blank" rel="noopener noreferrer">Evolution Page</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/.github/CODEOWNERS" target="_blank" rel="noopener noreferrer">CODEOWNERS</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/governance/merge-risk.json" target="_blank" rel="noopener noreferrer">merge-risk.json</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">CHANGELOG</a></li></ul></div>
+    </section>
+    <section id="open" class="row" aria-labelledby="open-h">
+      <h2 id="open-h">Open the system</h2>
+      <div class="links"><ul><li><a href="https://github.com/vishamathur/mvp-releasedesk" target="_blank" rel="noopener noreferrer">GitHub repository</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/pulls" target="_blank" rel="noopener noreferrer">Open pull requests</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/packages/releasedesk-core/src/handoff/flow-rules.ts" target="_blank" rel="noopener noreferrer">flow-rules.ts</a></li><li><a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/packages/releasedesk-core/src/knowledge/collections.ts" target="_blank" rel="noopener noreferrer">collections.ts</a></li><li><a href="https://www.figma.com/design/kqafrt7x0AvRvoeaCeh1n5" target="_blank" rel="noopener noreferrer">Design in Figma</a></li></ul></div>
+    </section>
+  </main>
+  <footer class="foot">
+    <p>Waiting time is whole days in the current stage, as of the last publish. Customer names are display names only; no emails, prices or internal notes are published. Publishing is signed with HMAC today; GitHub OIDC is merged and finishing verification.</p>
+    <p><a href="/desk" target="_blank" rel="noopener noreferrer">Evidence: public desk</a> · <a href="https://github.com/vishamathur/mvp-releasedesk/blob/main/docs/learnings/2026-12-02-black-friday-full-run.md" target="_blank" rel="noopener noreferrer">Black Friday run</a></p>
+  </footer>
+</body>
+</html>

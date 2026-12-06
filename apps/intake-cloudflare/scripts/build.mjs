@@ -3,6 +3,7 @@
 //   dist/index.html, app.js, styles.css  <- apps/intake/public (one front end for both hosts)
 //   dist/_headers, dist/_routes.json      <- static/
 //   dist/desk.html, desk.js, desk.css     <- static/ (public Release Desk summary page; Cloudflare build only)
+//   dist/dashboard.html, .js, .css        <- static/ (public live dashboard; Cloudflare build only)
 //   dist/_worker.js                       <- src/catalogue-data.mjs + src/worker.mjs, one ES module
 // Also refreshes src/catalogue-data.mjs from apps/intake/private/catalogue.example.json.
 //
@@ -47,8 +48,9 @@ export function bundle(catalogueSrc, workerSrc) {
 }
 
 const STATIC_TYPES = { "index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "styles.css": "text/css; charset=utf-8",
-  "desk.html": "text/html; charset=utf-8", "desk.js": "text/javascript; charset=utf-8", "desk.css": "text/css; charset=utf-8" };
-export const DESK_FILES = ["desk.html", "desk.js", "desk.css"];
+  "desk.html": "text/html; charset=utf-8", "desk.js": "text/javascript; charset=utf-8", "desk.css": "text/css; charset=utf-8",
+  "dashboard.html": "text/html; charset=utf-8", "dashboard.js": "text/javascript; charset=utf-8", "dashboard.css": "text/css; charset=utf-8" };
+export const DESK_FILES = ["desk.html", "desk.js", "desk.css", "dashboard.html", "dashboard.js", "dashboard.css"];
 
 export function inlineStatic(workerJs, files) {
   const marker = "const INLINE_STATIC = {}; // replaced by scripts/build.mjs --inline-static";

@@ -17,6 +17,8 @@ It replaces nothing: the private "Release Desk status" Page stays the internal d
 | `requests[].stage` | one of `intake, discovery, scope, estimation, proposal, finance-approval, repo-setup, security-compliance-approval, build, test-gate, release-gate, done, rejected, other` |
 | `requests[].status` | one of `in-progress, waiting-on-gate, waiting-on-requester, blocked, done, rejected` |
 | `requests[].daysInStage` | integer 0–3650 or `null` |
+| `requests[].customer` | OPTIONAL customer legal or display name, only if it matches the strict name rule (letters, spaces and `' & ( ) . , -`; 3 to 60 chars; no digits, `@`, `:`, `/` or domain-like text). Taken from the state file's `customer.name` or `customer.legalName`, else the public customer directory by `customerId`. Used by `/dashboard` only; `/desk` does not show it. |
+| `requests[].timeline` | OPTIONAL, derived by the publisher from `/workspace/releasedesk-log/REQ-*.jsonl` (probe, usage and no-request files are never read): `handoverCount`, `handovers` (up to 14 distinct hops `[atUTCminute\|null, from, to, kind, stage\|null, times]`, enums only), `gates` (up to 8 `[at, gate, decision, "Vishal"\|"rule:<id>"\|"Other"]`), `events` (up to 6 merges or deploys), `anomalies` (count of log entries with a non-empty anomalies list, after corrections). No summary, verbatim reply, thread id, hash, URL or cost. Kept under the 16 KB publish cap by trimming the oldest hops. |
 | `requests[].openBlockers` | counted open release blockers, integer 0–999 or `null` (unknown) |
 | `totals` | computed by the site from the rows (the publisher cannot set totals) |
 
@@ -79,3 +81,8 @@ workflow publishes it with GitHub OIDC. `--publish` above remains the HMAC fallb
 
 **Rollback:** redeploy the previous Pages deployment (the table is inert without the routes). To unpublish data only:
 `DELETE FROM desk_summary;` on the D1 database, and stop the routine.
+
+
+## Live dashboard (`/dashboard`)
+
+Static `dashboard.html`, `dashboard.js`, `dashboard.css`: reads the same feed on load and every 60 s, groups requests by customer name into stage columns, shows `Live · updated <generatedAt in IST>`, and links to public GitHub files and PRs. No new secret or binding. `/desk` stays anonymous.
