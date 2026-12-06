@@ -51,7 +51,7 @@ export async function enqueue({ kind, payload, workDir = DEFAULT_WORKDIR, remote
   if (!Object.prototype.hasOwnProperty.call(KINDS, kind)) throw new Error("unknown kind");
   const priv = repoPrivate ?? await repoIsPrivate(remote, fetchImpl);
   const name = `${kind}-${id}.json`;
-  const text = JSON.stringify({ v: 1, schema: OUTBOX_SCHEMA, kind, id, payload }, null, 2) + "\n";
+  const text = JSON.stringify({ v: 1, schema: OUTBOX_SCHEMA, kind, id, payload }) + "\n";
   const parsed = parseOutbox(name, text, { repoPrivate: priv });
   if (!parsed.ok) throw new Error(`outbox request refused: ${parsed.error}${parsed.error === "private_repo_required" ? " (this repository is public; use a private repository for this kind)" : ""}`);
   prepareWorkdir({ workDir, remote, run });

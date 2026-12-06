@@ -169,7 +169,7 @@ test("enqueue pushes a request file to desk-publish (new branch from main, then 
   const workDir = join(base, "work");
   const a = await enqueue({ kind: "desk-summary", payload: deskPayload(), workDir, remote: bare, repoPrivate: false, id: newId() });
   assert.match(a.name, /^desk-summary-\d{14}-[0-9a-f]{8}\.json$/);
-  assert.match(git(["show", `desk-publish:desk/outbox/${a.name}`], bare), /"schema": "desk-outbox.v1"/);
+  assert.match(git(["show", `desk-publish:desk/outbox/${a.name}`], bare), /"schema":"desk-outbox.v1"/);
   // the workflow's results commit lands from another clone; the next enqueue must merge, not force
   const other = join(base, "other");
   git(["clone", "-q", "--branch", "desk-publish", bare, other]);
