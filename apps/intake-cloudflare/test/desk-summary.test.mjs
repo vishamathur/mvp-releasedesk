@@ -340,7 +340,7 @@ test("timeline: distinct hops, gate decisions by Vishal or rule, merges and depl
   assert.deepEqual(t.gates.map((g) => g.slice(1)), [["proposal", "approved", "Vishal"], ["combined", "approved", "rule:er-release-auto"], ["release-gate", "rejected", "Other"]]);
   assert.deepEqual(t.events, [["2026-12-05T09:30Z", "merge"], ["2026-12-05T09:40Z", "deploy"]], "merge and merge-fact on the same minute collapse");
   assert.equal(t.anomalies, 1, "seq 2 flagged, seq 8 flag resolved by the correction at seq 12, seq 3 replaced by a clean line");
-  assert.deepEqual(Object.keys(t).sort(), ["anomalies", "events", "gates", "handoverCount", "handovers"]);
+  assert.deepEqual(Object.keys(t).sort(), ["anomalies", "events", "gates", "handoverCount", "handovers", "remediationRounds"]);
   assertNoLeak(JSON.stringify(t), "timeline");
   assert.ok(!/secret|sk-live|Approve,|Customer sponsor|Release manager/.test(JSON.stringify(t)));
 });
@@ -396,4 +396,41 @@ test("desk-update: timeline schema is strict and served; free text, bad enums, l
     assert.ok(res.status === 400 || res.status === 401, `${res.status} ${JSON.stringify(t).slice(0, 100)}`);
     assert.notEqual(res.status, 200, JSON.stringify(t).slice(0, 100));
   }
+});
+
+test("desk-update: optional consult spans, repair rounds and usage are served; bad shapes are 400", async () => {
+  const env = testEnv();
+  const row = good().requests[0];
+  const base = { handoverCount: 1, anomalies: 0, handovers: [["2026-12-05T08:52Z", "fde", "lead", "consult-return", "intake", 1]], gates: [], events: [] };
+  const tl = { ...base, consults: [["security", "2026-12-05T08:51Z", null], ["standards", "2026-12-05T08:51Z", "2026-12-05T08:55Z"]], remediationRounds: 1 };
+  const ok = await call(worker, env, deskReq(good({ requests: [{ ...row, timeline: tl, usage: [61030, 70584] }] }), env.LEAD_HMAC_SECRET));
+  assert.equal(ok.status, 200, ok.text);
+  const g = await call(worker, env, getReq("/api/desk-summary.json"));
+  assert.deepEqual(g.json.requests[0].timeline.consults, tl.consults);
+  assert.equal(g.json.requests[0].timeline.remediationRounds, 1);
+  assert.deepEqual(g.json.requests[0].usage, [61030, 70584]);
+  const bad = [
+    { timeline: { ...base, consults: [["lead", "2026-12-05T08:51Z", null]] } },
+    { timeline: { ...base, consults: [["security", "free text", null]] } },
+    { timeline: { ...base, consults: Array(9).fill(["security", "2026-12-05T08:51Z", null]) } },
+    { timeline: { ...base, consults: [["security", "2026-12-05T08:51Z"]] } },
+    { timeline: { ...base, remediationRounds: -1 } }, { timeline: { ...base, remediationRounds: 10 } },
+    { timeline: { ...base, extra: 1 } },
+    { usage: [1.5, 2] }, { usage: [1] }, { usage: ["a", 2] }, { usage: [1, 2, 3] }, { usage: [-1, 2] },
+  ];
+  for (const b of bad) {
+    const res = await call(worker, testEnv(), deskReq(good({ requests: [{ ...row, timeline: base, ...b }] }), env.LEAD_HMAC_SECRET));
+    assert.notEqual(res.status, 200, JSON.stringify(b).slice(0, 100));
+  }
+});
+
+test("timeline: consult spans pair a Lead consult with the specialist return; repair rounds are the highest logged round", () => {
+  const t = timelineFromLog([
+    { seq: 1, kind: "consult", from: "lead", to: "security", at: "2026-12-05T14:21+05:30" },
+    { seq: 2, kind: "consult", from: "lead", to: "standards", at: "2026-12-05T14:21+05:30" },
+    { seq: 3, kind: "consult-return", from: "standards", to: "lead", at: "2026-12-05T14:25+05:30" },
+    { seq: 4, kind: "stage-handoff", from: "lead", to: "builder", remediationRound: 2, at: "2026-12-05T14:30+05:30" },
+  ]);
+  assert.deepEqual(t.consults, [["security", "2026-12-05T08:51Z", null], ["standards", "2026-12-05T08:51Z", "2026-12-05T08:55Z"]]);
+  assert.equal(t.remediationRounds, 2);
 });

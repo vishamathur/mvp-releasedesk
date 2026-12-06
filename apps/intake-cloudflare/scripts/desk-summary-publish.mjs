@@ -18,7 +18,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { DESK_SCHEMA, DESK_STAGES, DESK_MAX_REQUESTS, DESK_MAX_DAYS, DESK_MAX_BLOCKERS, deskValidate, deskView, deskCustomerOk, DESK_BOTS, DESK_HOP_KINDS, DESK_GATES, DESK_TL_MAX } from "../src/worker.mjs";
+import { DESK_SCHEMA, DESK_STAGES, DESK_MAX_REQUESTS, DESK_MAX_DAYS, DESK_MAX_BLOCKERS, deskValidate, deskView, deskCustomerOk, DESK_SPECIALISTS, DESK_BOTS, DESK_HOP_KINDS, DESK_GATES, DESK_TL_MAX } from "../src/worker.mjs";
 
 export const STATE_FILE_RE = /^REQ-(?:\d{4}-\d{4}|\d{8}-\d{6}|FDE-\d{8}-[0-9a-f]{12})\.json$/;
 const TERMINAL = { done: "done", rejected: "rejected", cancelled: "rejected", canceled: "rejected", withdrawn: "rejected" };
@@ -161,13 +161,19 @@ export function timelineFromLog(lines) {
     if (baseKind(get(d, "kind")) !== "correction") continue;
     for (const key of ["resolves", "refersToSeq", "closesSeq"]) { const v = get(d, key); for (const n of Array.isArray(v) ? v : [v]) if (Number.isInteger(n)) resolved.add(n); }
   }
-  const hops = new Map(); let handoverCount = 0, anomalies = 0; const gates = []; const events = [];
+  const hops = new Map(); let handoverCount = 0, anomalies = 0, rounds = 0; const gates = []; const events = []; const spans = [];
   for (const d of entries) {
     const kind = baseKind(get(d, "kind"));
     if (/copy-merge|receipt/i.test(String(get(d, "kind")))) continue; // receipts only point back (mergesSeq) at the original entry
     const an = get(d, "anomalies");
     if (Array.isArray(an) && an.length > 0 && !resolved.has(get(d, "seq"))) anomalies += 1;
     const at = atOf(d);
+    const rr = get(d, "remediationRound"); if (Number.isInteger(rr) && rr >= 0 && rr <= 9) rounds = Math.max(rounds, rr);
+    if (kind === "consult" || kind === "consult-return") {
+      const f = botOf(get(d, "from")), t = botOf(get(d, "to"));
+      if (f === "lead" && DESK_SPECIALISTS.includes(t)) spans.push([t, at, null]);
+      else if (t === "lead" && DESK_SPECIALISTS.includes(f)) { const open = spans.find((x) => x[0] === f && x[2] === null && x[1] !== null && at !== null && at >= x[1]); if (open) open[2] = at; }
+    }
     if (DESK_HOP_KINDS.includes(kind.toLowerCase()) || DESK_HOP_KINDS.includes(kind)) {
       const k = kind;
       const from = botOf(get(d, "from")), to = botOf(get(d, "to")), stage = stageOf(get(d, "stage"));
@@ -185,6 +191,7 @@ export function timelineFromLog(lines) {
   return {
     handoverCount: Math.min(handoverCount, DESK_TL_MAX.count), handovers: [...hops.values()].slice(0, DESK_TL_MAX.handovers),
     gates: gates.slice(-DESK_TL_MAX.gates), events: events.slice(-DESK_TL_MAX.events), anomalies: Math.min(anomalies, DESK_TL_MAX.anomalies),
+    ...(spans.length ? { consults: spans.slice(0, 8) } : {}), remediationRounds: rounds,
   };
 }
 
@@ -197,6 +204,23 @@ export function readLogTimelines(dir = process.env.DESK_LOG_DIR || DEFAULT_LOG_D
     const lines = [];
     try { for (const ln of readFileSync(join(dir, f), "utf8").split("\n")) { if (!ln.trim()) continue; try { lines.push(JSON.parse(ln)); } catch { /* skip bad line */ } } } catch { continue; }
     out[LOG_FILE_RE.exec(f)[1]] = timelineFromLog(lines);
+  }
+  return out;
+}
+
+/** requestId -> [tokens, micro-USD] from usage-rollup-<id>.json in the log directory (actual figures only). */
+export function readUsageRollups(dir = process.env.DESK_LOG_DIR || DEFAULT_LOG_DIR) {
+  const out = Object.create(null);
+  let names = [];
+  try { names = readdirSync(dir).filter((f) => /^usage-rollup-REQ-[A-Za-z0-9-]+\.json$/.test(f)); } catch { return out; }
+  for (const f of names) {
+    const id = f.slice("usage-rollup-".length, -".json".length);
+    if (!LOG_FILE_RE.test(id + ".jsonl")) continue;
+    try {
+      const j = JSON.parse(readFileSync(join(dir, f), "utf8"));
+      const tok = get(j, "actualTokens"), usd = get(j, "actualCostUsd");
+      if (Number.isInteger(tok) && tok >= 0 && tok <= 2e9 && typeof usd === "number" && usd >= 0 && usd < 1e4) out[id] = [tok, Math.round(usd * 1e6)];
+    } catch { /* skip */ }
   }
   return out;
 }
@@ -219,8 +243,9 @@ export function fitBudget(rows, budget = DESK_BODY_BUDGET, overhead = 400) {
  * states: [{ file, state }] parsed state files. Builds rows ONLY from allowlisted facts; nothing is copied through.
  * Rows are ordered by openedAt (then file name) and labelled "Request 1..N"; request ids never leave this function.
  */
+const usOf = (file, usages) => { const id = file.replace(/\.json$/, ""); return Object.prototype.hasOwnProperty.call(usages, id) ? usages[id] : null; };
 const tlOf = (file, timelines) => { const id = file.replace(/\.json$/, ""); return Object.prototype.hasOwnProperty.call(timelines, id) ? timelines[id] : null; };
-export function sanitizeStates(states, nowMs = Date.now(), directory = {}, timelines = {}) {
+export function sanitizeStates(states, nowMs = Date.now(), directory = {}, timelines = {}, usages = {}) {
   const rows = [];
   for (const { file, state } of states) {
     if (typeof file !== "string" || !STATE_FILE_RE.test(file)) continue;
@@ -232,18 +257,18 @@ export function sanitizeStates(states, nowMs = Date.now(), directory = {}, timel
     const status = pick(get(state, "status"), STATUS_MAP, "in-progress");
     const openedAt = timeOf(get(state, "openedAt"));
     rows.push({ sortAt: Number.isFinite(openedAt) ? openedAt : Number.MAX_SAFE_INTEGER, sortKey: file,
-      row: { type, stage, status, daysInStage: daysInStage(stage, trans, openedAt, nowMs), openBlockers: openBlockers(state), customer: customerName(state, directory), timeline: tlOf(file, timelines) } });
+      row: { type, stage, status, daysInStage: daysInStage(stage, trans, openedAt, nowMs), openBlockers: openBlockers(state), customer: customerName(state, directory), timeline: tlOf(file, timelines), usage: usOf(file, usages) } });
   }
   rows.sort((a, b) => a.sortAt - b.sortAt || (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0));
   return rows.slice(-DESK_MAX_REQUESTS).map((r, i) => {
-    const { customer, timeline, ...rest } = r.row;
-    return { label: `Request ${i + 1}`, ...rest, ...(customer ? { customer } : {}), ...(timeline ? { timeline } : {}) };
+    const { customer, timeline, usage, ...rest } = r.row;
+    return { label: `Request ${i + 1}`, ...rest, ...(customer ? { customer } : {}), ...(timeline ? { timeline } : {}), ...(usage ? { usage } : {}) };
   });
 }
 
-export function buildPayload(states, nowMs = Date.now(), directory = {}, timelines = {}) {
+export function buildPayload(states, nowMs = Date.now(), directory = {}, timelines = {}, usages = {}) {
   const generatedAt = new Date(Math.floor(nowMs / 1000) * 1000).toISOString().replace(".000Z", "Z");
-  const payload = { v: 1, schema: DESK_SCHEMA, generatedAt, requests: fitBudget(sanitizeStates(states, nowMs, directory, timelines)) };
+  const payload = { v: 1, schema: DESK_SCHEMA, generatedAt, requests: fitBudget(sanitizeStates(states, nowMs, directory, timelines, usages)) };
   const [errors, norm] = deskValidate(payload, Math.floor(nowMs / 1000));
   if (errors.length) throw new Error(`payload failed validation: ${errors.slice(0, 5).join(", ")}`);
   return norm;
@@ -290,7 +315,7 @@ export async function publish(payload, { url, env = process.env, fetchImpl = fet
 async function main(argv) {
   const arg = (name, d) => { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
   const dir = arg("--state-dir", process.env.RELEASEDESK_STATE_DIR || "/workspace/releasedesk-state");
-  const payload = buildPayload(readStates(dir), Date.now(), readCustomerDirectory(arg("--customer-directory", undefined)), readLogTimelines(arg("--log-dir", undefined)));
+  const payload = buildPayload(readStates(dir), Date.now(), readCustomerDirectory(arg("--customer-directory", undefined)), readLogTimelines(arg("--log-dir", undefined)), readUsageRollups(arg("--log-dir", undefined)));
   if (argv.includes("--publish")) {
     const r = await publish(payload, { url: arg("--url", "https://intake.vishalmathur.org") });
     console.log(JSON.stringify({ published: r.ok, httpStatus: r.status, error: r.error, requests: payload.requests.length, generatedAt: payload.generatedAt }));

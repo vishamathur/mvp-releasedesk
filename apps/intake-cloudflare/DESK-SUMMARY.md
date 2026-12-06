@@ -86,3 +86,11 @@ workflow publishes it with GitHub OIDC. `--publish` above remains the HMAC fallb
 ## Live dashboard (`/dashboard`)
 
 Static `dashboard.html`, `dashboard.js`, `dashboard.css`: reads the same feed on load and every 60 s, groups requests by customer name into stage columns, shows `Live · updated <generatedAt in IST>`, and links to public GitHub files and PRs. No new secret or binding. `/desk` stays anonymous.
+
+## Dashboard v2 optional fields
+
+- Row `usage`: `[tokens, microUSD]`, two bounded integers read from the box's `usage-rollup-<id>.json` (actual tokens and billed cost). Omitted when no rollup exists.
+- Timeline `consults`: up to 8 `[specialist, startAt, endAt|null]` spans (`change-analyst`, `standards`, `security`; UTC-minute times) pairing Lead's consult with the specialist's return.
+- Timeline `remediationRounds`: highest logged repair round (0 to 9).
+
+All three are optional, strictly validated, and fit inside the existing 16 KB body cap (the live payload is about 13 KB).

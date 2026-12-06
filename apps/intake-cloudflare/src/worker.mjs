@@ -2646,6 +2646,7 @@ async function apiFdeSignup(c) {
 // A public, stages-and-counts-only view of the Release Desk. The box publishes it (signed, purpose key "desk-summary");
 // visitors read it at GET /api/desk-summary.json and the static page /desk.html renders it.
 // Allowlist only: every stored or served value is rebuilt here from enums, bounded integers and a fixed label pattern.
+// `usage` is an optional [tokens, micro-USD] pair of two bounded integers from the box's usage rollup.
 // No request id, repo, price, finding, person, URL or path can pass. The one name-like field is `customer`: an OPTIONAL
 // display name that must match DESK_CUSTOMER_RE (letters, spaces and ' & ( ) . , - only: no digits, @, :, / or domains).
 
@@ -2679,12 +2680,24 @@ export const DESK_TL_MAX = { handovers: 14, gates: 8, events: 6, count: 99999, a
 const DESK_AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/;
 const DESK_BY_RE = /^(?:Vishal|Other|rule:[a-z0-9][a-z0-9-]{0,39})$/;
 const DESK_TL_KEYS = ["handoverCount", "handovers", "gates", "events", "anomalies"];
+const DESK_TL_OPTIONAL = ["consults", "remediationRounds"];
+export const DESK_SPECIALISTS = ["change-analyst", "standards", "security"];
 const deskAtOk = (v) => v === null || (typeof v === "string" && DESK_AT_RE.test(v) && Number.isFinite(Date.parse(v.replace("Z", ":00Z"))));
 const deskCount = (v, max, min = 0) => Number.isInteger(v) && v >= min && v <= max;
 const deskTuple = (v, n) => Array.isArray(v) && v.length === n;
 /** Returns [ok, normalized]. Rebuilds every cell from the enums; nothing is copied through. */
 function deskTimeline(t) {
-  if (!deskExactKeys(t, DESK_TL_KEYS)) return [false, null];
+  if (!isPlainObject(t) || !DESK_TL_KEYS.every((k) => hasOwn(t, k)) || !Object.keys(t).every((k) => DESK_TL_KEYS.includes(k) || DESK_TL_OPTIONAL.includes(k))) return [false, null];
+  let consults = null, rounds = null;
+  if (hasOwn(t, "consults")) {
+    if (!Array.isArray(t.consults) || t.consults.length > 8) return [false, null];
+    consults = [];
+    for (const c of t.consults) {
+      if (!deskTuple(c, 3) || !DESK_SPECIALISTS.includes(c[0]) || !deskAtOk(c[1]) || !deskAtOk(c[2])) return [false, null];
+      consults.push([c[0], c[1], c[2]]);
+    }
+  }
+  if (hasOwn(t, "remediationRounds")) { if (!deskCount(t.remediationRounds, 9)) return [false, null]; rounds = Number(t.remediationRounds); }
   if (!deskCount(t.handoverCount, DESK_TL_MAX.count) || !deskCount(t.anomalies, DESK_TL_MAX.anomalies)) return [false, null];
   if (!Array.isArray(t.handovers) || t.handovers.length > DESK_TL_MAX.handovers) return [false, null];
   if (!Array.isArray(t.gates) || t.gates.length > DESK_TL_MAX.gates) return [false, null];
@@ -2703,12 +2716,12 @@ function deskTimeline(t) {
     if (!deskTuple(e, 2) || !deskAtOk(e[0]) || !DESK_EVENT_KINDS.includes(e[1])) return [false, null];
     events.push([e[0], e[1]]);
   }
-  return [true, { handoverCount: Number(t.handoverCount), handovers, gates, events, anomalies: Number(t.anomalies) }];
+  return [true, { handoverCount: Number(t.handoverCount), handovers, gates, events, anomalies: Number(t.anomalies), ...(consults ? { consults } : {}), ...(rounds !== null ? { remediationRounds: rounds } : {}) }];
 }
 
 const deskExactKeys = (o, keys) => isPlainObject(o) && Object.keys(o).length === keys.length && keys.every((k) => hasOwn(o, k));
 /** A row has exactly DESK_ROW_KEYS plus any of the optional `customer` and `timeline`, nothing else. */
-const deskRowShape = (o) => isPlainObject(o) && DESK_ROW_KEYS.every((k) => hasOwn(o, k)) && Object.keys(o).every((k) => DESK_ROW_KEYS.includes(k) || k === "customer" || k === "timeline");
+const deskRowShape = (o) => isPlainObject(o) && DESK_ROW_KEYS.every((k) => hasOwn(o, k)) && Object.keys(o).every((k) => DESK_ROW_KEYS.includes(k) || k === "customer" || k === "timeline" || k === "usage");
 const deskIntOrNull = (v, max) => v === null || (Number.isInteger(v) && v >= 0 && v <= max);
 
 /**
@@ -2730,7 +2743,8 @@ export function deskValidate(body, nowSecValue = nowSec()) {
     if (!deskRowShape(r)) { errors.push(`requests[${i}]`); return; }
     const bad = [];
     if (hasOwn(r, "customer") && !deskCustomerOk(r.customer)) bad.push("customer");
-    let tl = null;
+    let tl = null, usage = null;
+    if (hasOwn(r, "usage")) { const u = r.usage; if (deskTuple(u, 2) && deskCount(u[0], 2e9) && deskCount(u[1], 1e10)) usage = [Number(u[0]), Number(u[1])]; else bad.push("usage"); }
     if (hasOwn(r, "timeline")) { const [tok, tn] = deskTimeline(r.timeline); if (!tok) bad.push("timeline"); else tl = tn; }
     if (typeof r.label !== "string" || !DESK_LABEL_RE.test(r.label) || seen.has(r.label)) bad.push("label");
     if (!DESK_TYPES.includes(r.type)) bad.push("type");
@@ -2742,7 +2756,7 @@ export function deskValidate(body, nowSecValue = nowSec()) {
     seen.add(r.label);
     rows.push({ label: String(r.label), type: DESK_TYPES[DESK_TYPES.indexOf(r.type)], stage: DESK_STAGES[DESK_STAGES.indexOf(r.stage)],
       status: DESK_STATUSES[DESK_STATUSES.indexOf(r.status)], daysInStage: r.daysInStage === null ? null : Number(r.daysInStage),
-      openBlockers: r.openBlockers === null ? null : Number(r.openBlockers), ...(hasOwn(r, "customer") ? { customer: String(r.customer) } : {}), ...(tl ? { timeline: tl } : {}) });
+      openBlockers: r.openBlockers === null ? null : Number(r.openBlockers), ...(hasOwn(r, "customer") ? { customer: String(r.customer) } : {}), ...(tl ? { timeline: tl } : {}), ...(usage ? { usage } : {}) });
   });
   if (errors.length) return [errors, null];
   return [[], { v: 1, schema: DESK_SCHEMA, generatedAt: new Date(genSec * 1000).toISOString().replace(".000Z", "Z"), requests: rows }];
