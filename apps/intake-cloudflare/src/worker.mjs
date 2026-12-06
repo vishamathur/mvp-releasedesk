@@ -277,8 +277,10 @@ async function oidcKeys(now, force) {
   if (oidcJwks.keys && now - oidcJwks.tried < OIDC_JWKS_REFETCH_MIN_SEC) return oidcJwks.keys;
   oidcJwks.tried = now;
   try {
-    const res = await fetch(OIDC_JWKS_URL, { headers: { Accept: "application/json", "User-Agent": "releasedesk-intake" }, signal: AbortSignal.timeout(5000), redirect: "error" });
-    if (!res.ok) throw new Error("jwks_http");
+    const res = await fetch(OIDC_JWKS_URL, { headers: { Accept: "application/json", "User-Agent": "releasedesk-intake" }, signal: AbortSignal.timeout(5000), redirect: "manual" });
+    // "manual", not "error": the Workers runtime throws a TypeError for redirect "error" unless the fetch_redirect_error
+    // compatibility flag is on, which made every JWKS load fail (oidc_unknown_key). A redirect is refused here instead.
+    if (res.status !== 200) throw new Error("jwks_http");
     const j = await res.json();
     const keys = Array.isArray(j?.keys) ? j.keys.filter((k) => k && k.kty === "RSA" && typeof k.kid === "string" && typeof k.n === "string" && typeof k.e === "string" && (k.use === undefined || k.use === "sig")) : [];
     if (!keys.length) throw new Error("jwks_empty");

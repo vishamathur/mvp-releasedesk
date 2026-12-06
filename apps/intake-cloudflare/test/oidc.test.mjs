@@ -29,14 +29,21 @@ function token(over = {}, { key = KEY, header = {}, tamper = false } = {}) {
   return `${h}.${tamper ? b64u(JSON.stringify(claims({ ...over, repository: "evil/repo" }))) : p}.${b64u(sig)}`;
 }
 
-let restore, jwksCalls, jwks;
+let restore, jwksCalls, jwks, jwksRedirect, jwksRedirectTo;
 beforeEach(() => {
   restore = blockNetwork();
   W.oidcResetCache();
-  jwksCalls = 0; jwks = { keys: [KEY.jwk] };
+  jwksCalls = 0; jwks = { keys: [KEY.jwk] }; jwksRedirect = undefined; jwksRedirectTo = null;
   const blocked = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
-    if (String(url) === W.OIDC_JWKS_URL) { jwksCalls++; if (jwks === null) throw new Error("jwks down"); return new Response(JSON.stringify(jwks), { status: 200 }); }
+    if (String(url) === W.OIDC_JWKS_URL) {
+      jwksCalls++; jwksRedirect = init?.redirect;
+      // The Workers runtime rejects redirect "error" unless the fetch_redirect_error flag is set (this broke the live JWKS load).
+      if (init?.redirect === "error") throw new TypeError('Invalid redirect value. Use "follow" or "manual". To use "error", enable the fetch_redirect_error compatibility flag.');
+      if (jwks === null) throw new Error("jwks down");
+      if (jwksRedirectTo) return new Response(null, { status: 302, headers: { Location: jwksRedirectTo } });
+      return new Response(JSON.stringify(jwks), { status: 200 });
+    }
     return blocked(url, init);
   };
 });
@@ -192,4 +199,13 @@ test("oidc: signature is verified before claims, and a token for another endpoin
   // a perfectly signed token from a different workflow in the same repo (e.g. a PR job) is refused
   const pr = token({ ref: "refs/pull/1/merge", event_name: "pull_request", job_workflow_ref: "vishamathur/mvp-releasedesk/.github/workflows/ci.yml@refs/pull/1/merge", workflow_ref: "vishamathur/mvp-releasedesk/.github/workflows/ci.yml@refs/pull/1/merge" });
   assert.equal((await call(worker, env, deskBearer(pr))).status, 401);
+});
+
+test("oidc: JWKS is fetched with redirect manual (Workers rejects redirect error), and a redirect is refused", async () => {
+  const env = testEnv();
+  assert.equal((await call(worker, env, deskBearer(token()))).status, 200, "keys load under a runtime that rejects redirect error");
+  assert.equal(jwksRedirect, "manual");
+  W.oidcResetCache();
+  jwksRedirectTo = "https://evil.example/jwks";
+  assert.equal((await call(worker, env, deskBearer(token(), goodDesk({ generatedAt: iso(nowS() - 1) })))).status, 401, "a redirected JWKS is never trusted");
 });
