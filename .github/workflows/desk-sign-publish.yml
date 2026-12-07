@@ -34,11 +34,11 @@ jobs:
       results: ${{ steps.process.outputs.results }}
     steps:
       - name: Trusted scripts (main)
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Outbox data (desk-publish tip, never executed)
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           ref: desk-publish
           path: untrusted
@@ -62,12 +62,12 @@ jobs:
       contents: write
     steps:
       - name: Trusted scripts (main)
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           path: trusted
           persist-credentials: false
       - name: desk-publish branch
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           ref: desk-publish
           path: branch
