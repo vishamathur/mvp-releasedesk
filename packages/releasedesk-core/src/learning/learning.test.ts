@@ -19,12 +19,16 @@ import {
   type OutcomeV1,
   type RequestOutcomeV1,
   appendOutcomes,
+  assertInside,
   GateOutcomeSchema,
   RequestOutcomeSchema,
 } from "./index.js";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
-const fixture = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "__fixtures__", "req-learn.jsonl"), "utf8");
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, "../../../..");
+const fixtureDir = path.join(here, "__fixtures__");
+const fixtureName = "req-learn.jsonl";
+const fixture = readFileSync(assertInside(fixtureDir, path.join(fixtureDir, fixtureName)), "utf8");
 
 function traceOf(text: string) {
   const parsed = parseJsonl(text, "req-learn.jsonl");
