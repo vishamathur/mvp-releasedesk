@@ -118,7 +118,7 @@ jobs:
               "categories:best-practices":["warn",{"minScore":0.9}]}}}}
           JSON
           echo "LHCI_CONFIG=$RUNNER_TEMP/lighthouserc.json" >> "$GITHUB_ENV"
-      - uses: treosh/lighthouse-ci-action@3e7e23fb74242897f95c0ba9cabad3d0227b9b18 # 12.6.2
+      - uses: treosh/lighthouse-ci-action@f7e634c1119b73c70851271c2182a2be93d762a1 # 13.8.0
         if: steps.url.outputs.ok == 'true' && inputs.lighthouse
         with:
           urls: ${{ inputs.base_url }}
